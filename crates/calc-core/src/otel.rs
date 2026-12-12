@@ -23,18 +23,17 @@ pub struct TraceParent {
 impl TraceParent {
     /// Parses a W3C `traceparent`.
     ///
-    /// Returns `None` for malformed input: wrong field count or lengths,
+    /// Returns `None` for malformed input: missing fields or wrong lengths,
     /// non-lowercase-hex characters, version `ff`, or an all-zero `trace_id`
-    /// or `span_id`.
+    /// or `span_id`. For version `00` trailing fields are rejected; for future
+    /// versions (`version > 00`) the first four fields are parsed and trailing
+    /// fields are ignored, as W3C requires for forward compatibility.
     pub fn parse(input: &str) -> Option<Self> {
         let mut parts = input.split('-');
         let version = parts.next()?;
         let trace_id = parts.next()?;
         let span_id = parts.next()?;
         let flags = parts.next()?;
-        if parts.next().is_some() {
-            return None;
-        }
 
         if version.len() != VERSION_LEN
             || trace_id.len() != TRACE_ID_LEN
@@ -47,6 +46,10 @@ impl TraceParent {
             return None;
         }
         if version == "ff" || is_all_zero(trace_id) || is_all_zero(span_id) {
+            return None;
+        }
+        // Version 00 has an exact field count; future versions may add fields.
+        if version == "00" && parts.next().is_some() {
             return None;
         }
 
