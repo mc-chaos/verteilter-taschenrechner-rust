@@ -58,6 +58,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Confirmed SOAP `202` responses in the frontend client:
+  `calc_core::soap::parse_submit_response` now parses
+  `SubmitCalculationResponse`, and only HTTP `202` with status
+  `accepted` and the submitted `calculation_id` counts as success;
+  malformed bodies, other statuses, and foreign IDs are transport
+  errors.
+- Enforced the OTLP body limit in the frontend extractor itself, so
+  every payload over 262144 bytes returns `413` with the verbatim
+  detail `OTLP-Payload überschreitet das Limit von 262144 Bytes.`,
+  including payloads above the 2 MiB axum default.
+- Mapped oversized SOAP bodies in the backend to the specified
+  `400` Client fault with `Der SOAP-Request überschreitet das
+  erlaubte Größenlimit von 64 KiB.` instead of the axum framework
+  `413`, by reading at most one byte over the 64 KiB limit.
+- Reported gRPC relay connect failures instead of dropping them
+  silently: `run_grpc_relay` returns the error to its caller, where
+  `main.rs` logs it; the relay task then ends and is not restarted.
 - Capped SOAP error-body reads at 64 KiB and terminated reading at the first empty chunk, so keep-alive streams cannot cause unbounded reads or OOM.
 - Fixed the pre-push hook message for protected branches: it now asks
   for a feature branch merged locally after green gates instead of
