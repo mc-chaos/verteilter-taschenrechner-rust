@@ -1,0 +1,164 @@
+#!/usr/bin/env bats
+# Linting: shellcheck tests/unit/webui_ui.bats
+# Testing: bats tests/unit/webui_ui.bats
+# Frameworks: bats, node
+#
+# TASK-18, Abnahmekriterien 1-4 und der HTML-Teil von 9: statische Oberfläche.
+# Vertrag: docs/SPECS.md §8 (Layout, Zustände/Texte, Validierung, Barriere-
+# freiheit, HTML-Cache und Trace-Metaelement).
+
+setup() {
+  load webui_helpers
+  setup_webui_paths
+}
+
+@test "AC1: HTML zeigt Eingabe und Ergebnis oben sowie Verlauf unten" {
+  required_file "$WEBUI/index.html" || return 1
+  assert_source_contains "Neue Berechnung" || return 1
+  assert_source_contains "Aktuelles Ergebnis" || return 1
+  assert_source_contains "Letzte 10 Berechnungen" || return 1
+  assert_source_contains "Berechnen" || return 1
+  assert_source_matches 'aria-label=["'"'"']Rechenart["'"'"']' || return 1
+
+  local ops=('+' '−' '×' '÷') op
+  for op in "${ops[@]}"; do
+    assert_source_contains "$op" || return 1
+  done
+
+  grep -qE '<ol[ >]' "$WEBUI/index.html" \
+    || fail "Verlauf ist keine nummerierte Liste (<ol>)" || return 1
+
+  local form_line history_line
+  form_line="$(grep -nF "Neue Berechnung" "$WEBUI/index.html" | head -1 | cut -d: -f1)"
+  history_line="$(grep -nF "Letzte 10 Berechnungen" "$WEBUI/index.html" | head -1 | cut -d: -f1)"
+  [ -n "$form_line" ] && [ -n "$history_line" ] && [ "$form_line" -lt "$history_line" ] \
+    || fail "Der Verlauf muss im Dokument unter dem Eingabebereich liegen" || return 1
+}
+
+@test "AC1: CSS teilt horizontal und stapelt unter 820px" {
+  local css
+  css="$(css_text)" || return 1
+  grep -q '@media' <<<"$css" \
+    || fail "Keine Media-Query im CSS" || return 1
+  grep -q '820px' <<<"$css" \
+    || fail "Kein Umbruchpunkt 820px im CSS" || return 1
+  grep -qE '(grid-template-columns|display[[:space:]]*:[[:space:]]*flex)' <<<"$css" \
+    || fail "Kein horizontales Split-Layout (Grid/Flex) im CSS" || return 1
+}
+
+@test "AC2: alle spezifizierten Zustands- und Fehlertexte sind vorhanden" {
+  local texts=(
+    "Bereit"
+    "Berechnung läuft …"
+    "Berechnungen werden geladen …"
+    "Noch keine Berechnungen vorhanden."
+    "Berechnungen sind momentan nicht verfügbar."
+    "Die letzten Berechnungen konnten nicht geladen werden."
+    "Ungültige Antwort beim Laden der Berechnungen."
+    "Zeitpunkt unbekannt"
+    "Die Berechnung konnte nicht ausgeführt werden."
+    "Die Berechnung hat kein gültiges Ergebnis geliefert."
+    "Der Rechendienst ist momentan nicht erreichbar."
+    "Null ist als Divisor nicht erlaubt."
+    "—"
+  )
+  local text
+  for text in "${texts[@]}"; do
+    assert_source_contains "$text" || return 1
+  done
+}
+
+@test "AC3: Validierung normalisiert Komma und sperrt Division durch Null" {
+  local module
+  module="$(find "$WEBUI" -type f -name 'validation.js' 2>/dev/null | sort | head -1)"
+  [ -n "$module" ] || fail "Kein validation.js unter $WEBUI" || return 1
+
+  node - "$module" <<'NODE'
+const v = require(process.argv[2]);
+let failed = false;
+function check(name, cond) {
+  if (!cond) { console.error("FEHLGESCHLAGEN: " + name); failed = true; }
+}
+function eq(name, actual, expected) {
+  check(name + " (erwartet " + JSON.stringify(expected) + ", erhalten " + JSON.stringify(actual) + ")", actual === expected);
+}
+
+eq("Komma wird zu Punkt", v.normalizeDecimal(" 1,5 "), "1.5");
+eq("Punkt bleibt Punkt", v.normalizeDecimal("2.25"), "2.25");
+
+const ok = v.validateOperands("1,5", "2", "+");
+check("gültige Eingabe ist erlaubt", ok.ok === true);
+eq("erster Wert wird normalisiert", ok.first, "1.5");
+eq("zweiter Wert wird normalisiert", v.validateOperands("1", "2,5", "+").second, "2.5");
+
+const div0 = v.validateOperands("1", "0", "/");
+check("Division durch 0 ist gesperrt", div0.ok === false);
+eq("Meldung bei Divisor 0", div0.error, "Null ist als Divisor nicht erlaubt.");
+check("Division durch -0 ist gesperrt", v.validateOperands("1", "-0", "/").ok === false);
+check("Division durch -0.0 ist gesperrt", v.validateOperands("1", "-0.0", "/").ok === false);
+check("0 als Summand ist erlaubt", v.validateOperands("1", "0", "+").ok === true);
+
+check("führender Dezimalpunkt ist erlaubt", v.validateOperands(".5", "1", "+").ok === true);
+check("Buchstaben sind ungültig", v.validateOperands("abc", "1", "+").ok === false);
+check("elf Nachkommastellen sind ungültig", v.validateOperands("0.12345678901", "1", "+").ok === false);
+check("zehn Nachkommastellen sind gültig", v.validateOperands("0.1234567890", "1", "+").ok === true);
+check("+1 Billion ist gültig", v.validateOperands("1000000000000", "1", "+").ok === true);
+check("über +1 Billion ist ungültig", v.validateOperands("1000000000001", "1", "+").ok === false);
+check("-1 Billion ist gültig", v.validateOperands("-1000000000000", "1", "+").ok === true);
+check("unter -1 Billion ist ungültig", v.validateOperands("-1000000000001", "1", "+").ok === false);
+
+process.exit(failed ? 1 : 0);
+NODE
+}
+
+@test "AC4: Labels, aria-invalid, role=alert, aria-live und Fokusdarstellung" {
+  required_file "$WEBUI/index.html" || return 1
+
+  node - "$WEBUI/index.html" <<'NODE'
+const fs = require("fs");
+const html = fs.readFileSync(process.argv[2], "utf8");
+const controls = [...html.matchAll(/<(input|select|textarea)\b[^>]*>/gi)].map((m) => m[0]);
+const ids = controls.map((t) => (t.match(/\bid=["']([^"']+)["']/) || [])[1]).filter(Boolean);
+const labelFor = new Set([...html.matchAll(/<label\b[^>]*\bfor=["']([^"']+)["']/gi)].map((m) => m[1]));
+const ohneLabel = ids.filter((id) => !labelFor.has(id));
+if (controls.length < 3) {
+  console.error("FEHLGESCHLAGEN: weniger als drei Formular-Controls gefunden");
+  process.exit(1);
+}
+if (ohneLabel.length) {
+  console.error("FEHLGESCHLAGEN: Controls ohne sichtbares Label: " + ohneLabel.join(", "));
+  process.exit(1);
+}
+NODE
+  [ $? -eq 0 ] || return 1
+
+  assert_source_matches 'role=["'"'"']alert["'"'"']' || return 1
+  assert_source_matches 'aria-live=["'"'"']assertive["'"'"']' || return 1
+  assert_source_matches 'aria-atomic=["'"'"']true["'"'"']' || return 1
+  assert_source_matches 'aria-live=["'"'"']polite["'"'"']' || return 1
+  assert_source_contains 'aria-invalid' || return 1
+
+  local ol_tag
+  ol_tag="$(grep -oiE '<ol[^>]*>' "$WEBUI/index.html" | head -1)"
+  [ -n "$ol_tag" ] || fail "Keine Verlaufsliste (<ol>) gefunden" || return 1
+  grep -qE 'aria-(label|labelledby)=' <<<"$ol_tag" \
+    || fail "Verlaufsliste hat keinen zugänglichen Namen" || return 1
+  grep -q 'aria-busy' <<<"$ol_tag" \
+    || fail "Verlaufsliste hat kein aria-busy" || return 1
+
+  local css
+  css="$(css_text)" || return 1
+  grep -qE ':focus' <<<"$css" \
+    || fail "Keine Fokusdarstellung im CSS" || return 1
+  grep -q 'prefers-reduced-motion' <<<"$css" \
+    || fail "Keine prefers-reduced-motion-Regel im CSS" || return 1
+}
+
+@test "AC9: HTML enthält das leere Trace-Metaelement" {
+  required_file "$WEBUI/index.html" || return 1
+  local meta
+  meta="$(grep -oiE '<meta[^>]*otel-traceparent[^>]*>' "$WEBUI/index.html" | head -1)"
+  [ -n "$meta" ] || fail "Kein otel-traceparent-Metaelement im HTML" || return 1
+  grep -qE 'content=["'"'"']{2}' <<<"$meta" \
+    || fail "Das Trace-Metaelement muss leer sein (content=\"\"): $meta" || return 1
+}
