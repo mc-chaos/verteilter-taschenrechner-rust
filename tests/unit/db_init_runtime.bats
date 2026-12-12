@@ -36,12 +36,23 @@ teardown() {
 #   1. explizit deklariertes Image in podman-compose.yml (services.db.image)
 #   2. der Build-Tag, den podman-compose fuer diesen Checkout selbst ableitet
 #   3. das eindeutige lokale Image der Compose-Service db (<projekt>_db)
-# Liefert das erste vorhandene Image, sonst Exit 1.
+# Setzt bei Erfolg RESOLVED_DB_IMAGE (Rueckgabe 0), sonst
+# RESOLVE_DB_IMAGE_DETAILS mit allen versuchten Kandidaten (Rueckgabe 1).
+# Bewusst keine Command-Substitution: globale Variablen ueberleben keine
+# Subshell.
 resolve_db_image() {
-  local image=""
+  RESOLVED_DB_IMAGE=""
+  RESOLVE_DB_IMAGE_DETAILS=""
+  local image="" tried=()
+
   if image="$(compose_value services.db.image 2>/dev/null)" && [ -n "$image" ]; then
-    printf '%s\n' "$image"
-    return 0
+    tried+=("services.db.image=$image")
+    if podman image exists "$image" 2>/dev/null; then
+      RESOLVED_DB_IMAGE="$image"
+      return 0
+    fi
+  else
+    tried+=("podman-compose.yml deklariert kein services.db.image")
   fi
 
   if command -v podman-compose >/dev/null 2>&1; then
@@ -49,9 +60,14 @@ resolve_db_image() {
       OTEL_MONITOR_USER=dummy OTEL_MONITOR_PASSWORD=dummy REDIS_PASSWORD=dummy \
       podman-compose -f "$COMPOSE" --dry-run --verbose build db 2>/dev/null |
       sed -n 's/.*[[:space:]]-t[[:space:]]\([^[:space:]]*\).*/\1/p' | head -n 1)"
-    if [ -n "$image" ] && podman image exists "$image" 2>/dev/null; then
-      printf '%s\n' "$image"
-      return 0
+    if [ -n "$image" ]; then
+      tried+=("podman-compose-Build-Tag=$image")
+      if podman image exists "$image" 2>/dev/null; then
+        RESOLVED_DB_IMAGE="$image"
+        return 0
+      fi
+    else
+      tried+=("podman-compose-Build-Tag nicht ermittelbar")
     fi
   fi
 
@@ -60,21 +76,26 @@ resolve_db_image() {
     grep -E '/[^/:]+_db:[^:]+$' || true)"
   count="$(printf '%s\n' "$matches" | grep -c . || true)"
   if [ "$count" -eq 1 ]; then
-    printf '%s\n' "$matches"
+    RESOLVED_DB_IMAGE="$matches"
     return 0
   fi
+  tried+=("$count lokale _db-Images gefunden (erwartet: genau 1)")
+
+  RESOLVE_DB_IMAGE_DETAILS="$(printf '%s; ' "${tried[@]}")"
+  RESOLVE_DB_IMAGE_DETAILS="${RESOLVE_DB_IMAGE_DETAILS%; }"
   return 1
 }
 
 @test "M6-T7: 01-init.sh initialisiert pg_otel, Monitor-Rolle, Login und calculations" {
-  command -v podman >/dev/null 2>&1 || skip "podman nicht verfuegbar"
+  command -v podman >/dev/null 2>&1 \
+    || skip "podman oder DB-Image nicht verfuegbar: podman fehlt im PATH"
   required_file "$INIT" || return 1
 
-  local image
-  if ! image="$(resolve_db_image)"; then
-    skip "Datenbank-Image nicht ermittelbar oder nicht lokal vorhanden (podman-compose.yml deklariert kein services.db.image)"
-  fi
+  resolve_db_image \
+    || skip "podman oder DB-Image nicht verfuegbar: $RESOLVE_DB_IMAGE_DETAILS"
+  local image="$RESOLVED_DB_IMAGE"
 
+  mkdir -p "$ROOT/tmp"
   WORKDIR="$(mktemp -d "$ROOT/tmp/db-init.XXXXXX")"
   CONTAINER="prover-$(basename "$WORKDIR" | tr '.' '-')"
   local password=dummy
@@ -84,12 +105,13 @@ resolve_db_image() {
   cp "$INIT" "$WORKDIR/01-init.sh"
   mkdir -p "$WORKDIR/data"
 
-  podman run -d --name "$CONTAINER" \
+  podman run -d --name "$CONTAINER" --network none \
     -e POSTGRES_USER=calculator \
     -e POSTGRES_PASSWORD="$password" \
     -e POSTGRES_DB=calculator \
     -e OTEL_MONITOR_USER=otel_monitor \
     -e OTEL_MONITOR_PASSWORD="$password" \
+    -e POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256" \
     -v "$WORKDIR/data:/var/lib/postgresql/data:Z" \
     -v "$WORKDIR/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro,Z" \
     "$image" >/dev/null \
@@ -113,12 +135,9 @@ resolve_db_image() {
     return 1
   fi
 
-  # initdb setzt fuer 127.0.0.1 standardmaessig trust; ein Passwort waere
-  # damit wirkungslos. Fuer die Lebensdauer des Containers gilt dort
-  # scram-sha-256, damit der Login das Passwort wirklich prueft.
-  podman exec "$CONTAINER" sh -c \
-    'sed -i -E "s|^(host[[:space:]]+all[[:space:]]+all[[:space:]]+127\.0\.0\.1/32[[:space:]]+)trust|\1scram-sha-256|" "$PGDATA/pg_hba.conf" && psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT pg_reload_conf()" >/dev/null' \
-    || { fail "pg_hba.conf konnte nicht auf scram-sha-256 umgestellt werden"; return 1; }
+  # Auth ueber TCP statt Unix-Socket: POSTGRES_INITDB_ARGS setzt fuer
+  # 127.0.0.1 scram-sha-256, damit der Login das Passwort wirklich prueft
+  # und nicht am trust des lokalen Sockets vorbeigeht.
 
   local login=""
   login="$(podman exec -e PGPASSWORD="$password" "$CONTAINER" \
