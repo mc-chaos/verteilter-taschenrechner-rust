@@ -1,9 +1,10 @@
 ---
 id: TASK-14
 title: Operandenvalidierung in calc-core
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12 13:04'
+updated_date: '2026-12-12 13:33'
 labels: []
 dependencies: []
 references:
