@@ -1,0 +1,398 @@
+//! REST-Handler und axum-Router des Frontends (`calc_frontend::api`).
+
+use std::sync::Arc;
+
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::routing::{get, post};
+use axum::Router;
+use serde_json::Value;
+use uuid::Uuid;
+
+use calc_core::soap::SubmitCalculationRequest;
+use calc_core::{CalcError, Decimal, Operand};
+
+use crate::otel::OtelGateway;
+use crate::ports::{
+    HealthChecker, HistoryEntry, HistoryReader, ResultReader, Signal, SoapClient, SoapError,
+    StreamOutcome,
+};
+
+// Wörtliche Meldungen aus docs/SPECS.md §3.
+const SOAP_UNBOUND_DETAIL: &str = "SOAP-Client ist noch nicht bereit.";
+const READER_UNBOUND_DETAIL: &str = "Redis-Reader ist noch nicht bereit.";
+const HISTORY_UNBOUND_DETAIL: &str = "Historien-Reader ist noch nicht bereit.";
+const OTEL_UNBOUND_DETAIL: &str = "OTel-Gateway ist noch nicht bereit.";
+const DIV_ZERO_DETAIL: &str = "Null ist als Divisor nicht erlaubt.";
+const SOAP_FAULT_PREFIX: &str = "Das Backend hat die Berechnung abgelehnt: ";
+const SOAP_TRANSPORT_PREFIX: &str = "Der SOAP-Aufruf an das Backend ist fehlgeschlagen: ";
+const BACKEND_ERROR_DETAIL: &str =
+    "Die Backend-Berechnung ist fehlgeschlagen: Berechnung fehlgeschlagen";
+const REDIS_DOWN_DETAIL: &str =
+    "Der Redis-Stream ist nicht erreichbar: Der Redis-Stream konnte nicht gelesen werden.";
+const WAIT_TIMEOUT_DETAIL: &str =
+    "Beim Warten auf das Berechnungsergebnis ist eine Zeitüberschreitung aufgetreten.";
+const OTLP_LIMIT_DETAIL: &str = "OTLP-Payload überschreitet das Limit von 262144 Bytes.";
+const OTLP_TYPE_DETAIL: &str =
+    "Nur application/json oder application/x-protobuf werden unterstützt.";
+const OTLP_LENGTH_DETAIL: &str = "Der Content-Length-Header ist ungültig.";
+const COLLECTOR_DOWN_PREFIX: &str = "Der OTel-Collector ist nicht erreichbar: ";
+
+const OTLP_LIMIT_BYTES: usize = 262144;
+
+/// Geteilter Anwendungszustand des Frontends.
+#[derive(Clone)]
+pub struct AppState {
+    /// SOAP-Client; `None`, solange nicht gebunden.
+    pub soap_client: Option<Arc<dyn SoapClient>>,
+    /// Redis-XREAD-Reader; `None`, solange nicht gebunden.
+    pub result_reader: Option<Arc<dyn ResultReader>>,
+    /// PostgreSQL-Verlaufs-Reader; `None`, solange nicht gebunden.
+    pub history_reader: Option<Arc<dyn HistoryReader>>,
+    /// Readiness-Prüfer; `None`, solange nicht gebunden.
+    pub health: Option<Arc<dyn HealthChecker>>,
+    /// OTLP-Gateway; `None`, solange nicht gebunden.
+    pub otel: Option<Arc<OtelGateway>>,
+}
+
+/// Baut den `axum`-Router aus dem Anwendungszustand.
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/api/calculate", post(calculate_handler))
+        .route("/api/history", get(history_handler))
+        .route("/api/health", get(health_handler))
+        .route("/healthz", get(healthz_handler))
+        .route("/otel/v1/traces", post(otel_traces_handler))
+        .route("/otel/v1/metrics", post(otel_metrics_handler))
+        .route("/otel/v1/logs", post(otel_logs_handler))
+        .with_state(state)
+}
+
+/// Behandelt `POST /api/calculate`.
+async fn calculate_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let traceparent = headers
+        .get("traceparent")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+
+    let parsed: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => {
+            return detail_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Der Request-Body ist kein gültiges JSON.",
+            );
+        }
+    };
+    let Some(object) = parsed.as_object() else {
+        return detail_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Der Request-Body muss ein JSON-Objekt sein.",
+        );
+    };
+
+    let Some(operand_a_value) = object.get("operand_a") else {
+        return detail_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Pflichtfeld 'operand_a' fehlt.",
+        );
+    };
+    let Some(operator_value) = object.get("operator") else {
+        return detail_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Pflichtfeld 'operator' fehlt.",
+        );
+    };
+    let Some(operand_b_value) = object.get("operand_b") else {
+        return detail_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Pflichtfeld 'operand_b' fehlt.",
+        );
+    };
+
+    let operator = match operator_value {
+        Value::String(symbol) if matches!(symbol.as_str(), "+" | "-" | "*" | "/") => symbol.clone(),
+        _ => {
+            return detail_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &CalcError::InvalidOperator.to_string(),
+            );
+        }
+    };
+
+    let operand_a = match parse_operand(operand_a_value) {
+        Ok(value) => value,
+        Err(err) => {
+            return detail_response(StatusCode::UNPROCESSABLE_ENTITY, &err.to_string());
+        }
+    };
+    let operand_b = match parse_operand(operand_b_value) {
+        Ok(value) => value,
+        Err(err) => {
+            return detail_response(StatusCode::UNPROCESSABLE_ENTITY, &err.to_string());
+        }
+    };
+
+    if operator == "/" && operand_b.to_canonical_string() == "0" {
+        return detail_response(StatusCode::UNPROCESSABLE_ENTITY, DIV_ZERO_DETAIL);
+    }
+
+    let Some(soap_client) = &state.soap_client else {
+        return detail_response(StatusCode::SERVICE_UNAVAILABLE, SOAP_UNBOUND_DETAIL);
+    };
+    let Some(result_reader) = &state.result_reader else {
+        return detail_response(StatusCode::SERVICE_UNAVAILABLE, READER_UNBOUND_DETAIL);
+    };
+
+    let calculation_id = Uuid::new_v4().to_string();
+    let request = SubmitCalculationRequest {
+        calculation_id: calculation_id.clone(),
+        operand_a: operand_a.to_canonical_string(),
+        operator,
+        operand_b: operand_b.to_canonical_string(),
+    };
+
+    match soap_client.submit(&request, traceparent.as_deref()).await {
+        Ok(()) => {}
+        Err(SoapError::Fault(text)) => {
+            return detail_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &format!("{SOAP_FAULT_PREFIX}{text}"),
+            );
+        }
+        Err(SoapError::Transport(text)) => {
+            return detail_response(
+                StatusCode::BAD_GATEWAY,
+                &format!("{SOAP_TRANSPORT_PREFIX}{text}"),
+            );
+        }
+    }
+
+    match result_reader.read_result(&calculation_id).await {
+        Ok(StreamOutcome::Result(stream)) => {
+            let body = format!(
+                "{{\"calculation_id\":\"{}\",\"operand_a\":\"{}\",\"operator\":\"{}\",\"operand_b\":\"{}\",\"result\":\"{}\",\"created_at\":\"{}\"}}",
+                stream.calculation_id,
+                stream.operand_a,
+                stream.operator,
+                stream.operand_b,
+                stream.result,
+                stream.created_at,
+            );
+            json_response(StatusCode::OK, body)
+        }
+        Ok(StreamOutcome::ErrorEvent) => {
+            detail_response(StatusCode::BAD_GATEWAY, BACKEND_ERROR_DETAIL)
+        }
+        Ok(StreamOutcome::Timeout) => {
+            detail_response(StatusCode::GATEWAY_TIMEOUT, WAIT_TIMEOUT_DETAIL)
+        }
+        Err(_) => detail_response(StatusCode::BAD_GATEWAY, REDIS_DOWN_DETAIL),
+    }
+}
+
+/// Behandelt `GET /api/history`.
+async fn history_handler(State(state): State<AppState>) -> Response {
+    let Some(reader) = &state.history_reader else {
+        return detail_response(StatusCode::SERVICE_UNAVAILABLE, HISTORY_UNBOUND_DETAIL);
+    };
+    match reader.latest().await {
+        Ok(entries) => {
+            let items: Vec<String> = entries.iter().map(entry_json).collect();
+            json_response(
+                StatusCode::OK,
+                format!("{{\"items\":[{}]}}", items.join(",")),
+            )
+        }
+        Err(err) => detail_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Historienabruf fehlgeschlagen: {err}"),
+        ),
+    }
+}
+
+/// Behandelt `GET /api/health`.
+async fn health_handler(State(state): State<AppState>) -> Response {
+    let (db_ok, mq_ok, collector_ok) = match &state.health {
+        Some(health) => tokio::join!(health.db_ok(), health.redis_ok(), health.collector_ok()),
+        None => (false, false, false),
+    };
+
+    let (accepted_spans, failed_spans, accepted_metric_points, accepted_log_records) =
+        match &state.otel {
+            Some(gateway) => (
+                gateway.accepted_spans(),
+                gateway.failed_spans(),
+                gateway.accepted_metric_points(),
+                gateway.accepted_log_records(),
+            ),
+            None => (0, 0, 0, 0),
+        };
+
+    let status = if db_ok && mq_ok && collector_ok {
+        "ok"
+    } else {
+        "degraded"
+    };
+    let db = if db_ok { "ok" } else { "down" };
+    let mq = if mq_ok { "ok" } else { "down" };
+    let http_status = if db_ok && mq_ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+
+    let body = format!(
+        "{{\"status\":\"{}\",\"db\":\"{}\",\"mq\":\"{}\",\"collector_healthy\":{},\"accepted_spans\":{},\"failed_spans\":{},\"accepted_metric_points\":{},\"accepted_log_records\":{}}}",
+        status,
+        db,
+        mq,
+        collector_ok,
+        accepted_spans,
+        failed_spans,
+        accepted_metric_points,
+        accepted_log_records,
+    );
+    json_response(http_status, body)
+}
+
+/// Behandelt `GET /healthz` (Liveness, keine Abhängigkeiten).
+async fn healthz_handler() -> Response {
+    json_response(StatusCode::OK, "{\"status\":\"ok\"}".to_string())
+}
+
+/// Behandelt `POST /otel/v1/traces`.
+async fn otel_traces_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    otel_post(Signal::Traces, &state, &headers, &body).await
+}
+
+/// Behandelt `POST /otel/v1/metrics`.
+async fn otel_metrics_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    otel_post(Signal::Metrics, &state, &headers, &body).await
+}
+
+/// Behandelt `POST /otel/v1/logs`.
+async fn otel_logs_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    otel_post(Signal::Logs, &state, &headers, &body).await
+}
+
+/// Gemeinsame OTLP-Verarbeitung: Content-Type, Content-Length und Größenlimit
+/// prüfen, dann unverändert an den Collector weiterleiten.
+async fn otel_post(
+    signal: Signal,
+    state: &AppState,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Response {
+    let Some(gateway) = &state.otel else {
+        return detail_response(StatusCode::SERVICE_UNAVAILABLE, OTEL_UNBOUND_DETAIL);
+    };
+
+    let content_type = match headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    {
+        Some(value) => value.to_string(),
+        None => {
+            return detail_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, OTLP_TYPE_DETAIL);
+        }
+    };
+
+    let base = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if base != "application/json" && base != "application/x-protobuf" {
+        return detail_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, OTLP_TYPE_DETAIL);
+    }
+
+    if let Some(length) = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+    {
+        if length.trim().parse::<u64>().is_err() {
+            return detail_response(StatusCode::BAD_REQUEST, OTLP_LENGTH_DETAIL);
+        }
+    }
+
+    if body.len() > OTLP_LIMIT_BYTES {
+        return detail_response(StatusCode::PAYLOAD_TOO_LARGE, OTLP_LIMIT_DETAIL);
+    }
+
+    match gateway.forward(signal, &content_type, body.as_ref()).await {
+        Ok(status) => status_response(status),
+        Err(err) => detail_response(
+            StatusCode::BAD_GATEWAY,
+            &format!("{COLLECTOR_DOWN_PREFIX}{err}"),
+        ),
+    }
+}
+
+/// Serialisiert einen Verlaufseintrag in der Erfolgs-Feldreihenfolge.
+fn entry_json(entry: &HistoryEntry) -> String {
+    format!(
+        "{{\"calculation_id\":\"{}\",\"operand_a\":\"{}\",\"operator\":\"{}\",\"operand_b\":\"{}\",\"result\":\"{}\",\"created_at\":\"{}\"}}",
+        entry.calculation_id,
+        entry.operand_a,
+        entry.operator,
+        entry.operand_b,
+        entry.result,
+        entry.created_at,
+    )
+}
+
+/// Parst einen JSON-Operandenwert in einen `Decimal`.
+fn parse_operand(value: &Value) -> Result<Decimal, CalcError> {
+    match value {
+        Value::String(text) => Decimal::parse_operand(Operand::Text(text.as_str())),
+        Value::Number(number) => {
+            let text = number.to_string();
+            Decimal::parse_operand(Operand::Text(&text))
+        }
+        Value::Bool(_) => Err(CalcError::BoolOperand),
+        _ => Err(CalcError::UnsupportedOperand),
+    }
+}
+
+/// Baut eine JSON-Antwort mit Content-Type `application/json`.
+fn json_response(status: StatusCode, body: String) -> Response {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .expect("gültige JSON-Antwort")
+}
+
+/// Baut eine JSON-Fehlerantwort `{"detail":"…"}`.
+fn detail_response(status: StatusCode, detail: &str) -> Response {
+    json_response(status, format!("{{\"detail\":\"{detail}\"}}"))
+}
+
+/// Baut eine Antwort mit dem übernommenen Upstream-Status (leerer Body).
+fn status_response(status: u16) -> Response {
+    let code = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    Response::builder()
+        .status(code)
+        .body(Body::empty())
+        .expect("gültige Status-Antwort")
+}
