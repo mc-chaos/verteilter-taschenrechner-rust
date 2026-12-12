@@ -1,0 +1,12 @@
+[package]
+name = "calc-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+calc-core = { path = "../crates/calc-core" }
+calc-backend = { path = "../services/backend" }
+calc-frontend = { path = "../services/frontend" }

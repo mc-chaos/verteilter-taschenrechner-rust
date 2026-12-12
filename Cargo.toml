@@ -1,0 +1,12 @@
+[package]
+name = "verteilter-taschenrechner"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "src/lib.rs"
+
+[workspace]
+members = ["crates/calc-core", "services/backend", "services/frontend"]
+exclude = ["tests"]
+resolver = "2"

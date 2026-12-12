@@ -46,7 +46,7 @@ Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
 
 | Kennung | Meilenstein | Zieltermin | Status | backlog.md taskID |
 |---|---|---|---|---|
-| `M0` | create Skeleton | nicht festgelegt | — | - |
+| `M0` | create Skeleton | nicht festgelegt | aktiv | TASK-1 |
 | `M1` | Walking Skeleton | nicht festgelegt | — | - |
 | `M2` | Konzept und Anforderungs-Dokumentation | nicht festgelegt | — | - |
 | `M3` | Repository Infrastruktur | nicht festgelegt | — | - |
