@@ -70,7 +70,21 @@ impl SoapClient for HttpSoapClient {
             .map_err(|err| SoapError::Transport(format!("Backend nicht erreichbar: {err}")))?;
         let status = response.status();
         if status == reqwest::StatusCode::ACCEPTED {
-            drain_body(response).await?;
+            let body = read_accepted_body(response).await?;
+            let confirmed = calc_core::soap::parse_submit_response(&body)
+                .map_err(|err| SoapError::Transport(format!("SOAP-Antwort ist ungültig: {err}")))?;
+            if confirmed.status != "accepted" {
+                return Err(SoapError::Transport(format!(
+                    "SOAP-Antwort meldet einen unerwarteten Status: {}",
+                    confirmed.status
+                )));
+            }
+            if confirmed.calculation_id != request.calculation_id {
+                return Err(SoapError::Transport(format!(
+                    "SOAP-Antwort bestätigt eine fremde calculation_id: {} statt {}.",
+                    confirmed.calculation_id, request.calculation_id
+                )));
+            }
             Ok(())
         } else if status.is_client_error() {
             let body = read_error_body(response).await;
@@ -127,21 +141,26 @@ impl ChunkSource for Body {
     }
 }
 
-/// Liest den Body einer angenommenen Antwort gekappt zu Ende, damit das
-/// Read-Timeout greift und die Verbindung wiederverwendbar bleibt.
-async fn drain_body<S>(mut source: S) -> Result<(), SoapError>
+/// Liest den Body einer angenommenen Antwort gekappt ein. Lesefehler werden
+/// gemeldet, damit das Read-Timeout nicht stillschweigend als Erfolg endet.
+async fn read_accepted_body<S>(mut source: S) -> Result<Vec<u8>, SoapError>
 where
     S: ChunkSource,
     S::Error: std::fmt::Display,
 {
-    let mut read: usize = 0;
-    while read < ERROR_BODY_LIMIT_BYTES {
+    let mut collected: Vec<u8> = Vec::new();
+    while collected.len() < ERROR_BODY_LIMIT_BYTES {
         match source.next_chunk().await {
             Ok(Some(chunk)) => {
                 if chunk.is_empty() {
                     break;
                 }
-                read += chunk.len().min(ERROR_BODY_LIMIT_BYTES - read);
+                let remaining = ERROR_BODY_LIMIT_BYTES - collected.len();
+                let take = chunk.len().min(remaining);
+                collected.extend_from_slice(&chunk[..take]);
+                if take < chunk.len() {
+                    break;
+                }
             }
             Ok(None) => break,
             Err(err) => {
@@ -151,7 +170,7 @@ where
             }
         }
     }
-    Ok(())
+    Ok(collected)
 }
 
 /// Liest den Fehler-Body höchstens bis `ERROR_BODY_LIMIT_BYTES` und kürzt

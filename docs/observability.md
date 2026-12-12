@@ -104,7 +104,18 @@ diesen Trace-Filter nicht.
 `application/json` oder `application/x-protobuf` und maximal 256 KiB. Der
 Collector erhält den ursprünglichen Body und Content-Type. Nginx setzt je
 Signalpfad POST-only, 256-KiB-Limit sowie `30r/s` und Burst 60 mit `nodelay`.
-Das Gateway liest Health- und Prometheus-Status parallel.
+Das Gateway liest Health- und Prometheus-Status parallel. Payloads über
+262144 Byte beantwortet das Frontend mit `413` und der wörtlichen Meldung
+`OTLP-Payload überschreitet das Limit von 262144 Bytes.`
+
+Das Frontend betreibt zusätzlich ein TCP-Relay von Port `4317` zum
+Collector-gRPC-Endpunkt. Schlägt der Verbindungsaufbau zum Collector fehl,
+meldet `run_grpc_relay` den Fehler an seinen Aufrufer, statt die Verbindung
+schweigend zu verwerfen. `main.rs` startet den Relay-Task nur einmal und
+protokolliert einen Fehler lediglich (`OTLP-TCP-Relay beendet: …`); er
+startet ihn nicht neu. Ein Connect-Fehler beendet das Relay daher
+dauerhaft, bis der Prozess neu gestartet wird — die übrigen Frontend-Dienste
+laufen weiter.
 
 `GET /api/health` weist `collector_healthy`,
 `accepted_spans`, `failed_spans`, `accepted_metric_points` und

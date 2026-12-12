@@ -1,9 +1,10 @@
 //! REST-Handler und axum-Router des Frontends (`calc_frontend::api`).
 
+use std::pin::Pin;
 use std::sync::Arc;
 
-use axum::body::{Body, Bytes};
-use axum::extract::State;
+use axum::body::{Body, Bytes, HttpBody};
+use axum::extract::{FromRequest, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -38,6 +39,7 @@ const OTLP_LIMIT_DETAIL: &str = "OTLP-Payload überschreitet das Limit von 26214
 const OTLP_TYPE_DETAIL: &str =
     "Nur application/json oder application/x-protobuf werden unterstützt.";
 const OTLP_LENGTH_DETAIL: &str = "Der Content-Length-Header ist ungültig.";
+const OTLP_BODY_DETAIL: &str = "Der OTLP-Payload konnte nicht gelesen werden.";
 const COLLECTOR_DOWN_PREFIX: &str = "Der OTel-Collector ist nicht erreichbar: ";
 
 const OTLP_LIMIT_BYTES: usize = 262144;
@@ -57,6 +59,47 @@ pub struct AppState {
     pub health: Option<Arc<dyn HealthChecker>>,
     /// OTLP-Gateway; `None`, solange nicht gebunden.
     pub otel: Option<Arc<OtelGateway>>,
+}
+
+/// OTLP-Body, der das Größenlimit schon beim Einlesen durchsetzt.
+///
+/// Der `Bytes`-Extractor würde oberhalb des axum-Standardlimits von 2 MiB mit
+/// dem Framework-Text antworten. §3 verlangt aber für **jede** Payload über
+/// 262144 Byte die wörtliche Meldung, deshalb liest dieser Extractor selbst
+/// und bricht beim ersten Chunk über dem Limit ab.
+struct OtlpBody(Bytes);
+
+impl<S> FromRequest<S> for OtlpBody
+where
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
+        let mut body = request.into_body();
+        let mut collected: Vec<u8> = Vec::new();
+        loop {
+            match std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
+                Some(Ok(frame)) => {
+                    let Ok(data) = frame.into_data() else {
+                        continue;
+                    };
+                    if collected.len() + data.len() > OTLP_LIMIT_BYTES {
+                        return Err(detail_response(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            OTLP_LIMIT_DETAIL,
+                        ));
+                    }
+                    collected.extend_from_slice(&data);
+                }
+                Some(Err(_)) => {
+                    return Err(detail_response(StatusCode::BAD_REQUEST, OTLP_BODY_DETAIL));
+                }
+                None => break,
+            }
+        }
+        Ok(OtlpBody(Bytes::from(collected)))
+    }
 }
 
 /// Baut den `axum`-Router aus dem Anwendungszustand.
@@ -273,27 +316,27 @@ async fn healthz_handler() -> Response {
 async fn otel_traces_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: OtlpBody,
 ) -> Response {
-    otel_post(Signal::Traces, &state, &headers, &body).await
+    otel_post(Signal::Traces, &state, &headers, &body.0).await
 }
 
 /// Behandelt `POST /otel/v1/metrics`.
 async fn otel_metrics_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: OtlpBody,
 ) -> Response {
-    otel_post(Signal::Metrics, &state, &headers, &body).await
+    otel_post(Signal::Metrics, &state, &headers, &body.0).await
 }
 
 /// Behandelt `POST /otel/v1/logs`.
 async fn otel_logs_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: OtlpBody,
 ) -> Response {
-    otel_post(Signal::Logs, &state, &headers, &body).await
+    otel_post(Signal::Logs, &state, &headers, &body.0).await
 }
 
 /// Gemeinsame OTLP-Verarbeitung: Content-Type, Content-Length und Größenlimit

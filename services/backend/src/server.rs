@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use axum::body::{Body, Bytes};
+use axum::body::{to_bytes, Body};
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::Response;
@@ -17,6 +17,7 @@ use axum::Router;
 
 use calc_core::soap::{
     build_soap_fault, build_submit_response, build_wsdl, parse_submit_request, SoapFaultCode,
+    SOAP_REQUEST_LIMIT_BYTES, SOAP_SIZE_MESSAGE,
 };
 
 use crate::domain::ValidatedCalculation;
@@ -118,11 +119,22 @@ pub fn handle_healthz() -> HttpResponse {
 }
 
 /// axum-Handler für `POST /ws/calculator`.
-async fn soap_handler(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+///
+/// Der Body wird bewusst nicht über den `Bytes`-Extractor gelesen: dessen
+/// axum-Default-Limit (2 MiB) würde Bodies darüber als Framework-413
+/// abweisen. Stattdessen wird höchstens ein Byte über dem SOAP-Limit gelesen
+/// und jeder größere Body als spezifizierter Client-Fault beantwortet.
+async fn soap_handler(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
     let traceparent = headers
         .get("traceparent")
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
+    let body = match to_bytes(body, SOAP_REQUEST_LIMIT_BYTES + 1).await {
+        Ok(body) => body,
+        Err(_) => {
+            return into_response(soap_fault(400, SoapFaultCode::Client, SOAP_SIZE_MESSAGE));
+        }
+    };
     into_response(handle_soap(&state, &body, traceparent.as_deref()))
 }
 
