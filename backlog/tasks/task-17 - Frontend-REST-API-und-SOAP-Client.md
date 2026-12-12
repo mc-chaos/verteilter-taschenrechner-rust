@@ -1,9 +1,10 @@
 ---
 id: TASK-17
 title: 'Frontend: REST-API und SOAP-Client'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12 14:31'
+updated_date: '2026-12-12 15:31'
 labels: []
 dependencies: []
 references:
