@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
-use serde_json::Value;
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use calc_core::soap::SubmitCalculationRequest;
@@ -41,6 +41,8 @@ const OTLP_LENGTH_DETAIL: &str = "Der Content-Length-Header ist ungültig.";
 const COLLECTOR_DOWN_PREFIX: &str = "Der OTel-Collector ist nicht erreichbar: ";
 
 const OTLP_LIMIT_BYTES: usize = 262144;
+/// Obergrenze für den aus dem SOAP-Fehler übernommenen Fehlertext (64 KiB).
+const SOAP_ERROR_TEXT_LIMIT_BYTES: usize = 65536;
 
 /// Geteilter Anwendungszustand des Frontends.
 #[derive(Clone)]
@@ -163,13 +165,13 @@ async fn calculate_handler(
         Err(SoapError::Fault(text)) => {
             return detail_response(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                &format!("{SOAP_FAULT_PREFIX}{text}"),
+                &format!("{SOAP_FAULT_PREFIX}{}", capped_soap_text(&text)),
             );
         }
         Err(SoapError::Transport(text)) => {
             return detail_response(
                 StatusCode::BAD_GATEWAY,
-                &format!("{SOAP_TRANSPORT_PREFIX}{text}"),
+                &format!("{SOAP_TRANSPORT_PREFIX}{}", capped_soap_text(&text)),
             );
         }
     }
@@ -177,13 +179,13 @@ async fn calculate_handler(
     match result_reader.read_result(&calculation_id).await {
         Ok(StreamOutcome::Result(stream)) => {
             let body = format!(
-                "{{\"calculation_id\":\"{}\",\"operand_a\":\"{}\",\"operator\":\"{}\",\"operand_b\":\"{}\",\"result\":\"{}\",\"created_at\":\"{}\"}}",
-                stream.calculation_id,
-                stream.operand_a,
-                stream.operator,
-                stream.operand_b,
-                stream.result,
-                stream.created_at,
+                "{{\"calculation_id\":{},\"operand_a\":{},\"operator\":{},\"operand_b\":{},\"result\":{},\"created_at\":{}}}",
+                json_string(&stream.calculation_id),
+                json_string(&stream.operand_a),
+                json_string(&stream.operator),
+                json_string(&stream.operand_b),
+                json_string(&stream.result),
+                json_string(&stream.created_at),
             );
             json_response(StatusCode::OK, body)
         }
@@ -249,10 +251,10 @@ async fn health_handler(State(state): State<AppState>) -> Response {
     };
 
     let body = format!(
-        "{{\"status\":\"{}\",\"db\":\"{}\",\"mq\":\"{}\",\"collector_healthy\":{},\"accepted_spans\":{},\"failed_spans\":{},\"accepted_metric_points\":{},\"accepted_log_records\":{}}}",
-        status,
-        db,
-        mq,
+        "{{\"status\":{},\"db\":{},\"mq\":{},\"collector_healthy\":{},\"accepted_spans\":{},\"failed_spans\":{},\"accepted_metric_points\":{},\"accepted_log_records\":{}}}",
+        json_string(status),
+        json_string(db),
+        json_string(mq),
         collector_ok,
         accepted_spans,
         failed_spans,
@@ -264,7 +266,7 @@ async fn health_handler(State(state): State<AppState>) -> Response {
 
 /// Behandelt `GET /healthz` (Liveness, keine Abhängigkeiten).
 async fn healthz_handler() -> Response {
-    json_response(StatusCode::OK, "{\"status\":\"ok\"}".to_string())
+    json_response(StatusCode::OK, json!({ "status": "ok" }).to_string())
 }
 
 /// Behandelt `POST /otel/v1/traces`.
@@ -351,13 +353,13 @@ async fn otel_post(
 /// Serialisiert einen Verlaufseintrag in der Erfolgs-Feldreihenfolge.
 fn entry_json(entry: &HistoryEntry) -> String {
     format!(
-        "{{\"calculation_id\":\"{}\",\"operand_a\":\"{}\",\"operator\":\"{}\",\"operand_b\":\"{}\",\"result\":\"{}\",\"created_at\":\"{}\"}}",
-        entry.calculation_id,
-        entry.operand_a,
-        entry.operator,
-        entry.operand_b,
-        entry.result,
-        entry.created_at,
+        "{{\"calculation_id\":{},\"operand_a\":{},\"operator\":{},\"operand_b\":{},\"result\":{},\"created_at\":{}}}",
+        json_string(&entry.calculation_id),
+        json_string(&entry.operand_a),
+        json_string(&entry.operator),
+        json_string(&entry.operand_b),
+        json_string(&entry.result),
+        json_string(&entry.created_at),
     )
 }
 
@@ -374,25 +376,36 @@ fn parse_operand(value: &Value) -> Result<Decimal, CalcError> {
     }
 }
 
+/// Kürzt einen SOAP-Fehlertext UTF-8-sicher auf das Transportlimit.
+fn capped_soap_text(text: &str) -> &str {
+    crate::truncate_utf8(text, SOAP_ERROR_TEXT_LIMIT_BYTES)
+}
+
+/// Serialisiert einen dynamischen String als JSON-String-Literal.
+fn json_string(value: &str) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string())
+}
+
 /// Baut eine JSON-Antwort mit Content-Type `application/json`.
 fn json_response(status: StatusCode, body: String) -> Response {
-    Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body))
-        .expect("gültige JSON-Antwort")
+    let mut response = Response::new(Body::from(body));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
 }
 
 /// Baut eine JSON-Fehlerantwort `{"detail":"…"}`.
 fn detail_response(status: StatusCode, detail: &str) -> Response {
-    json_response(status, format!("{{\"detail\":\"{detail}\"}}"))
+    json_response(status, json!({ "detail": detail }).to_string())
 }
 
 /// Baut eine Antwort mit dem übernommenen Upstream-Status (leerer Body).
 fn status_response(status: u16) -> Response {
     let code = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
-    Response::builder()
-        .status(code)
-        .body(Body::empty())
-        .expect("gültige Status-Antwort")
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = code;
+    response
 }

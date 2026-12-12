@@ -17,6 +17,8 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
 const SOAP_ENVELOPE_NAMESPACE: &str = "http://schemas.xmlsoap.org/soap/envelope/";
 const SOAP_NAMESPACE: &str = "urn:verteilter-taschenrechner:soap:v1";
+/// Obergrenze für den aus einer Fehlerantwort gelesenen Body (64 KiB).
+const ERROR_BODY_LIMIT_BYTES: usize = 65536;
 
 /// SOAP-1.1-Client auf Basis von `reqwest`.
 pub struct HttpSoapClient {
@@ -67,7 +69,7 @@ impl SoapClient for HttpSoapClient {
         if status == reqwest::StatusCode::ACCEPTED {
             Ok(())
         } else if status.is_client_error() {
-            let body = response.text().await.unwrap_or_default();
+            let body = read_error_body(response).await;
             Err(SoapError::Fault(extract_faultstring(&body)))
         } else {
             Err(SoapError::Transport(format!(
@@ -75,6 +77,28 @@ impl SoapClient for HttpSoapClient {
             )))
         }
     }
+}
+
+/// Liest den Fehler-Body höchstens bis `ERROR_BODY_LIMIT_BYTES` und kürzt
+/// ihn UTF-8-sicher.
+async fn read_error_body(mut response: reqwest::Response) -> String {
+    let mut collected: Vec<u8> = Vec::new();
+    while collected.len() < ERROR_BODY_LIMIT_BYTES {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                let remaining = ERROR_BODY_LIMIT_BYTES - collected.len();
+                let take = chunk.len().min(remaining);
+                collected.extend_from_slice(&chunk[..take]);
+                if take < chunk.len() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(_) => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&collected).into_owned();
+    crate::truncate_utf8(&text, ERROR_BODY_LIMIT_BYTES).to_string()
 }
 
 /// Baut den SOAP-1.1-`SubmitCalculationRequest`-Envelope.
