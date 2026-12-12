@@ -4,7 +4,7 @@ title: 'Backend: SOAP-Server und asynchroner Worker'
 status: In Progress
 assignee: []
 created_date: '2026-12-12 14:31'
-updated_date: '2026-12-12 14:32'
+updated_date: '2026-12-12 14:58'
 labels: []
 dependencies: []
 references:
@@ -28,3 +28,9 @@ ordinal: 16000
 - [ ] #9 Integrationstests nutzen deterministische Fakes fuer DB und Redis
 - [ ] #10 scripts/cargo.sh test --workspace ist gruen
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope-Entscheidung des Orchestrators (nach Judge-Gate): Die ACs bleiben verbindlich. Die zuerst gelieferte Kernschicht (domain/ports/worker/server, synchron) wird in diesem Task erweitert um: async Traits, axum-Router (POST /ws/calculator, GET /ws/calculator.wsdl, GET /healthz), PostgreSQL-Store und Redis-Publisher als Adapter, Konfiguration über WORKER_MAX_CONCURRENCY (Default 16) und WORKER_MAX_PENDING (Default 128), Semaphore-begrenzte Worker-Parallelität und Graceful Shutdown. Fehler-Event nutzt detail=Berechnung fehlgeschlagen (SPECS §5).
+<!-- SECTION:NOTES:END -->
