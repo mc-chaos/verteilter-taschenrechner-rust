@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Assigned the four root files `CLAUDE.md`, `skills-lock.json`, `.markdownlint.yaml`, and the example environment file to the `governance` role's write scope.
+- Assigned the three root files `CLAUDE.md`, `.markdownlint.yaml`, and the example environment file to the `governance` role's write scope, and `skills-lock.json` to the `warden` role's write scope.
 - Extended the `warden` role's write scope to `.github/workflows/` in the `060-role-write-scope` hook, `AGENTS.md`, and `docs/workflow.md`, so CI workflow files are maintained by `warden`.
 - Changed secret delivery in `podman-compose.yml`: removed `env_file: config/local-secrets.conf` from all services. Required values are now interpolated as `${VAR:?…}` from the startup environment (populated from `config/local-secrets.conf` by `scripts/stack-up.sh`), with each service receiving only the keys it needs (`db` and `otel-collector` get their credentials directly, `mq` only `REDIS_PASSWORD`); `frontend` and `backend` build `database_url` and `redis_url` by interpolation instead of receiving the raw keys. `scripts/stack-up.sh` no longer generates a plaintext-password Collector overlay at runtime, and `.gitignore` now ignores other files under `services/otel/runtime/` while keeping the versioned overlay.
 - Narrowed the `pre-commit` secret-scan fallback in `.githooks/hooks/pre-commit/010-quality-checks`: for the assignment heuristic, `${…}` expansions are stripped from the scanned line and only values starting with `$` count as references — YAML anchors and aliases (`&`, `*`) are no longer exempt, because they can carry literals. The known-secret patterns still scan the unchanged line.
