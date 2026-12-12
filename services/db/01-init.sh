@@ -23,6 +23,13 @@ PGPASSWORD="${OTEL_MONITOR_PASSWORD}" psql --set ON_ERROR_STOP=1 \
     --set monitor_user="${OTEL_MONITOR_USER}" <<'SQL'
 \getenv monitor_password PGPASSWORD
 
+-- pg_otel wird im Containerfile nach /usr/lib/postgresql/16/lib und
+-- /usr/share/postgresql/16/extension installiert. Die Extension braucht kein
+-- eigenes Schema; sie landet wie ueblich in public. Der Init-Lauf verbindet
+-- sich als POSTGRES_USER (Superuser des postgres-Images), damit CREATE
+-- EXTENSION die Kontrolldatei laden darf.
+CREATE EXTENSION IF NOT EXISTS pg_otel;
+
 CREATE TABLE IF NOT EXISTS calculations (
     id BIGSERIAL PRIMARY KEY,
     calculation_id UUID NOT NULL UNIQUE,
