@@ -11,6 +11,7 @@ use std::fmt;
 use num_bigint::{BigInt, Sign};
 
 use crate::error::CalcError;
+use crate::operand::Operand;
 
 /// Zielskala der Ergebnis-Quantisierung (zehn Nachkommastellen).
 const TARGET_SCALE: u32 = 10;
@@ -35,7 +36,7 @@ impl Decimal {
         }
 
         let lower = input.to_ascii_lowercase();
-        if lower.contains("nan") || lower.contains("inf") {
+        if is_non_finite_token(&lower) {
             return Err(CalcError::InvalidNumber);
         }
 
@@ -74,6 +75,85 @@ impl Decimal {
         if negative {
             mantissa = -mantissa;
         }
+        Ok(Decimal { mantissa, scale })
+    }
+
+    /// Parst einen Operanden aus dem neutralen `Operand`-Vertrag.
+    ///
+    /// Boolesche und nicht unterstützte Eingabetypen werden abgelehnt.
+    /// Textoperanden durchlaufen zusätzlich Struktur-, Nicht-Endlichkeits-,
+    /// Nachkommastellen- und Bereichsvalidierung mit den verifizierten
+    /// Meldungen aus `docs/SPECS.md` Abschnitt 2.
+    pub fn parse_operand(operand: Operand<'_>) -> Result<Decimal, CalcError> {
+        match operand {
+            Operand::Bool(_) => Err(CalcError::BoolOperand),
+            Operand::Unsupported => Err(CalcError::UnsupportedOperand),
+            Operand::Text(text) => Self::parse_operand_text(text),
+        }
+    }
+
+    /// Struktur- und Bereichsvalidierung eines Textoperanden.
+    ///
+    /// Die Nicht-Endlichkeitsprüfung läuft vor der Strukturprüfung, damit
+    /// `NaN`/`Inf` nicht als „ungültige Dezimalzahl“ fehlklassifiziert
+    /// werden. Genau zehn Nachkommastellen und der Betrag genau `1e12` sind
+    /// gültig (inklusiver Bereich `[-1e12, 1e12]`).
+    fn parse_operand_text(input: &str) -> Result<Decimal, CalcError> {
+        let input = input.trim();
+        if input.is_empty() {
+            return Err(CalcError::InvalidNumber);
+        }
+
+        let lower = input.to_ascii_lowercase();
+        if is_non_finite_token(&lower) {
+            return Err(CalcError::NonFinite);
+        }
+
+        let (negative, rest) = match input.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => match input.strip_prefix('+') {
+                Some(rest) => (false, rest),
+                None => (false, input),
+            },
+        };
+
+        let (int_part, frac_part) = match rest.split_once('.') {
+            Some((int, frac)) => (int, frac),
+            None => (rest, ""),
+        };
+
+        if int_part.is_empty() && frac_part.is_empty() {
+            return Err(CalcError::InvalidNumber);
+        }
+        if !int_part.bytes().all(|b| b.is_ascii_digit())
+            || !frac_part.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(CalcError::InvalidNumber);
+        }
+
+        if frac_part.len() > TARGET_SCALE as usize {
+            return Err(CalcError::TooManyFractionalDigits);
+        }
+
+        let mut digits = String::with_capacity(int_part.len() + frac_part.len() + 1);
+        if int_part.is_empty() {
+            digits.push('0');
+        }
+        digits.push_str(int_part);
+        digits.push_str(frac_part);
+
+        let scale = frac_part.len() as u32;
+        let mut mantissa =
+            BigInt::parse_bytes(digits.as_bytes(), 10).ok_or(CalcError::InvalidNumber)?;
+        if negative {
+            mantissa = -mantissa;
+        }
+
+        let limit = pow10(12u32 + scale);
+        if mantissa.magnitude().cmp(limit.magnitude()) == std::cmp::Ordering::Greater {
+            return Err(CalcError::MagnitudeExceeded);
+        }
+
         Ok(Decimal { mantissa, scale })
     }
 
@@ -195,6 +275,20 @@ impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.to_canonical_string())
     }
+}
+
+/// Erkennt nicht-endliche Tokens (`nan`, `inf`, `infinity`) exakt und
+/// case-insensitive nach einem optionalen führenden Vorzeichen.
+///
+/// Anders als eine bloße `contains`-Prüfung trifft dies keine Wörter wie
+/// `banana` oder `influence`, die die Teilstrings lediglich enthalten. Die
+/// Eingabe muss bereits getrimmt und kleingeschrieben sein.
+fn is_non_finite_token(lower: &str) -> bool {
+    let rest = lower
+        .strip_prefix('-')
+        .or_else(|| lower.strip_prefix('+'))
+        .unwrap_or(lower);
+    matches!(rest, "nan" | "inf" | "infinity")
 }
 
 /// Zehnerpotenz als `BigInt`.

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `calc-core` validates operand types, enforces inclusive ±1e12 bounds and at most 10 fractional digits, rejects exact `NaN`/`Infinity` tokens, and accepts only `+`, `-`, `*`, and `/` operators, with the specified German error messages.
 - `calc-core` decimal arithmetic backed by `num-bigint`, with exact addition, subtraction, and multiplication; division rounds once to 10 decimal places using `ROUND_HALF_UP`. Canonical output uses fixed-point notation, strips trailing zeros, and normalizes negative zero to `0`.
 - Rust workspace skeleton with a root crate and member crates `crates/calc-core`, `services/backend`, and `services/frontend`.
 - Standalone test workspace in `tests/` with path dependencies and a smoke test.
