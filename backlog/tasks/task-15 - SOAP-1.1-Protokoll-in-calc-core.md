@@ -1,9 +1,10 @@
 ---
 id: TASK-15
 title: SOAP-1.1-Protokoll in calc-core
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12 13:04'
+updated_date: '2026-12-12 14:01'
 labels: []
 dependencies: []
 references:
