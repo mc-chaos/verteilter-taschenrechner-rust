@@ -1,9 +1,10 @@
 ---
 id: TASK-19
 title: 'Compose-Stack: DB, Redis, Collector und Haertung'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12 14:32'
+updated_date: '2026-12-12 18:32'
 labels: []
 dependencies: []
 references:
