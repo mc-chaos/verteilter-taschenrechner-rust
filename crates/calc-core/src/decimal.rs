@@ -36,7 +36,7 @@ impl Decimal {
         }
 
         let lower = input.to_ascii_lowercase();
-        if lower.contains("nan") || lower.contains("inf") {
+        if is_non_finite_token(&lower) {
             return Err(CalcError::InvalidNumber);
         }
 
@@ -105,7 +105,7 @@ impl Decimal {
         }
 
         let lower = input.to_ascii_lowercase();
-        if lower.contains("nan") || lower.contains("inf") {
+        if is_non_finite_token(&lower) {
             return Err(CalcError::NonFinite);
         }
 
@@ -275,6 +275,20 @@ impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.to_canonical_string())
     }
+}
+
+/// Erkennt nicht-endliche Tokens (`nan`, `inf`, `infinity`) exakt und
+/// case-insensitive nach einem optionalen führenden Vorzeichen.
+///
+/// Anders als eine bloße `contains`-Prüfung trifft dies keine Wörter wie
+/// `banana` oder `influence`, die die Teilstrings lediglich enthalten. Die
+/// Eingabe muss bereits getrimmt und kleingeschrieben sein.
+fn is_non_finite_token(lower: &str) -> bool {
+    let rest = lower
+        .strip_prefix('-')
+        .or_else(|| lower.strip_prefix('+'))
+        .unwrap_or(lower);
+    matches!(rest, "nan" | "inf" | "infinity")
 }
 
 /// Zehnerpotenz als `BigInt`.
