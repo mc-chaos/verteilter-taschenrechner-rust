@@ -80,7 +80,7 @@ orchestrator)
   role_paths=(AGENTS.md)
   ;;
 governance)
-  role_paths=(docs/ README.md CHANGELOG.md .agents/ CLAUDE.md skills-lock.json .markdownlint.yaml .env.example)
+  role_paths=(docs/ README.md CHANGELOG.md .agents/ CLAUDE.md .markdownlint.yaml .env.example)
   ;;
 smith)
   role_paths=(src/ crates/ services/backend/ services/frontend/ services/webui/)
@@ -89,7 +89,7 @@ prover)
   role_paths=(tests/)
   ;;
 warden)
-  role_paths=(podman-compose.yml config/ services/db/ services/otel/ scripts/ .github/workflows/ .githooks/ .opencode/ .tools/ opencode.jsonc .megalinter.yaml .yamllint .gitignore .editorconfig .dockerignore .containerignore)
+  role_paths=(podman-compose.yml config/ services/db/ services/otel/ scripts/ .github/workflows/ .githooks/ .opencode/ .tools/ opencode.jsonc .megalinter.yaml .yamllint .gitignore .editorconfig .dockerignore .containerignore skills-lock.json)
   ;;
 backlog)
   role_paths=(backlog/)
