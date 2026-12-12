@@ -1,0 +1,15 @@
+{
+  "name": "verteilter-taschenrechner-rust",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Projektlokale Language Server und Node-Werkzeuge",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "bash-language-server": "^5.8.1",
+    "dockerfile-language-server-nodejs": "^0.15.0",
+    "typescript": "^7.0.2",
+    "typescript-language-server": "^6.1.0",
+    "vscode-json-languageserver": "^1.3.4",
+    "yaml-language-server": "^2.0.0"
+  }
+}
