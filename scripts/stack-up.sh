@@ -202,6 +202,14 @@ fi
 # config/local-secrets.conf (env_file) in die Collector-Umgebung.
 
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
+
+# Erst validieren, dann anwenden: `config -q` parst die Compose-Datei samt
+# Interpolation aller Variablen. Schlaegt das fehl, wird nichts gestartet.
+if ! podman-compose "${compose_args[@]}" config -q >/dev/null; then
+  printf 'FEHLER: %s ist ungueltig oder nicht vollstaendig interpolierbar.\n' "${COMPOSE_FILE}" >&2
+  exit 1
+fi
+
 printf 'Starte Stack mit podman-compose (Projekt %s) ...\n' "${PROJECT_NAME}"
 podman-compose "${compose_args[@]}" up -d --build
 

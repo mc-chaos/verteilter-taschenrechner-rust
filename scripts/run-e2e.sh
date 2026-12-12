@@ -23,7 +23,6 @@ MAIN_ROOT="$(cd "${COMMON_DIR}/.." && pwd -P)"
 readonly SCRIPT_DIR GIT_ROOT MAIN_ROOT
 readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
 readonly PROJECT_NAME="verteilter-taschenrechner"
-readonly HEALTH_URL="http://localhost:8080/api/health"
 readonly HEALTH_TIMEOUT=60
 
 # 100 % projektlokal und kurz genug fuer AF_UNIX-Sockets (Haupt-Checkout/tmp).
@@ -34,9 +33,10 @@ usage() {
   cat <<'USAGE'
 Verwendung: scripts/run-e2e.sh [--help]
 
-  Baut den Compose-Stack auf, wartet auf http://localhost:8080/api/health,
-  fuehrt die Playwright-E2E-Suite auf dem Host aus und baut den Stack
-  anschliessend wieder ab. Der Exit-Code der Suite wird weitergegeben.
+  Baut den Compose-Stack auf, wartet auf /api/health der WebUI (Port aus
+  config/local-secrets.conf, Standard 8080), fuehrt die Playwright-E2E-Suite
+  auf dem Host aus und baut den Stack anschliessend wieder ab. Der Exit-Code
+  der Suite wird weitergegeben.
 
   Optionen:
     -h, --help    Zeigt diese Hilfe.
@@ -80,7 +80,14 @@ else
   "${GIT_ROOT}/scripts/stack-up.sh" --init-local-secrets
 fi
 
-# Explizit auf Erreichbarkeit von http://localhost:8080/api/health warten.
+# Der WebUI-Port steht in der lokalen Konfiguration (stack-up.sh hat sie
+# sichergestellt); er wird uebernommen, damit die E2E-Pruefung nicht auf einem
+# festen 8080 haengt. Ohne Eintrag bleibt 8080 der Standard.
+webui_port="$(sed -n 's/^WEBUI_PORT=//p' "${SECRETS_FILE}" 2>/dev/null | tail -n 1)"
+webui_port="${webui_port:-8080}"
+HEALTH_URL="http://localhost:${webui_port}/api/health"
+
+# Explizit auf Erreichbarkeit von ${HEALTH_URL} warten.
 deadline=$((SECONDS + HEALTH_TIMEOUT))
 until curl --fail --silent --show-error --max-time 2 \
   "${HEALTH_URL}" >/dev/null 2>&1; do
