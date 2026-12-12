@@ -140,11 +140,12 @@ if [ "${secret_scan_done}" -eq 0 ]; then
   # Sonderzeichen (z. B. ! oder @).
   assignment_pattern='(password|passwd|secret|api_key|apikey|token)[[:space:]]*[=:][[:space:]]*["'"'"']?[^"'"'"'[:space:]]+'
 
-  # Referenz statt Literal: Der Wert beginnt mit $ (Shell-/Env-Expansion),
-  # * (YAML-Alias) oder & (YAML-Anchor). Solche Werte verweisen nur auf eine
-  # andere Quelle und koennen kein Literal-Secret sein. Die known-secret-
+  # Referenz statt Literal: Der Wert beginnt mit $ (Shell-/Env-Expansion).
+  # Solche Werte verweisen nur auf eine andere Quelle und koennen kein
+  # Literal-Secret sein. YAML-Anker (&) und -Aliase (*) sind ausdruecklich
+  # NICHT ausgenommen, weil dort ein Literal stehen kann. Die known-secret-
   # Muster oben gelten fuer diese Zeilen weiterhin unveraendert.
-  reference_value_pattern='(password|passwd|secret|api_key|apikey|token)[[:space:]]*[=:][[:space:]]*["'"'"']?[$*&]'
+  reference_value_pattern='(password|passwd|secret|api_key|apikey|token)[[:space:]]*[=:][[:space:]]*["'"'"']?[$]'
 
   # Reiner Zahlen-/Bindestrichwert (z. B. Ports, Datum) ist kein Secret.
   numeric_value_pattern='[=:][[:space:]]*["'"'"']?[0-9-]{8,}["'"'"']?[[:space:]]*$'

@@ -8,10 +8,13 @@
 
 FROM docker.io/library/postgres:16.6-bookworm AS builder
 
-# Gepinnte Quellen: Commit von cbandy/pg_otel, pgrx-Version und Rust-Toolchain.
+# Gepinnte Quellen: Commit von cbandy/pg_otel, pgrx-Version, Rust-Toolchain und
+# rustup-Installer samt offizieller SHA256-Pruefsummen.
 ARG PG_OTEL_COMMIT=bdb133b05bec24a4d551ed64ea5cd5e05ec0ce53
 ARG PGRX_VERSION=0.19.3
 ARG RUST_VERSION=1.96.0
+ARG RUSTUP_VERSION=1.27.1
+ARG TARGETARCH=amd64
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -30,9 +33,21 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:${PATH}
 
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-        | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
-    && cargo install cargo-pgrx --version "${PGRX_VERSION}" --locked
+# rustup-init wird gepinnt geladen und vor der Ausfuehrung gegen die offizielle
+# SHA256-Pruefsumme verifiziert; kein ungepruefter Installer-Download.
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+        amd64) rustup_arch=x86_64; rustup_sha256=6aeece6993e902708983b209d04c0d1dbb14ebb405ddb87def578d41f920f56d ;; \
+        arm64) rustup_arch=aarch64; rustup_sha256=1cffbf51e63e634c746f741de50649bbbcbd9dbe1de363c9ecef64e278dba2b2 ;; \
+        *) echo "Nicht unterstuetzte Architektur: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init \
+        "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${rustup_arch}-unknown-linux-gnu/rustup-init"; \
+    printf '%s  %s\n' "${rustup_sha256}" /tmp/rustup-init | sha256sum --check --strict -; \
+    chmod +x /tmp/rustup-init; \
+    /tmp/rustup-init -y --profile minimal --default-toolchain "${RUST_VERSION}"; \
+    rm -f /tmp/rustup-init; \
+    cargo install cargo-pgrx --version "${PGRX_VERSION}" --locked
 
 RUN git clone https://github.com/cbandy/pg_otel.git /tmp/pg_otel \
     && git -C /tmp/pg_otel checkout --detach "${PG_OTEL_COMMIT}"

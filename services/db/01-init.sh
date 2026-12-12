@@ -14,11 +14,15 @@ set -euo pipefail
 : "${OTEL_MONITOR_USER:?OTEL_MONITOR_USER fehlt}"
 : "${OTEL_MONITOR_PASSWORD:?OTEL_MONITOR_PASSWORD fehlt}"
 
-psql --set ON_ERROR_STOP=1 \
+# Das Monitor-Passwort steht nicht in der Prozessliste: psql liest es im
+# Skript per \getenv aus PGPASSWORD. Fuer die lokale Socket-Verbindung des
+# Einstiegspunkts ist PGPASSWORD ohne Bedeutung.
+PGPASSWORD="${OTEL_MONITOR_PASSWORD}" psql --set ON_ERROR_STOP=1 \
     --username "${POSTGRES_USER}" \
     --dbname "${POSTGRES_DB}" \
-    --set monitor_user="${OTEL_MONITOR_USER}" \
-    --set monitor_password="${OTEL_MONITOR_PASSWORD}" <<'SQL'
+    --set monitor_user="${OTEL_MONITOR_USER}" <<'SQL'
+\getenv monitor_password PGPASSWORD
+
 CREATE TABLE IF NOT EXISTS calculations (
     id BIGSERIAL PRIMARY KEY,
     calculation_id UUID NOT NULL UNIQUE,
