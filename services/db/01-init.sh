@@ -58,4 +58,12 @@ WHERE NOT EXISTS (
     WHERE r.rolname = 'pg_monitor' AND u.rolname = :'monitor_user'
 )
 \gexec
+
+-- Das Passwort wird auch fuer eine bereits bestehende Rolle gesetzt: CREATE
+-- ROLE ueberspringt vorhandene Rollen, ein geaendertes
+-- OTEL_MONITOR_PASSWORD erreichte sie sonst nie. ALTER ROLE ist idempotent
+-- und laeuft deshalb ohne Existenzpruefung. Schlaegt es fehl, bricht
+-- ON_ERROR_STOP den Init-Lauf ab, statt still weiterzulaufen.
+SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'monitor_user', :'monitor_password')
+\gexec
 SQL
