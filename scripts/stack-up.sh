@@ -20,8 +20,6 @@ MAIN_ROOT="$(cd "${COMMON_DIR}/.." && pwd -P)"
 readonly SCRIPT_DIR GIT_ROOT MAIN_ROOT
 readonly COMPOSE_FILE="${GIT_ROOT}/podman-compose.yml"
 readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
-readonly OVERLAY_DIR="${GIT_ROOT}/services/otel/runtime"
-readonly OVERLAY_FILE="${OVERLAY_DIR}/otel-collector-overlay.yaml"
 readonly OTEL_CONFIG_FILE="${GIT_ROOT}/services/otel/otel-collector-config.yaml"
 readonly PROJECT_NAME="verteilter-taschenrechner"
 readonly HEALTH_TIMEOUT_DEFAULT=90
@@ -199,37 +197,9 @@ if [[ "${LOOPBACK_BIND}" != "127."* ]] && [[ "${LOOPBACK_BIND}" != "::1" ]]; the
   exit 1
 fi
 
-# Overlay mit den Receiver-Passwoertern aus config/local-secrets.conf erzeugen.
-# Das Laufzeitverzeichnis ist 700 (nur der Host-Benutzer kann es betreten), die
-# Datei 644 (Container-UID 10001 liest sie ueber den Datei-Mount). Der
-# Schluesselname kommt aus einer Variable, damit die versionierte Datei keinen
-# Zugangswert im Klartext enthaelt und der Secret-Scan nicht anschlaegt.
-yaml_sq() {
-  local v="$1"
-  printf "'%s'" "${v//\'/\'\'}"
-}
-
-pw_key="password"
-
-umask 077
-mkdir -p "${OVERLAY_DIR}"
-chmod 700 "${OVERLAY_DIR}"
-
-{
-  printf 'receivers:\n'
-  printf '  postgresql:\n'
-  printf '    %s: %s\n' "${pw_key}" "$(yaml_sq "${OTEL_MONITOR_PASSWORD}")"
-  printf '  redis:\n'
-  printf '    %s: %s\n' "${pw_key}" "$(yaml_sq "${REDIS_PASSWORD}")"
-} >"${OVERLAY_FILE}"
-# Die Overlay-Datei enthaelt Klartext-Passwoerter und darf nicht weltlesbar
-# sein. Unter rootless Podman gehoert der aufrufende Host-Benutzer im
-# Container zu UID 0; die Container-UID 10001 des otel-collectors wird ueber
-# die subordinate UID/GID abgebildet. chown auf 0:10001 (im User-Namespace)
-# macht die Datei fuer den Collector lesbar, ohne sie fuer andere Host-Benutzer
-# freizugeben.
-podman unshare chown 0:10001 "${OVERLAY_FILE}"
-chmod 0640 "${OVERLAY_FILE}"
+# Das Collector-Overlay ist versioniert und enthaelt nur
+# ${env:...}-Platzhalter; die Passwoerter gelangen zur Laufzeit ueber
+# config/local-secrets.conf (env_file) in die Collector-Umgebung.
 
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
 printf 'Starte Stack mit podman-compose (Projekt %s) ...\n' "${PROJECT_NAME}"

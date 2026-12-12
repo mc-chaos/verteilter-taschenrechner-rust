@@ -140,6 +140,13 @@ if [ "${secret_scan_done}" -eq 0 ]; then
   # Sonderzeichen (z. B. ! oder @).
   assignment_pattern='(password|passwd|secret|api_key|apikey|token)[[:space:]]*[=:][[:space:]]*["'"'"']?[^"'"'"'[:space:]]+'
 
+  # Referenz statt Literal: Der Wert beginnt mit $ (Shell-/Env-Expansion).
+  # Solche Werte verweisen nur auf eine andere Quelle und koennen kein
+  # Literal-Secret sein. YAML-Anker (&) und -Aliase (*) sind ausdruecklich
+  # NICHT ausgenommen, weil dort ein Literal stehen kann. Die known-secret-
+  # Muster oben gelten fuer diese Zeilen weiterhin unveraendert.
+  reference_value_pattern='(password|passwd|secret|api_key|apikey|token)[[:space:]]*[=:][[:space:]]*["'"'"']?[$]'
+
   # Reiner Zahlen-/Bindestrichwert (z. B. Ports, Datum) ist kein Secret.
   numeric_value_pattern='[=:][[:space:]]*["'"'"']?[0-9-]{8,}["'"'"']?[[:space:]]*$'
 
@@ -158,6 +165,10 @@ if [ "${secret_scan_done}" -eq 0 ]; then
     # Vorangestelltes Leerzeichen, damit die Wortgrenze der sk-Muster auch am
     # Zeilenanfang greift.
     padded=" $content"
+    # Shell-Parameter-Expansionen (${NAME}, ${NAME:?meldung}) sind Referenzen.
+    # Fuer die Zuweisungs-Heuristik werden sie entfernt; die known-secret-
+    # Muster pruefen weiterhin die unveraenderte Zeile.
+    assignment_view="$(printf '%s' "$lower" | sed -E 's/\$\{[^}]*\}//g')"
 
     # Platzhalter und Dokumentationsbeispiele nicht als Secret werten.
     case "$lower" in
@@ -171,7 +182,10 @@ if [ "${secret_scan_done}" -eq 0 ]; then
       continue
     fi
 
-    if [[ "$padded" =~ $secret_patterns ]] || [[ "$lower" =~ $assignment_pattern ]]; then
+    if [[ "$padded" =~ $secret_patterns ]]; then
+      hits=$((hits + 1))
+    elif [[ "$assignment_view" =~ $assignment_pattern ]] \
+      && ! [[ "$assignment_view" =~ $reference_value_pattern ]]; then
       hits=$((hits + 1))
     fi
   done < <(git diff --cached -U0 -- . ':(exclude).agents/**' || true)

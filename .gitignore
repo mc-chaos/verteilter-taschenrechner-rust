@@ -28,9 +28,10 @@ CLAUDE.local.md
 # Lokale Werte der config/env-template; niemals versionieren.
 config/local-secrets.conf
 
-# Laufzeitgenerierte Collector-Overlay mit Receiver-Passwoertern; niemals
-# versionieren (siehe scripts/stack-up.sh).
-services/otel/runtime/
+# Laufzeitverzeichnis des Collectors: das Overlay mit den Secret-Platzhaltern
+# ist versioniert, weitere dort erzeugte Dateien bleiben ignoriert.
+services/otel/runtime/*
+!services/otel/runtime/otel-collector-overlay.yaml
 
 # MegaLinter
 megalinter-reports/

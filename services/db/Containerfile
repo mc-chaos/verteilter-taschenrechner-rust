@@ -1,0 +1,73 @@
+# Linting: hadolint services/db/Containerfile
+# Testing: podman-compose -f podman-compose.yml build db
+# Frameworks: podman, pg_otel (pgrx), PostgreSQL 16
+#
+# PostgreSQL 16.6 mit pg_otel. pg_otel wird aus einem fest gepinnten Commit
+# gebaut (pgrx); das Laufzeit-Image enthaelt nur die installierte Extension,
+# keine Rust- oder Build-Toolchain.
+
+FROM docker.io/library/postgres:16.6-bookworm AS builder
+
+# Gepinnte Quellen: Commit von cbandy/pg_otel, pgrx-Version, Rust-Toolchain und
+# rustup-Installer samt offizieller SHA256-Pruefsummen.
+ARG PG_OTEL_COMMIT=bdb133b05bec24a4d551ed64ea5cd5e05ec0ce53
+ARG PGRX_VERSION=0.19.3
+ARG RUST_VERSION=1.96.0
+ARG RUSTUP_VERSION=1.27.1
+ARG TARGETARCH=amd64
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        clang \
+        curl \
+        git \
+        libclang-dev \
+        libssl-dev \
+        pkg-config \
+        postgresql-server-dev-16 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:${PATH}
+
+# rustup-init wird gepinnt geladen und vor der Ausfuehrung gegen die offizielle
+# SHA256-Pruefsumme verifiziert; kein ungepruefter Installer-Download.
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+        amd64) rustup_arch=x86_64; rustup_sha256=6aeece6993e902708983b209d04c0d1dbb14ebb405ddb87def578d41f920f56d ;; \
+        arm64) rustup_arch=aarch64; rustup_sha256=1cffbf51e63e634c746f741de50649bbbcbd9dbe1de363c9ecef64e278dba2b2 ;; \
+        *) echo "Nicht unterstuetzte Architektur: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init \
+        "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${rustup_arch}-unknown-linux-gnu/rustup-init"; \
+    printf '%s  %s\n' "${rustup_sha256}" /tmp/rustup-init | sha256sum --check --strict -; \
+    chmod +x /tmp/rustup-init; \
+    /tmp/rustup-init -y --profile minimal --default-toolchain "${RUST_VERSION}"; \
+    rm -f /tmp/rustup-init; \
+    cargo install cargo-pgrx --version "${PGRX_VERSION}" --locked
+
+RUN git clone https://github.com/cbandy/pg_otel.git /tmp/pg_otel \
+    && git -C /tmp/pg_otel checkout --detach "${PG_OTEL_COMMIT}"
+
+WORKDIR /tmp/pg_otel
+
+# pgrx gegen die PostgreSQL-16-Installation des Basis-Images konfigurieren und
+# ein installierbares Paket bauen. Der Pfad ist ein pgrx-Artefakt, kein
+# Systemverzeichnis.
+RUN cargo pgrx init --pg16 "$(command -v pg_config)" \
+    && cargo pgrx package --package pg_otel --pg-config "$(command -v pg_config)"
+
+FROM docker.io/library/postgres:16.6-bookworm
+
+# Nur die Extension-Artefakte aus dem Builder uebernehmen.
+COPY --from=builder /tmp/pg_otel/target/release/pg_otel-pg16/usr/lib/postgresql/16/lib/pg_otel.so \
+    /usr/lib/postgresql/16/lib/pg_otel.so
+COPY --from=builder /tmp/pg_otel/target/release/pg_otel-pg16/usr/share/postgresql/16/extension/pg_otel.control \
+    /usr/share/postgresql/16/extension/pg_otel.control
+COPY --from=builder /tmp/pg_otel/target/release/pg_otel-pg16/usr/share/postgresql/16/extension/pg_otel--*.sql \
+    /usr/share/postgresql/16/extension/
+
+# Das Init-Schema wird per Bind-Mount in /docker-entrypoint-initdb.d gelegt.

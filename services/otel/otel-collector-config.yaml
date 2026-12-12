@@ -1,0 +1,112 @@
+# Linting: yamllint services/otel/otel-collector-config.yaml
+# Testing: scripts/reload-otel-collector.sh (validate im Container)
+# Frameworks: OpenTelemetry Collector Contrib 0.114.0
+#
+# Collector-Konfiguration des verteilten Taschenrechners. Empfaengt OTLP von
+# Frontend, Backend, WebUI und pg_otel, erfasst PostgreSQL- und
+# Redis-Servermetriken und exportiert alles an oteltui.
+#
+# Secrets stehen ausschliesslich in der Umgebung (env_file
+# config/local-secrets.conf) und werden hier nur per ${env:...} referenziert.
+# Das Laufzeit-Overlay services/otel/runtime/otel-collector-overlay.yaml
+# ergaenzt nichts Geheimes, sondern ist der zweite, getrennt pflegbare Teil
+# der Konfiguration (Healthcheck und Prometheus).
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  postgresql:
+    endpoint: db:5432
+    username: ${env:OTEL_MONITOR_USER}
+    password: ${env:OTEL_MONITOR_PASSWORD}
+    collection_interval: 30s
+    tls:
+      insecure: true
+
+  redis:
+    endpoint: mq:6379
+    password: ${env:REDIS_PASSWORD}
+    collection_interval: 30s
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 128
+    spike_limit_mib: 32
+
+  batch:
+    timeout: 5s
+    send_batch_size: 512
+
+  # Entfernt Healthcheck- und Probe-Spans aus der Trace-Pipeline. Metriken und
+  # Logs durchlaufen diesen Filter nicht (siehe service.pipelines).
+  filter/drop_healthz:
+    error_mode: ignore
+    traces:
+      span:
+        - 'IsMatch(attributes["url.path"], "/healthz")'
+        - 'IsMatch(attributes["http.target"], "/healthz")'
+        - 'IsMatch(attributes["http.route"], "/healthz")'
+        - 'IsMatch(name, "/healthz")'
+        - 'IsMatch(name, "otel_monitor")'
+        - 'IsMatch(attributes["db.statement"], "SELECT 1")'
+        - 'attributes["db.system"] == "postgresql" and IsMatch(attributes["db.user"], "otel_monitor")'
+
+exporters:
+  otlp/oteltui:
+    endpoint: oteltui:4317
+    tls:
+      insecure: true
+
+  # Optionaler Debug-Exporter (#Debugging otel-traces), standardmaessig nicht
+  # in der Pipeline. Umgeschaltet mit scripts/toggle-otel-debug.sh.
+  otlphttp/otel_mcp:
+    endpoint: http://host.containers.internal:4318
+    compression: none
+    retry_on_failure:
+      enabled: false
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888
+  extensions:
+    - health_check
+  pipelines:
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - filter/drop_healthz
+        - batch
+      exporters:
+        - otlp/oteltui
+        # - otlphttp/otel_mcp  #Debugging otel-traces
+    metrics:
+      receivers:
+        - otlp
+        - postgresql
+        - redis
+      processors:
+        - memory_limiter
+        - batch
+      exporters:
+        - otlp/oteltui
+    logs:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - batch
+      exporters:
+        - otlp/oteltui

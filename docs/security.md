@@ -23,7 +23,10 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
   ins Repository, in Dokumentation oder Logs schreiben.
 - Versioniert wird ausschließlich `config/env-template` mit
   `<PLATZHALTER>`-Werten. Lokale Werte stehen nur in
-  `config/local-secrets.conf`, die gitignored ist.
+  `config/local-secrets.conf`, die gitignored ist. Beim Start über
+  `scripts/stack-up.sh` werden die Werte in die Prozessumgebung geladen;
+  Compose interpoliert sie per `${VAR:?…}` nur für die jeweils benötigten
+  Schlüssel in die Dienste. Ein `env_file` wird nicht verwendet.
 - Commit-Hooks prüfen den gestagten Inhalt auf bekannte Schlüsselpräfixe,
   private Schlüssel und Secret-Zuweisungen. Ein Treffer blockiert den Commit.
 - Logs enthalten keine Secrets oder unnötigen personenbezogenen Daten.
@@ -47,8 +50,10 @@ Namespaces, Pflichtfelder, UUID und fachliche Werte werden geprüft.
 - `oteltui` läuft non-root, schreibgeschützt, mit `/tmp` als `tmpfs`, ohne
   Capabilities und mit `no-new-privileges`.
 - Redis läuft schreibgeschützt mit `/tmp` als `tmpfs` und Passwortschutz.
-- Datenbankdaten liegen in einem Named Volume; Datenbank setzt
-  `no-new-privileges`.
+- Datenbankdaten liegen in einem Named Volume; die Datenbank setzt nur
+  `no-new-privileges` und kein `cap_drop: [ALL]`, weil der Root-Einstiegspunkt
+  des `postgres`-Images `CHOWN`/`SETUID`/`SETGID` benötigt, um das
+  Datenverzeichnis zu übernehmen und auf den `postgres`-Benutzer zu wechseln.
 - SELinux-Bind-Mounts tragen `:Z`; derselbe Host-Pfad wird nicht gleichzeitig
   mit `:Z` in mehrere Container eingebunden.
 - Compose-Healthchecks prüfen Datenbank, Redis, Frontend und Backend; Nginx
