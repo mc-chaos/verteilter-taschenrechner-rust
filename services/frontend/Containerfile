@@ -1,0 +1,48 @@
+# Linting: hadolint services/frontend/Containerfile
+# Testing: podman build -t calc-frontend -f services/frontend/Containerfile .
+# Frameworks: podman, Rust 1.100.1 (cargo)
+#
+# Multi-Stage-Build: Der Builder kompiliert das Frontend-Binaer, das
+# Laufzeit-Image enthaelt nur das Binaer, curl fuer den Compose-Healthcheck und
+# die fuer den Betrieb noetigen CA-Zertifikate. Der Build-Kontext ist die
+# Repository-Wurzel (siehe podman-compose.yml).
+
+FROM docker.io/library/rust:1.100.1 AS builder
+
+WORKDIR /build
+
+# Alle Workspace-Mitglieder muessen vorliegen, damit cargo das Wurzelmanifest
+# aufloest. .containerignore haelt Caches, Worktrees, Doku, Tests und lokale
+# Secrets aus dem Kontext.
+COPY . .
+
+RUN cargo build --release --locked -p calc-frontend --bin calc-frontend
+
+FROM docker.io/library/debian:13.8-slim
+
+LABEL org.opencontainers.image.title="calculator-frontend" \
+      org.opencontainers.image.description="REST frontend of the distributed calculator" \
+      org.opencontainers.image.version="0.1.0"
+
+# curl ist fuer den Compose-Healthcheck (/healthz) erforderlich,
+# ca-certificates fuer ausgehende TLS-Verbindungen (OTLP, PostgreSQL, Redis).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --no-create-home \
+        --home-dir /tmp --shell /usr/sbin/nologin app
+
+COPY --from=builder /build/target/release/calc-frontend /usr/local/bin/calc-frontend
+
+# Non-root, passend zu user: "10001:10001" in podman-compose.yml.
+USER 10001:10001
+
+# 8000: REST-API, 4317: OTLP-TCP-Relay zum Collector.
+EXPOSE 8000 4317
+
+# Spiegelbild des Compose-Healthchecks; der Request-Timeout betraegt 2 s.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=12 \
+    CMD curl -fsS --max-time 2 http://localhost:8000/healthz >/dev/null || exit 1
+
+CMD ["calc-frontend"]
