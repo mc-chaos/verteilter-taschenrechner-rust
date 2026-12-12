@@ -41,6 +41,29 @@ setup() {
     || { fail "CREATE ROLE und GRANT pg_monitor laufen nicht ueber \\gexec"; return 1; }
 }
 
+@test "M6-T7: Init-Skript aktualisiert das Monitor-Passwort idempotent (ALTER ROLE)" {
+  required_file "$INIT" || return 1
+  # Kommentarzeilen fliegen raus, damit ein auskommentiertes ALTER ROLE keinen
+  # Nachweis liefert; danach ist das SQL eine Zeile und mehrzeilige Anweisungen
+  # werden trotzdem erkannt.
+  local sql alter
+  sql="$(grep -v '^[[:space:]]*--' "$INIT" | tr '\n' ' ')" || return 1
+  alter="$(grep -oE 'ALTER ROLE[^;]*' <<<"$sql" | head -n 1)"
+  # Ohne ALTER ROLE setzt nur CREATE ROLE das Passwort: eine bestehende Rolle
+  # behielte ein geaendertes OTEL_MONITOR_PASSWORD fuer immer.
+  [ -n "$alter" ] \
+    || { fail "01-init.sh enthaelt kein ALTER ROLE (Passwort erreicht eine bestehende Monitor-Rolle nie)"; return 1; }
+  grep -qE 'LOGIN[[:space:]]+PASSWORD' <<<"$alter" \
+    || { fail "ALTER ROLE setzt kein LOGIN PASSWORD: $alter"; return 1; }
+  [[ "$alter" == *"monitor_user"* || "$alter" == *"%I"* ]] \
+    || { fail "ALTER ROLE adressiert nicht die Monitor-Rolle: $alter"; return 1; }
+  [[ "$alter" == *"monitor_password"* || "$alter" == *"%L"* ]] \
+    || { fail "ALTER ROLE setzt nicht das Monitor-Passwort: $alter"; return 1; }
+  # An eine Existenzpruefung gekoppelt waere die Aktualisierung wirkungslos.
+  [[ "$alter" != *"NOT EXISTS"* ]] \
+    || { fail "ALTER ROLE haengt an einer Existenzpruefung: $alter"; return 1; }
+}
+
 @test "M6-T7: db setzt alle sieben pg_otel-Flags (SPECS:465,497)" {
   local command flag
   command="$(compose_value services.db.command)" \
@@ -52,7 +75,8 @@ setup() {
     'otel.export_traces=on' \
     'otel.export_logs=on' \
     'otel.sqlcommenter=on'; do
-    grep -qF -- "$flag" <<<"$command" \
+    # Verankert: ein Teilstring wie pg_otel_extra darf kein Flag gruen machen.
+    grep -qxF -- "$flag" <<<"$command" \
       || { fail "pg_otel-Flag fehlt: $flag"; return 1; }
   done
   # Der Wert des Batch-Delays ist nicht spezifiziert, das Flag aber schon.
