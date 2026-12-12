@@ -1440,3 +1440,104 @@ fn config_from_env_reads_exact_variable_names() {
         std::env::remove_var(key);
     }
 }
+
+// ---------------------------------------------------------------------
+// Nachbefund Devil-Gate: Redis-Poolgröße und SOAP-Read-Timeout (§5)
+// ---------------------------------------------------------------------
+
+/// `docs/SPECS.md` §5: „Der Redis-Pool hat mindestens 32 Verbindungen."
+/// Das Frontend muss die Poolgröße öffentlich ausweisen, damit sie prüfbar
+/// ist; die konkrete Form (Konstante oder Funktion) gibt der Vertrag nicht
+/// vor, hier gilt die Konstante `redis_reader::REDIS_POOL_SIZE`.
+#[test]
+fn redis_pool_size_is_at_least_32() {
+    let pool_size = calc_frontend::redis_reader::REDIS_POOL_SIZE;
+    assert!(
+        pool_size >= 32,
+        "§5 fordert mindestens 32 Redis-Verbindungen im Pool, gefunden: {pool_size}"
+    );
+}
+
+/// `docs/SPECS.md` §5: Read-Timeout Frontend → Backend 2,0 s.
+///
+/// Der lokale Fake-SOAP-Server sendet Status (202) und Header sofort,
+/// liefert den Body aber erst nach über 2 s. Der Aufruf über
+/// `/api/calculate` muss deshalb nach höchstens ~3 s mit 502
+/// (Transportfehler) enden – nicht erst nach dem Body-Senden und nicht
+/// erfolgreich (200). `tokio::time::timeout` ist die harte Obergrenze:
+/// Läuft der Aufruf länger, ist der Test rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn calculate_soap_read_timeout_returns_502_within_three_seconds() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use calc_frontend::soap_client::HttpSoapClient;
+
+    const BODY_DELAY: Duration = Duration::from_secs(5);
+    const UPPER_BOUND: Duration = Duration::from_secs(3);
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("Fake-SOAP-Server muss binden");
+    let addr = listener.local_addr().unwrap();
+    // Der Thread wird bewusst nicht gejoint: er schläft nach dem Body-Delay
+    // weiter, der Test darf darauf nicht warten.
+    let _server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().expect("SOAP-Verbindung annehmen");
+        // Request bis zum Ende der Header lesen; der Body ist hier egal.
+        let mut buffer = [0u8; 4096];
+        let mut received: Vec<u8> = Vec::new();
+        while !received.windows(4).any(|window| window == b"\r\n\r\n") {
+            match socket.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => received.extend_from_slice(&buffer[..n]),
+            }
+        }
+        // Status und Header sofort, Body erst nach dem Read-Timeout.
+        socket
+            .write_all(
+                b"HTTP/1.1 202 Accepted\r\nContent-Type: text/xml\r\nContent-Length: 16\r\n\r\n",
+            )
+            .expect("SOAP-Header senden");
+        socket.flush().ok();
+        std::thread::sleep(BODY_DELAY);
+        // Der Client hat die Verbindung nach dem Timeout fallengelassen;
+        // ein Schreibfehler ist hier erwartet und wird verworfen.
+        let _ = socket.write_all(b"<SOAP-Envelope/>");
+    });
+
+    let soap = Arc::new(
+        HttpSoapClient::new(format!("http://{addr}/ws/calculator"))
+            .expect("SOAP-Client muss sich bauen lassen"),
+    );
+    let reader = Arc::new(FakeResultReader {
+        order: Arc::new(Mutex::new(Vec::new())),
+        reads: Arc::new(Mutex::new(Vec::new())),
+        mode: "ok",
+        raw_error: String::new(),
+    });
+    let state = AppState {
+        soap_client: Some(soap),
+        result_reader: Some(reader),
+        ..empty_state()
+    };
+
+    let response = tokio::time::timeout(
+        UPPER_BOUND,
+        router(state).oneshot(calculate_request(
+            "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
+        )),
+    )
+    .await
+    .expect("§5: Der Read-Timeout (2 s) muss den Aufruf vor 3 s beenden")
+    .unwrap();
+
+    assert_eq!(
+        response.status().as_u16(),
+        502,
+        "§5: Ein Read-Timeout muss als Transportfehler (502) enden"
+    );
+    let detail = detail_value(&body_string(response).await);
+    assert!(
+        detail.starts_with(SOAP_TRANSPORT_PREFIX),
+        "502-Detail muss die spezifizierte Transportmeldung tragen: {detail}"
+    );
+}
