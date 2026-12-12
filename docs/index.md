@@ -15,8 +15,6 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [security.md](security.md) — Secrets, XML und Container-Härtung.
 - [testing.md](testing.md) — Teststrategie und Nachweise.
 - [principles.md](principles.md) — Entwicklungs- und Fachprinzipien.
-- [spec-delta-task-36-soap-request-limit.md](spec-delta-task-36-soap-request-limit.md) —
-  Spezifikationsdelta zum SOAP-Request-Body-Limit.
 
 ## Zusammenarbeit und Qualität
 
@@ -27,8 +25,6 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [project-start.md](project-start.md) — Gate-Kette, Prüfvoten und Abschluss.
 - [quality.md](quality.md) — Pflichtprüfungen, Hooks und Formatregeln.
 - [lsp.md](lsp.md) — OpenCode Language Server-Konfiguration.
-- [agenten.md](agenten.md) — Abgleich der lokalen OpenCode-Konfiguration mit
-  Skills und Rollen.
 - [tools.md](tools.md) — Werkzeugquellen und Beschaffung.
 - [suggested_skills.md](suggested_skills.md) — Skills und Empfehlungen.
 - [robotframework-atdd.md](robotframework-atdd.md) — eigenständiges optionales
@@ -37,10 +33,8 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [../.agents/skills/judge/SKILL.md](../.agents/skills/judge/SKILL.md) —
   Prüfung von Abnahmekriterien und Nachweisen.
 
-## Vorlagen und Entscheidungsrecords
+## Vorlagen
 
-- [adr/README.md](adr/README.md) — ADR-Prozess und Vorlage.
-- [pdr/README.md](pdr/README.md) — PDR-Prozess und Vorlage.
 - [templates/feature.md](templates/feature.md)
 - [templates/bug.md](templates/bug.md)
 - [templates/refactor.md](templates/refactor.md)

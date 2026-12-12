@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Completed milestone M2 (concept and requirements documentation)
+  via TASK-3 by human decision after reviewing the existing documents;
+  corrected the stale milestone table, M0 closing note, and project
+  status in `docs/PROJECT.md`, and removed `docs/index.md` links to
+  files that do not exist in this repository.
 - Assigned the root file `CLAUDE.md` to the `governance` role's write scope, and `skills-lock.json`, `.markdownlint.yaml`, and the example environment file to the `warden` role's write scope.
 - Extended the `warden` role's write scope to `.github/workflows/` in the `060-role-write-scope` hook, `AGENTS.md`, and `docs/workflow.md`, so CI workflow files are maintained by `warden`.
 - Changed secret delivery in `podman-compose.yml`: removed `env_file: config/local-secrets.conf` from all services. Required values are now interpolated as `${VAR:?…}` from the startup environment (populated from `config/local-secrets.conf` by `scripts/stack-up.sh`), with each service receiving only the keys it needs (`db` and `otel-collector` get their credentials directly, `mq` only `REDIS_PASSWORD`); `frontend` and `backend` build `database_url` and `redis_url` by interpolation instead of receiving the raw keys. `scripts/stack-up.sh` no longer generates a plaintext-password Collector overlay at runtime, and `.gitignore` now ignores other files under `services/otel/runtime/` while keeping the versioned overlay.
