@@ -129,6 +129,6 @@ fi
 
 # Playwright-Suite auf dem Host (kein npx im Rust-Container).
 cd "${E2E_DIR}"
-E2E_BASE_URL="http://localhost:8080" \
+E2E_BASE_URL="http://localhost:${webui_port}" \
   PLAYWRIGHT_BROWSERS_PATH="${BROWSERS_PATH}" \
   npx playwright test
