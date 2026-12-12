@@ -128,6 +128,33 @@ fn quantize_rounds_half_up_away_from_zero_at_tie() {
     assert_eq!(negative.to_canonical_string(), "-1.0000000001");
 }
 
+/// Null ist als Operand erlaubt, auch als erster Divisionsoperand
+/// (docs/SPECS.md Abschnitt 2): `0 / 5`, `0 / -5` und `-0 / 5` ergeben `"0"`.
+/// Abgelehnt ist nur ein Divisor mit Wert Null; dieser Fall ist bereits durch
+/// `division_by_zero_is_rejected_with_exact_message` abgedeckt.
+#[test]
+fn zero_as_dividend_is_allowed() {
+    for divisor in ["5", "-5", "0.0000000001"] {
+        let quotient = dec("0")
+            .div(&dec(divisor))
+            .unwrap_or_else(|err| panic!("0 / {divisor} fehlgeschlagen: {err}"));
+        assert_eq!(
+            quotient.to_canonical_string(),
+            "0",
+            "kanonisches Ergebnis von 0 / {divisor}"
+        );
+    }
+
+    let negative_zero = dec("-0")
+        .div(&dec("5"))
+        .unwrap_or_else(|err| panic!("-0 / 5 fehlgeschlagen: {err}"));
+    assert_eq!(
+        negative_zero.to_canonical_string(),
+        "0",
+        "negative Null wird als erster Divisionsoperand zu \"0\" normalisiert"
+    );
+}
+
 /// Übertrag über den Dezimalpunkt bei großen Werten:
 /// 999999999999.9999999999 + 0.0000000001 = 1000000000000, exakt und
 /// innerhalb des inklusiven Bereichs [-1e12, 1e12].
