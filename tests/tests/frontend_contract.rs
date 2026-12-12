@@ -116,6 +116,8 @@ const OTLP_LENGTH_DETAIL: &str = "Der Content-Length-Header ist ungültig.";
 const COLLECTOR_DOWN_PREFIX: &str = "Der OTel-Collector ist nicht erreichbar: ";
 
 const OTLP_LIMIT_BYTES: usize = 262144;
+/// Obergrenze für den aus dem SOAP-Fehler übernommenen Fehlertext (64 KiB).
+const SOAP_ERROR_TEXT_LIMIT_BYTES: usize = 65536;
 
 // ---------------------------------------------------------------------
 // Hilfsfunktionen
@@ -130,6 +132,64 @@ async fn body_string(response: Response) -> String {
 /// Exakter JSON-Fehlerbody `{"detail":"…"}`.
 fn detail_json(message: &str) -> String {
     format!("{{\"detail\":\"{message}\"}}")
+}
+
+/// Dekodiert ein JSON-String-Literal (inklusive umgebender
+/// Anführungszeichen) und liefert (Wert, verbrauchte Bytes). Panikt bei
+/// ungültigen Escapes, rohen Steuerzeichen oder fehlendem Schluss.
+fn decode_json_string(input: &str) -> (String, usize) {
+    let mut chars = input.char_indices();
+    match chars.next() {
+        Some((_, '"')) => {}
+        _ => panic!("JSON-String muss mit '\"' beginnen: {input}"),
+    }
+    let mut out = String::new();
+    while let Some((index, ch)) = chars.next() {
+        match ch {
+            '"' => return (out, index + 1),
+            '\\' => {
+                let (_, escape) = chars.next().expect("abgeschnittenes JSON-Escape");
+                match escape {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'b' => out.push('\u{0008}'),
+                    'f' => out.push('\u{000C}'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'u' => {
+                        let mut code = 0u32;
+                        for _ in 0..4 {
+                            let (_, hex) = chars.next().expect("abgeschnittenes \\u");
+                            code = code * 16 + hex.to_digit(16).expect("ungültiges \\u-Hex");
+                        }
+                        out.push(char::from_u32(code).expect("ungültiger \\u-Codepoint"));
+                    }
+                    other => panic!("ungültiges JSON-Escape: \\{other}"),
+                }
+            }
+            c if (c as u32) < 0x20 => panic!("rohes Steuerzeichen im JSON-String: {c:?}"),
+            c => out.push(c),
+        }
+    }
+    panic!("JSON-String ohne schließendes Anführungszeichen: {input}")
+}
+
+/// Prüft, dass `body` exakt das JSON-Objekt `{"detail":"…"}` ist, und
+/// liefert den dekodierten `detail`-Wert. Ungültiges JSON panikt.
+fn detail_value(body: &str) -> String {
+    let rest = match body.strip_prefix("{\"detail\":") {
+        Some(rest) => rest,
+        None => panic!("Fehlerantwort muss mit {{\"detail\": beginnen: {body}"),
+    };
+    let (value, used) = decode_json_string(rest);
+    assert_eq!(
+        &rest[used..],
+        "}",
+        "Fehlerantwort muss nach dem detail-Wert enden: {body}"
+    );
+    value
 }
 
 /// Prüft das UUIDv4-Format: 36 Zeichen, Bindestriche an 8/13/18/23,
@@ -614,6 +674,65 @@ async fn calculate_maps_soap_fault_to_422_and_transport_error_to_502() {
         detail_json(&format!("{SOAP_TRANSPORT_PREFIX}Connection refused"))
     );
     assert!(reader.reads.lock().unwrap().is_empty());
+}
+
+/// Ein SOAP-Transportfehler mit über 64 KiB Text → 502 mit der
+/// spezifizierten Meldung; der Fehlertext wird auf höchstens 64 KiB
+/// gekürzt, ohne Panik (mehrbytige UTF-8-Zeichen dürfen nicht mitten im
+/// Zeichen abgeschnitten werden) und ohne OOM.
+#[tokio::test(flavor = "multi_thread")]
+async fn calculate_truncates_oversized_soap_transport_text_to_64_kib() {
+    // '€' ist drei Bytes lang; 70000 Zeichen sind ~205 KiB und die Grenze
+    // 65536 ist kein Zeichengrenze-Bytes-Index.
+    let huge = format!("Fehler {}", "€".repeat(70_000));
+    assert!(huge.len() > SOAP_ERROR_TEXT_LIMIT_BYTES);
+
+    let (state, _soap, _reader) = calculate_state(Some(("transport", &huge)), "ok", "");
+    let response = router(state)
+        .oneshot(calculate_request(
+            "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status().as_u16(), 502);
+    let detail = detail_value(&body_string(response).await);
+    let text = detail
+        .strip_prefix(SOAP_TRANSPORT_PREFIX)
+        .unwrap_or_else(|| panic!("502-Detail muss die spezifizierte Meldung tragen"));
+    assert!(
+        text.starts_with("Fehler "),
+        "gekürzter Text muss den Anfang des Fehlers behalten"
+    );
+    assert!(
+        text.len() <= SOAP_ERROR_TEXT_LIMIT_BYTES,
+        "SOAP-Fehlertext muss auf höchstens 64 KiB gekürzt werden, war {} Bytes",
+        text.len()
+    );
+}
+
+/// Ein SOAP-Fault mit Anführungszeichen und Backslash im faultstring → 422;
+/// die HTTP-Antwort ist gültiges JSON und trägt den faultstring
+/// unverfälscht als `detail`-Wert.
+#[tokio::test(flavor = "multi_thread")]
+async fn calculate_escapes_soap_fault_text_with_quotes_and_backslash_as_valid_json() {
+    let fault = r#"Fehler "zitat" \ pfad"#;
+    let (state, _soap, _reader) = calculate_state(Some(("fault", fault)), "ok", "");
+
+    let response = router(state)
+        .oneshot(calculate_request(
+            "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status().as_u16(), 422);
+    let body = body_string(response).await;
+    assert_eq!(
+        detail_value(&body),
+        format!("{SOAP_FAULT_PREFIX}{fault}"),
+        "faultstring muss unverfälscht im detail stehen: {body}"
+    );
 }
 
 /// XREAD-Timeout → 504, Fehler-Event → 502, Redis-Fehler → 502 — jeweils
