@@ -1,0 +1,227 @@
+---
+# Vollstaendiger 7-Container-Stack des verteilten Taschenrechners (Rust).
+# Einziger Host-Port ist die WebUI auf Loopback; alle anderen Dienste sind
+# ausschliesslich intern ueber edge_net bzw. core_net erreichbar.
+#
+# Haertung: gepinnte Image-Tags (kein latest), schreibgeschuetztes
+# Root-Dateisystem, /tmp als tmpfs, cap_drop [ALL] und no-new-privileges.
+# Secrets kommen ausschliesslich zur Laufzeit aus config/local-secrets.conf;
+# versioniert ist nur config/env-template mit Platzhaltern.
+#
+# Hinweis Healthchecks: Frontend und Backend sind Rust-Dienste (TASK-13).
+# Ihre Healthchecks pruefen /healthz mit curl und 2 s Request-Timeout; die
+# Containerfiles muessen daher curl (oder ein Aequivalent) im Laufzeit-Image
+# bereitstellen. Abhaengigkeiten warten per service_healthy auf die Peers.
+networks:
+  edge_net:
+    driver: bridge
+  core_net:
+    driver: bridge
+
+volumes:
+  calc_pgdata:
+
+services:
+  webui:
+    build:
+      context: ./services/webui
+      dockerfile: Containerfile
+    ports:
+      - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8080}:8080"
+    networks:
+      - edge_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: services/frontend/Containerfile
+    env_file:
+      - config/local-secrets.conf
+    environment:
+      OTEL_SERVICE_NAME: calculator-frontend
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      BACKEND_SOAP_URL: "http://backend:8001/ws/calculator"
+    networks:
+      - edge_net
+      - core_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS --max-time 2 http://localhost:8000/healthz >/dev/null || exit 1'
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      db:
+        condition: service_healthy
+      mq:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: services/backend/Containerfile
+    env_file:
+      - config/local-secrets.conf
+    environment:
+      OTEL_SERVICE_NAME: calculator-backend
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+    networks:
+      - core_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'curl -fsS --max-time 2 http://localhost:8001/healthz >/dev/null || exit 1'
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      db:
+        condition: service_healthy
+      mq:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    build:
+      context: ./services/db
+      dockerfile: Containerfile
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_otel
+      - -c
+      - otel.otlp_endpoint=http://otel-collector:4318
+      - -c
+      - otel.service_name=calculator-postgresql
+      - -c
+      - otel.export_traces=on
+      - -c
+      - otel.export_logs=on
+      - -c
+      - otel.sqlcommenter=on
+      - -c
+      - otel.otlp_batch_max_delay=1000
+    env_file:
+      - config/local-secrets.conf
+    volumes:
+      - calc_pgdata:/var/lib/postgresql/data
+      - ./services/db/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro,Z
+    networks:
+      - core_net
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  mq:
+    image: docker.io/library/redis:7.4.1-alpine
+    env_file:
+      - config/local-secrets.conf
+    command:
+      - sh
+      - -c
+      - 'exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no'
+    networks:
+      - core_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG'
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  otel-collector:
+    image: docker.io/otel/opentelemetry-collector-contrib:0.114.0
+    user: "10001:10001"
+    command:
+      - --config=/etc/otelcol-contrib/otel-collector-config.yaml
+      - --config=/etc/otelcol-runtime/otel-collector-overlay.yaml
+    env_file:
+      - config/local-secrets.conf
+    volumes:
+      - ./services/otel:/etc/otelcol-contrib:ro,Z
+      - ./services/otel/runtime/otel-collector-overlay.yaml:/etc/otelcol-runtime/otel-collector-overlay.yaml:ro,Z
+    networks:
+      - core_net
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+      mq:
+        condition: service_healthy
+      oteltui:
+        condition: service_started
+    restart: unless-stopped
+
+  oteltui:
+    image: docker.io/ymtdzzz/otel-tui:v0.7.6
+    container_name: calc-oteltui
+    user: "65532:65532"
+    tty: true
+    stdin_open: true
+    networks:
+      - core_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

@@ -1,0 +1,12 @@
+# Toolchain-Image fuer den gepinnten cargo-Wrapper (scripts/cargo.sh).
+#
+# Basis ist das offizielle Rust-Image mit vollstaendigem Patch-Tag. Dieses
+# Image nutzt das rustup-Profil "minimal" und enthaelt deshalb kein rustfmt
+# und clippy; beide werden hier nachinstalliert, damit die verbindlichen
+# Pruefungen (cargo fmt/clippy) im Container laufen koennen.
+#
+# Der Tag des erzeugten Images ist vollstaendig gepinnt:
+#   localhost/calc-rust-toolchain:1.100.1
+FROM docker.io/library/rust:1.100.1
+
+RUN rustup component add rustfmt clippy

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Language Server: projektlokal konfigurierte Server. OpenCode startet
+  // damit die eingebauten Language Server für die im Projekt erkannten
+  // Sprachen und zeigt Diagnosen in der Oberfläche. Details: docs/lsp.md
+  "lsp": {
+    // TypeScript / JavaScript
+    "typescript": {
+      "command": ["npx", "--no-install", "typescript-language-server", "--stdio"],
+      "extensions": [".ts", ".tsx", ".js", ".jsx"]
+    },
+    // YAML
+    "yaml": {
+      "command": ["npx", "--no-install", "yaml-language-server", "--stdio"],
+      "extensions": [".yml", ".yaml"]
+    },
+    // Bash
+    "bash": {
+      "command": ["npx", "--no-install", "bash-language-server", "start"],
+      "extensions": [".sh", ".bash"]
+    },
+    // JSON / JSONC
+    "json": {
+      "command": ["npx", "--no-install", "vscode-json-languageserver", "--stdio"],
+      "extensions": [".json", ".jsonc"]
+    },
+    // Dockerfile / Containerfile
+    "dockerfile": {
+      "command": ["npx", "--no-install", "docker-langserver", "--stdio"],
+      "extensions": ["Dockerfile", "Containerfile", ".dockerfile"]
+    },
+    // Markdown (Marksman, projektlokal unter .tools/)
+    "markdown": {
+      "command": [".tools/marksman", "server"],
+      "extensions": [".md", ".markdown"]
+    },
+    // Rust (rust-analyzer, projektlokal unter .tools/)
+    "rust": {
+      "command": [".tools/rust-analyzer"],
+      "extensions": [".rs"]
+    }
+  },
+
+  // Der Agent-Bus als lokaler MCP-Server. Das Skript liegt im Workroot;
+  // der Befehl läuft im Projektverzeichnis, daher ../scripts.
+  "mcp": {
+    "servers": {
+      "bus": {
+        "type": "local",
+        "command": ["python3", "../scripts/bus_mcp.py"]
+      }
+    }
+  },
+
+  // Einzelne Server lassen sich überschreiben oder abschalten. "command" ist
+  // Pflicht, "extensions", "env", "initialization" und "disabled" sind
+  // optional. Beispiel für einen zusätzlichen Server:
+  //
+  // "lsp": {
+  //   "pyright": {
+  //     "command": ["pyright-langserver", "--stdio"],
+  //     "extensions": [".py"]
+  //   },
+  //   "typescript": { "disabled": true }
+  // }
+
+  // Der Orchestrator dieses Projekts darf Git-Befehle ausführen. Dateien
+  // schreibt er weiterhin nur über AGENTS.md; eine Git-Ausführung kann den
+  // Schreibschutz dennoch umgehen (checkout, restore, commit). Die
+  // Schreibhoheit der Rollen setzt deshalb der Rollen-Hook durch, nicht diese
+  // Schranke. Ohne diesen Block fällt das Projekt auf die Grundregel des
+  // Plugins zurück, die jede nicht abgedeckte Aktion erlaubt.
+  "agent": {
+    "orchestrator": {
+      "permission": {
+        "*": "deny",
+        "read": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "skill": "allow",
+        "task": "allow",
+        "bus_*": "allow",
+        "edit": {
+          "*": "deny",
+          "AGENTS.md": "allow",
+          "**/AGENTS.md": "allow",
+          ".bus/**": "allow"
+        },
+        "write": {
+          "*": "deny",
+          "AGENTS.md": "allow",
+          "**/AGENTS.md": "allow",
+          ".bus/**": "allow"
+        },
+        "apply_patch": {
+          "*": "deny",
+          "AGENTS.md": "allow",
+          ".bus/**": "allow"
+        },
+        "bash": {
+          "*": "deny",
+          "*git *": "allow"
+        },
+        "shell": {
+          "*": "deny",
+          "*git *": "allow"
+        }
+      }
+    }
+  }
+}

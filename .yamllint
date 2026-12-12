@@ -1,0 +1,23 @@
+---
+extends: default
+
+# Fremde, vendorte Skill-Dateien und generierte/transiente Verzeichnisse
+# werden nicht gelintet.
+ignore: |
+  .agents/
+  backlog/
+  worktrees/
+  tmp/
+  .tmp/
+  target/
+  node_modules/
+  megalinter-reports/
+  .git/
+
+rules:
+  line-length:
+    max: 120
+    allow-non-breakable-words: true
+  document-start: disable
+  truthy:
+    allowed-values: ["true", "false", "on", "off"]

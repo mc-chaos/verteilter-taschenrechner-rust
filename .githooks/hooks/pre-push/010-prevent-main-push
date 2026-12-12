@@ -1,0 +1,93 @@
+#!/bin/bash
+# Linting: shellcheck -x .githooks/hooks/pre-push/010-prevent-main-push
+# Testing: bash -n; manuell mit Push auf main/Default-Branch und Task-Branch
+# Frameworks: git, shellcheck
+#
+# Schuetzt `main` sowie den dynamisch ermittelten Default-Branch von
+# origin/HEAD. Zusaetzliche geschuetzte Branches koennen kommasepariert
+# ueber die Umgebungsvariable PROTECTED_BRANCHES gesetzt werden
+# (z. B. PROTECTED_BRANCHES=main,develop).
+#
+# Existiert backlog/ im Repo-Root (Projektstart), muss jeder gepushte,
+# nicht geschuetzte Branch dem Task-Muster entsprechen. BRANCH_PATTERN
+# ersetzt das Muster (POSIX-ERE), BRANCH_CHECK=off deaktiviert die
+# Branch-Pruefung. Die main-Sperre bleibt davon unberuehrt.
+
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+default_pattern='^M[0-9]+(\.[0-9]+)?/task-[0-9]+(\.[0-9]+)?(-[a-z0-9-]+)?$'
+
+has_backlog=0
+if [ -d "$repo_root/backlog" ]; then
+  has_backlog=1
+fi
+
+branch_check_enabled=1
+if [ "${BRANCH_CHECK:-}" = "off" ]; then
+  branch_check_enabled=0
+fi
+
+branch_pattern="${BRANCH_PATTERN:-$default_pattern}"
+
+protected_branches=(main)
+
+default_branch=""
+if default_ref="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)"; then
+  default_branch="${default_ref#origin/}"
+fi
+if [ -n "$default_branch" ] && [ "$default_branch" != "main" ]; then
+  protected_branches+=("$default_branch")
+fi
+
+if [ -n "${PROTECTED_BRANCHES:-}" ]; then
+  IFS=',' read -r -a extra_branches <<< "${PROTECTED_BRANCHES}"
+  for extra in "${extra_branches[@]}"; do
+    extra="${extra//[[:space:]]/}"
+    if [ -n "$extra" ]; then
+      protected_branches+=("$extra")
+    fi
+  done
+fi
+
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  if [ -z "${remote_ref:-}" ]; then
+    continue
+  fi
+  for branch in "${protected_branches[@]}"; do
+    if [ "$remote_ref" = "refs/heads/$branch" ]; then
+      echo "[pre-push] FEHLER: Direkter Push auf '$branch' ist nicht erlaubt." >&2
+      echo "[pre-push] Bitte erstelle einen Feature-Branch und einen Pull Request." >&2
+      exit 1
+    fi
+  done
+
+  if [ "$has_backlog" -eq 0 ] || [ "$branch_check_enabled" -eq 0 ]; then
+    continue
+  fi
+
+  case "$remote_ref" in
+    refs/heads/*) ;;
+    *) continue ;;
+  esac
+
+  # Tag- und Branch-Loeschung (Null-SHA) nicht pruefen.
+  case "$local_sha" in
+    *[!0]*) ;;
+    *) continue ;;
+  esac
+
+  branch="${remote_ref#refs/heads/}"
+  if [[ "$branch" =~ $branch_pattern ]]; then
+    continue
+  fi
+
+  echo "[pre-push] FEHLER: Branch '$branch' passt nicht zum Branch-Muster." >&2
+  echo "[pre-push] Erwartetes Muster: $branch_pattern" >&2
+  echo "[pre-push] Overrides: BRANCH_PATTERN='<POSIX-ERE>' ersetzt das Muster;" >&2
+  echo "[pre-push] BRANCH_CHECK=off deaktiviert die Branch-Pruefung." >&2
+  echo "[pre-push] Beispiel: M1/task-12 oder M2/task-7-fix-lychee." >&2
+  exit 1
+done
+
+exit 0

@@ -1,0 +1,98 @@
+# Hinweis: Die Python- und Node-Blöcke sind nur relevant, wenn das Projekt
+# diese Ökosysteme nutzt. Sie schaden ansonsten nicht und können bleiben.
+
+# Lokale LLM-Konfiguration (siehe AGENTS.md, Abschnitt 3)
+#
+# Wichtig: `.opencode/*` statt `.opencode/`. Ignoriert ein Muster das
+# Verzeichnis selbst, steigt Git nicht hinein und die folgenden
+# Negationen können nicht wirken.
+#
+# `plugins/` und `commands/` sind portabel und werden versioniert.
+# `omoslim-free-model-config/` ist eine Ausnahme für Projekte, die diesen
+# Host-Skill mitliefern wollen; er pflegt die Modell-Konfiguration des
+# jeweiligen Rechners und ist für ein fremdes Setup nicht erforderlich.
+# Die mitgelieferte Kopie liegt unter
+# `.agents/skills/omoslim-free-model-config/`; der Pfad unter `.opencode/` ist
+# für Projekte reserviert, die den Skill dort installieren.
+.claude/
+.opencode/*
+!.opencode/plugins/
+!.opencode/commands/
+!.opencode/omoslim-free-model-config/
+CLAUDE.local.md
+
+# Secrets
+.env
+.env.*
+!.env.example
+# Lokale Werte der config/env-template; niemals versionieren.
+config/local-secrets.conf
+
+# Laufzeitgenerierte Collector-Overlay mit Receiver-Passwoertern; niemals
+# versionieren (siehe scripts/stack-up.sh).
+services/otel/runtime/
+
+# MegaLinter
+megalinter-reports/
+
+# Rust / Cargo
+# Zielverzeichnis und projektlokale Caches (CARGO_HOME, TMPDIR) des
+# gepinnten Container-Wrappers scripts/cargo.sh.
+target/
+tmp/
+
+# Python / uv
+.venv/
+.ruff_cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Editoren und Betriebssystem
+.idea/
+.vscode/
+.DS_Store
+*.log
+
+# Node
+node_modules/
+
+# package-lock.json wird nicht versioniert: Der Rollen-Hook ordnet das
+# Lockfile keiner Rolle zu (AGENTS.md, Abschnitt 0). package.json bleibt
+# versioniert.
+package-lock.json
+
+# Lockdatei des projektlokalen Playwright-Werkzeugs; die Version ist in tests/e2e/package.json exakt gepinnt.
+tests/e2e/package-lock.json
+# Ausgaben des projektlokalen Playwright-Laufs
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+# Git-Worktrees
+worktrees/
+
+# Agent-Bus: Symlink auf die gemeinsame Ablage im Workroot, Laufzeitdaten
+.bus
+
+# Projekt-Temp
+.tmp/
+
+# Visual Companion des brainstorming-Skills: enthält Port und Session-Key
+.superpowers/
+
+# Projektlokal installierte Werkzeuge ohne Paketmanager (z. B. rust-analyzer,
+# jdtls, clangd); siehe docs/lsp.md
+.tools/*
+# Das Containerfile der gepinnten Toolchain wird versioniert.
+!.tools/rust-toolchain.Containerfile
+
+# Robot Framework: Ausgaben der Akzeptanztests (log.html, report.html,
+# output.xml); siehe docs/robotframework-atdd.md
+reports/
+# Projektlokale oh-my-opencode-Konfiguration ist Teil des Projekts
+!.opencode/oh-my-opencode-slim.json

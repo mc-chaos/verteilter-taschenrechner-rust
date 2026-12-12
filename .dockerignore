@@ -1,0 +1,29 @@
+# Docker-kompatible Spiegelung der Build-Kontext-Ausschluesse.
+.git
+.githooks
+worktrees
+worktrees/
+tmp
+tmp/
+target
+target/
+backlog
+backlog/
+docs
+docs/
+tests
+tests/
+config/local-secrets.conf
+node_modules
+node_modules/
+.claude
+.claude/
+.cursor
+.cursor/
+.opencode
+.opencode/
+.github/copilot
+.github/copilot/
+
+# Laufzeitgenerierte Collector-Overlay; niemals in einen Build-Kontext.
+services/otel/runtime/

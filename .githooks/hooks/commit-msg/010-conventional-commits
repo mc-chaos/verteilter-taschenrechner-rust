@@ -1,0 +1,61 @@
+#!/bin/bash
+# Linting: shellcheck .githooks/hooks/commit-msg/010-conventional-commits
+# Testing: bash -n; manuell mit gueltigen/ungueltigen Nachrichten
+# Frameworks: conventional-pre-commit (optional), uvx (optional), bash
+#
+# Dreistufig: (1) lokales conventional-pre-commit, (2) uvx mit gepinnter
+# Version, (3) eingebaute Bash-Regex-Pruefung ohne externe Abhaengigkeit.
+# Stufe 3 blockiert weiterhin bei einem Formatverstoss. Merge-Commits und
+# Reverts sind erlaubt.
+
+set -euo pipefail
+
+msg_file="${1:-}"
+cpc_version="4.5.0"
+types="feat fix refactor perf docs test chore build ci style revert bump"
+
+if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
+  echo "[commit-msg] FEHLER: Commit-Nachrichtendatei fehlt." >&2
+  exit 1
+fi
+
+if command -v conventional-pre-commit > /dev/null 2>&1; then
+  echo "[commit-msg] Pruefe Conventional Commits (conventional-pre-commit)..."
+  # shellcheck disable=SC2086 # Typenliste soll wortweise expandieren.
+  conventional-pre-commit --no-color $types "$msg_file"
+  exit 0
+fi
+
+if command -v uvx > /dev/null 2>&1; then
+  echo "[commit-msg] Pruefe Conventional Commits (uvx)..."
+  # shellcheck disable=SC2086 # Typenliste soll wortweise expandieren.
+  uvx --from "conventional-pre-commit==${cpc_version}" conventional-pre-commit \
+    --no-color $types "$msg_file"
+  exit 0
+fi
+
+echo "[commit-msg] Hinweis: weder conventional-pre-commit noch uvx installiert."
+echo "[commit-msg] Nutze eingebaute Conventional-Commits-Pruefung."
+
+subject="$(sed -n '/^[[:space:]]*#/d; /^[[:space:]]*$/d; p; q' "$msg_file")"
+
+if [ -z "$subject" ]; then
+  echo "[commit-msg] FEHLER: Commit-Nachricht ist leer." >&2
+  exit 1
+fi
+
+# Merge-Commits und GitHub-Reverts sind immer erlaubt.
+if [[ "$subject" == Merge\ * || "$subject" == Revert\ * ]]; then
+  exit 0
+fi
+
+subject_regex='^(feat|fix|refactor|perf|docs|test|chore|build|ci|style|revert|bump)(\([A-Za-z0-9._/-]+\))?!?: .+'
+if [[ "$subject" =~ $subject_regex ]]; then
+  exit 0
+fi
+
+echo "[commit-msg] FEHLER: Nachricht entspricht nicht Conventional Commits." >&2
+echo "[commit-msg] Erwartet: <type>(<scope>)?!?: <beschreibung>" >&2
+echo "[commit-msg] Erlaubte Typen: $types" >&2
+echo "[commit-msg] Gefunden: $subject" >&2
+exit 1

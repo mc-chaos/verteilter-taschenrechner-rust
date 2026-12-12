@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Linting: shellcheck .githooks/hooks/commit-msg/060-role-write-scope
+# Testing: bash -n .githooks/hooks/commit-msg/060-role-write-scope; bats tests/unit
+# Frameworks: git, bash
+#
+# Setzt die Schreibhoheit aus AGENTS.md Abschnitt 0 ("Die Rollen") technisch
+# durch. Jeder Commit traegt den Trailer `Role: <rolle>`. Als commit-msg-Hook
+# bekommt dieses Skript den Pfad zur aktuellen Commit-Nachricht als erstes
+# Argument ($1) und liest den Trailer ausschliesslich daraus. Kein Rueckfall
+# auf COMMIT_EDITMSG, keine Umgebungsvariable, kein Rueckfall auf den
+# Vorgaenger-Commit (HEAD): dessen Rolle ist fuer den aktuellen Commit
+# irrelevant und ein Sicherheitsloch.
+#
+# `Role: orchestrator` darf genau eine Datei schreiben: `AGENTS.md`.
+#
+# Ohne `Role:`-Trailer wird der Commit abgelehnt, sobald das Projekt
+# `backlog/` besitzt. Davor gilt die Pre-Projekt-Ausnahme.
+#
+# Merge-Commits (erkannt ueber `git rev-parse -q --verify MERGE_HEAD`):
+# Der `Role:`-Trailer bleibt Pflicht, aber die Pfade werden NICHT geprueft,
+# weil die Aenderungen bereits in ihren Feature-Branches geprueft wurden.
+# Diese Ausnahme ist ausdruecklich gewollt und hier dokumentiert -- sie gilt
+# nur fuer den Merge-Commit selbst, nicht fuer die Aenderungen der gemergten
+# Branches. Kein stiller Fallback.
+#
+# Umgehung: nur auf ausdrueckliche Anweisung des Menschen mit
+# `--no-verify`, und auch dann nur dokumentiert.
+
+set -euo pipefail
+
+if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
+  echo "[role-write-scope] FEHLER: Bash 4 oder neuer wird benoetigt." >&2
+  exit 1
+fi
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# Die Rolle steht ausschliesslich in der Commit-Nachricht, deren Pfad der
+# commit-msg-Hook als $1 uebergeben bekommt. Git schreibt die aktuelle
+# Nachricht erst NACH dem pre-commit-Hook; ein pre-commit-Hook kann sie daher
+# nie zuverlaessig lesen. Deshalb ist diese Pruefung ein commit-msg-Hook.
+msg_file="${1:-}"
+role=""
+msg_readable=0
+if [ -n "$msg_file" ] && [ -f "$msg_file" ] && [ -r "$msg_file" ]; then
+  role="$(sed -n 's/^[[:space:]]*Role:[[:space:]]*//p' "$msg_file" | tail -n 1)"
+  msg_readable=1
+fi
+
+role="$(printf '%s' "$role" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+
+mapfile -d '' -t staged < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+# Ohne Rolle: Ablehnung, sobald das Projekt backlog/ besitzt. Die Ursache
+# (nicht lesbar vs. fehlender Trailer) wird benannt. Kein stiller Fallback.
+if [ -z "$role" ]; then
+  if [ -d backlog ]; then
+    if [ "$msg_readable" -eq 0 ]; then
+      echo "[role-write-scope] FEHLER: Die Commit-Nachricht konnte nicht gelesen werden." >&2
+      echo "[role-write-scope]   Der commit-msg-Hook erwartet den Pfad zur Nachricht als \$1." >&2
+    else
+      echo "[role-write-scope] FEHLER: Der Commit traegt keinen 'Role:'-Trailer." >&2
+      echo "[role-write-scope]   Ab Projektstart ist der Trailer Pflicht." >&2
+      echo "[role-write-scope]   Rollen und ihre Pfade: AGENTS.md Abschnitt 0." >&2
+    fi
+    exit 1
+  fi
+  echo "[role-write-scope] Hinweis: kein 'Role:'-Trailer, Pre-Projekt-Ausnahme greift."
+  exit 0
+fi
+
+# Pfadlisten je Rolle. Mehrere Praefixe je Rolle sind erlaubt. Manifeste
+# (Cargo.toml, Cargo.lock, package.json, pyproject.toml, uv.lock,
+# tsconfig.json) werden separat behandelt und gehoeren dem Smith. Die
+# uebrigen Pfade entsprechen AGENTS.md Abschnitt 0 ("Die Rollen").
+role_paths=()
+case "$role" in
+orchestrator)
+  role_paths=(AGENTS.md)
+  ;;
+governance)
+  role_paths=(docs/ README.md CHANGELOG.md .agents/)
+  ;;
+smith)
+  role_paths=(src/ crates/ services/backend/ services/frontend/ services/webui/)
+  ;;
+prover)
+  role_paths=(tests/)
+  ;;
+warden)
+  role_paths=(podman-compose.yml config/ services/db/ services/otel/ scripts/ .githooks/ .opencode/ .tools/ opencode.jsonc .megalinter.yaml .yamllint .gitignore .editorconfig .dockerignore .containerignore)
+  ;;
+backlog)
+  role_paths=(backlog/)
+  ;;
+*)
+  echo "[role-write-scope] FEHLER: Unbekannte Rolle '$role'." >&2
+  echo "[role-write-scope]   Erlaubt: orchestrator, governance, smith, prover, warden, backlog." >&2
+  exit 1
+  ;;
+esac
+
+# Merge-Commit: Der Role-Trailer wurde bereits geprueft, die Pfade werden
+# uebersprungen (siehe Kopfkommentar). Ausdruecklich, kein stiller Fallback.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+  echo "[role-write-scope] Merge-Commit: Rolle '$role' geprueft, Pfadpruefung uebersprungen."
+  exit 0
+fi
+
+# Keine gestagten Dateien: nichts zu pruefen.
+if [ "${#staged[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+# Manifeste gehoeren dem Smith, ueberall im Baum (auch unter tests/; der
+# Prover besitzt tests/ ohne Manifeste). Erkannt wird anhand des Dateinamens.
+is_manifest() {
+  local base
+  base="${1##*/}"
+  case "$base" in
+    Cargo.toml | Cargo.lock | package.json | pyproject.toml | uv.lock | tsconfig.json)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+violations=()
+for file in "${staged[@]}"; do
+  # Manifeste gehoeren ausschliesslich dem Smith. Fuer alle anderen Rollen
+  # sind sie eine Verletzung.
+  if is_manifest "$file"; then
+    if [ "$role" != "smith" ]; then
+      violations+=("$file")
+    fi
+    continue
+  fi
+
+  allowed=0
+  for prefix in "${role_paths[@]}"; do
+    case "$prefix" in
+    */)
+      case "$file" in
+      "$prefix"*) allowed=1 ;;
+      esac
+      ;;
+    *)
+      if [ "$file" = "$prefix" ]; then
+        allowed=1
+      fi
+      ;;
+    esac
+  done
+  if [ "$allowed" -eq 0 ]; then
+    violations+=("$file")
+  fi
+done
+
+if [ "${#violations[@]}" -gt 0 ]; then
+  echo "[role-write-scope] FEHLER: Rolle '$role' darf diese Pfade nicht schreiben:" >&2
+  printf '  %s\n' "${violations[@]}" >&2
+  echo "[role-write-scope]   Schreibhoheit von '$role': ${role_paths[*]}" >&2
+  echo "[role-write-scope]   Tabelle: AGENTS.md Abschnitt 0 (Die Rollen)." >&2
+  exit 1
+fi
+
+echo "[role-write-scope] Rolle '$role': ${#staged[@]} Datei(en) innerhalb der Schreibhoheit."
+exit 0
