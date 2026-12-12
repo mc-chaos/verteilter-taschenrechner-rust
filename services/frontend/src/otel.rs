@@ -1,0 +1,147 @@
+//! OTLP-Gateway des Frontends (`calc_frontend::otel`).
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+use crate::ports::{ForwardError, OtelForwarder, Signal};
+
+/// OTLP-HTTP-Gateway: reicht Requests an den Collector weiter und zählt die
+/// weitergeleiteten Signale (docs/SPECS.md §3/§7). Die Zähler zählen Requests,
+/// keine geparsten Spans/Punkte/Records.
+pub struct OtelGateway {
+    forwarder: Arc<dyn OtelForwarder>,
+    accepted_spans: AtomicU64,
+    failed_spans: AtomicU64,
+    accepted_metric_points: AtomicU64,
+    accepted_log_records: AtomicU64,
+}
+
+impl OtelGateway {
+    /// Erzeugt das Gateway mit dem gegebenen Forwarder.
+    pub fn new(forwarder: Arc<dyn OtelForwarder>) -> Self {
+        Self {
+            forwarder,
+            accepted_spans: AtomicU64::new(0),
+            failed_spans: AtomicU64::new(0),
+            accepted_metric_points: AtomicU64::new(0),
+            accepted_log_records: AtomicU64::new(0),
+        }
+    }
+
+    /// Anzahl erfolgreich weitergeleiteter Traces-Requests.
+    pub fn accepted_spans(&self) -> u64 {
+        self.accepted_spans.load(Ordering::Relaxed)
+    }
+
+    /// Anzahl fehlgeschlagener Traces-Exports.
+    pub fn failed_spans(&self) -> u64 {
+        self.failed_spans.load(Ordering::Relaxed)
+    }
+
+    /// Anzahl erfolgreich weitergeleiteter Metrik-Requests.
+    pub fn accepted_metric_points(&self) -> u64 {
+        self.accepted_metric_points.load(Ordering::Relaxed)
+    }
+
+    /// Anzahl erfolgreich weitergeleiteter Logs-Requests.
+    pub fn accepted_log_records(&self) -> u64 {
+        self.accepted_log_records.load(Ordering::Relaxed)
+    }
+
+    /// Leitet ein Signal an den Collector weiter und aktualisiert die Zähler.
+    pub async fn forward(
+        &self,
+        signal: Signal,
+        content_type: &str,
+        body: &[u8],
+    ) -> Result<u16, ForwardError> {
+        let result = self.forwarder.forward(signal, content_type, body).await;
+        match &result {
+            Ok(_) => match signal {
+                Signal::Traces => {
+                    self.accepted_spans.fetch_add(1, Ordering::Relaxed);
+                }
+                Signal::Metrics => {
+                    self.accepted_metric_points.fetch_add(1, Ordering::Relaxed);
+                }
+                Signal::Logs => {
+                    self.accepted_log_records.fetch_add(1, Ordering::Relaxed);
+                }
+            },
+            Err(_) => {
+                self.failed_spans.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        result
+    }
+}
+
+/// HTTP-Forwarder, der OTLP-Requests per `reqwest` an den Collector sendet.
+pub struct HttpOtelForwarder {
+    client: reqwest::Client,
+    otlp_http_addr: String,
+}
+
+impl HttpOtelForwarder {
+    /// Erzeugt einen Forwarder für einen Collector-HTTP-Endpunkt.
+    pub fn new(otlp_http_addr: String) -> Result<Self, ForwardError> {
+        let client = reqwest::Client::builder().build().map_err(|err| {
+            ForwardError::new(format!("OTLP-Client konnte nicht erstellt werden: {err}"))
+        })?;
+        Ok(Self {
+            client,
+            otlp_http_addr,
+        })
+    }
+
+    /// Collector-Pfad eines Signals.
+    fn path_for(signal: Signal) -> &'static str {
+        match signal {
+            Signal::Traces => "/v1/traces",
+            Signal::Metrics => "/v1/metrics",
+            Signal::Logs => "/v1/logs",
+        }
+    }
+}
+
+#[async_trait]
+impl OtelForwarder for HttpOtelForwarder {
+    async fn forward(
+        &self,
+        signal: Signal,
+        content_type: &str,
+        body: &[u8],
+    ) -> Result<u16, ForwardError> {
+        let url = format!("{}{}", self.otlp_http_addr, Self::path_for(signal));
+        let response = self
+            .client
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .body(body.to_vec())
+            .send()
+            .await
+            .map_err(|err| ForwardError::new(format!("OTLP-Request fehlgeschlagen: {err}")))?;
+        Ok(response.status().as_u16())
+    }
+}
+
+/// TCP-Relay von Port 4317 zum Collector-gRPC (docs/SPECS.md §3/§6).
+pub async fn run_grpc_relay(
+    bind_addr: &str,
+    collector_grpc_addr: &str,
+) -> Result<(), std::io::Error> {
+    let listener = tokio::net::TcpListener::bind(bind_addr).await?;
+    loop {
+        let (mut inbound, _peer) = listener.accept().await?;
+        let target = collector_grpc_addr.to_string();
+        tokio::spawn(async move {
+            let mut outbound = match tokio::net::TcpStream::connect(&target).await {
+                Ok(stream) => stream,
+                Err(_) => return,
+            };
+            let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+        });
+    }
+}

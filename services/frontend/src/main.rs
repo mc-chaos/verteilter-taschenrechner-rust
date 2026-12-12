@@ -1,1 +1,190 @@
-fn main() {}
+//! Binär des Frontends `calc-frontend`.
+//!
+//! Baut die Konfiguration, die echten Adapter (`HttpSoapClient`,
+//! `RedisStreamReader`, `PostgresHistoryReader`, `HttpOtelForwarder`) und den
+//! Readiness-Prüfer auf, startet das OTLP-TCP-Relay (Port 4317), bindet den
+//! axum-Router an die konfigurierte Adresse und fährt bei
+//! `SIGINT`/`SIGTERM` kontrolliert herunter.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tokio::net::TcpListener;
+
+use calc_frontend::api::{router, AppState};
+use calc_frontend::config::Config;
+use calc_frontend::db_reader::PostgresHistoryReader;
+use calc_frontend::otel::{run_grpc_relay, HttpOtelForwarder, OtelGateway};
+use calc_frontend::ports::HealthChecker;
+use calc_frontend::redis_reader::RedisStreamReader;
+use calc_frontend::soap_client::HttpSoapClient;
+
+#[tokio::main]
+async fn main() {
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("Konfiguration ungültig: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    // OTLP-TCP-Relay (Port 4317 → Collector-gRPC) starten.
+    let relay_bind = config.otlp_grpc_addr.clone();
+    let relay_target = config.collector_grpc_addr.clone();
+    tokio::spawn(async move {
+        if let Err(err) = run_grpc_relay(&relay_bind, &relay_target).await {
+            eprintln!("OTLP-TCP-Relay beendet: {err}");
+        }
+    });
+
+    let soap_client = match HttpSoapClient::new(config.backend_soap_url.clone()) {
+        Ok(client) => client,
+        Err(err) => {
+            eprintln!("SOAP-Client konnte nicht erstellt werden: {err}");
+            std::process::exit(1);
+        }
+    };
+    let result_reader = match RedisStreamReader::new(&config.redis_url).await {
+        Ok(reader) => reader,
+        Err(err) => {
+            eprintln!("Redis-Reader konnte nicht erstellt werden: {err}");
+            std::process::exit(1);
+        }
+    };
+    let history_reader = match PostgresHistoryReader::new(&config.database_url) {
+        Ok(reader) => reader,
+        Err(err) => {
+            eprintln!("Historien-Reader konnte nicht erstellt werden: {err}");
+            std::process::exit(1);
+        }
+    };
+    let otel_forwarder = match HttpOtelForwarder::new(config.otlp_http_addr.clone()) {
+        Ok(forwarder) => forwarder,
+        Err(err) => {
+            eprintln!("OTLP-Forwarder konnte nicht erstellt werden: {err}");
+            std::process::exit(1);
+        }
+    };
+    let health = match ServiceHealth::new(
+        config.database_url.clone(),
+        config.redis_url.clone(),
+        config.collector_grpc_addr.clone(),
+    )
+    .await
+    {
+        Ok(health) => Arc::new(health),
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+
+    let state = AppState {
+        soap_client: Some(Arc::new(soap_client)),
+        result_reader: Some(Arc::new(result_reader)),
+        history_reader: Some(Arc::new(history_reader)),
+        health: Some(health),
+        otel: Some(Arc::new(OtelGateway::new(Arc::new(otel_forwarder)))),
+    };
+
+    let listener = match TcpListener::bind(&config.bind_addr).await {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!("Bind an {} fehlgeschlagen: {err}", config.bind_addr);
+            std::process::exit(1);
+        }
+    };
+
+    axum::serve(listener, router(state))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .expect("Server konnte nicht gestartet werden");
+}
+
+/// Readiness-Prüfer für Datenbank, Redis und Collector.
+struct ServiceHealth {
+    pool: deadpool_postgres::Pool,
+    redis: redis::aio::MultiplexedConnection,
+    collector_grpc_addr: String,
+}
+
+impl ServiceHealth {
+    /// Baut den Prüfer aus den Verbindungsdaten.
+    async fn new(
+        database_url: String,
+        redis_url: String,
+        collector_grpc_addr: String,
+    ) -> Result<Self, String> {
+        let mut pg_config = deadpool_postgres::Config::new();
+        pg_config.url = Some(database_url);
+        let pool = pg_config
+            .create_pool(
+                Some(deadpool_postgres::Runtime::Tokio1),
+                tokio_postgres::NoTls,
+            )
+            .map_err(|err| format!("PostgreSQL-Pool konnte nicht erstellt werden: {err}"))?;
+        let redis_client =
+            redis::Client::open(redis_url).map_err(|err| format!("Ungültige Redis-URL: {err}"))?;
+        let redis = redis_client
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(|err| format!("Redis-Verbindung fehlgeschlagen: {err}"))?;
+        Ok(Self {
+            pool,
+            redis,
+            collector_grpc_addr,
+        })
+    }
+}
+
+#[async_trait]
+impl HealthChecker for ServiceHealth {
+    async fn db_ok(&self) -> bool {
+        match self.pool.get().await {
+            Ok(client) => client.simple_query("SELECT 1").await.is_ok(),
+            Err(_) => false,
+        }
+    }
+
+    async fn redis_ok(&self) -> bool {
+        let mut conn = self.redis.clone();
+        redis::cmd("PING")
+            .query_async::<String>(&mut conn)
+            .await
+            .is_ok()
+    }
+
+    async fn collector_ok(&self) -> bool {
+        tokio::net::TcpStream::connect(&self.collector_grpc_addr)
+            .await
+            .is_ok()
+    }
+}
+
+/// Löst das kontrollierte Herunterfahren bei `SIGINT`/`SIGTERM` aus.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}
