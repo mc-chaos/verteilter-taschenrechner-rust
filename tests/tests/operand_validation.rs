@@ -125,6 +125,23 @@ fn non_finite_text_is_rejected_with_exact_message() {
     }
 }
 
+/// Review-Befund: Die NaN/Inf-Erkennung darf nicht auf Teilstrings
+/// anschlagen. "banana" enthält "nan", "influence" enthält "inf" —
+/// beides sind strukturell ungültige Strings, keine nicht endlichen
+/// Werte. Zur Abgrenzung bleiben "NaN", "Infinity", "inf" und "-inf"
+/// nicht endlich (siehe non_finite_text_is_rejected_with_exact_message).
+#[test]
+fn words_with_nan_or_inf_substrings_are_structurally_invalid() {
+    const MESSAGE: &str = "Der Operand ist keine gültige Dezimalzahl.";
+    for input in ["banana", "influence"] {
+        assert_rejected(
+            &format!("Operand::Text({input:?})"),
+            Operand::Text(input),
+            MESSAGE,
+        );
+    }
+}
+
 /// Elf oder mehr Nachkommastellen sind mit wörtlicher Meldung abgelehnt,
 /// auch bei negativem Wert und bei führender Null.
 #[test]
