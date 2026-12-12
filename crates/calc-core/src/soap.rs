@@ -33,6 +33,11 @@ const MSG_INVALID_UUID: &str = "calculation_id ist keine gültige UUID.";
 const MSG_UNEXPECTED: &str = "Der SOAP-Request enthält ein unerwartetes Element.";
 
 const FIELD_NAMES: [&str; 4] = ["calculation_id", "operand_a", "operator", "operand_b"];
+const RESPONSE_FIELD_NAMES: [&str; 2] = ["calculation_id", "status"];
+
+const MSG_RESPONSE_MALFORMED: &str =
+    "SOAP-Antwort ist nicht wohlgeformt oder wurde aus Sicherheitsgründen abgewiesen.";
+const MSG_NO_RESPONSE: &str = "SOAP-Body enthält keine SubmitCalculationResponse.";
 
 /// Ein geparster `calc:SubmitCalculationRequest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +50,15 @@ pub struct SubmitCalculationRequest {
     pub operator: String,
     /// Zweiter Operand als Dezimalstring.
     pub operand_b: String,
+}
+
+/// Eine geparste synchrone Annahme-Antwort `calc:SubmitCalculationResponse`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubmitCalculationResponse {
+    /// Die vom Backend angenommene UUID.
+    pub calculation_id: String,
+    /// Bestätigungsstatus (spezifiziert: `accepted`).
+    pub status: String,
 }
 
 /// SOAP-1.1-Fault-Code.
@@ -276,6 +290,160 @@ pub fn build_submit_response(calculation_id: &str) -> String {
         calc = SOAP_NAMESPACE,
         id = xml_escape(calculation_id),
     )
+}
+
+/// Parst eine `calc:SubmitCalculationResponse` aus rohen XML-Bytes.
+///
+/// `DOCTYPE`, DTDs und nicht vordefinierte Entity-Referenzen werden wie beim
+/// Request-Parsing abgewiesen. Beide Pflichtfelder müssen in der
+/// spezifizierten Reihenfolge und im Rechner-Namespace vorhanden sein.
+pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, SoapError> {
+    let mut reader = NsReader::from_reader(input);
+    {
+        let config = reader.config_mut();
+        config.check_end_names = true;
+        config.expand_empty_elements = true;
+    }
+
+    let mut buf = Vec::new();
+    let mut depth: usize = 0;
+    let mut saw_root = false;
+    let mut body_seen = false;
+    let mut response_seen = false;
+    let mut field_index: usize = 0;
+    let mut current_field: Option<usize> = None;
+    let mut text = String::new();
+    let mut values: [Option<String>; 2] = [None, None];
+
+    loop {
+        let (ns, event) = match reader.read_resolved_event_into(&mut buf) {
+            Ok(pair) => pair,
+            Err(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
+        };
+
+        match event {
+            Event::Eof => break,
+            Event::DocType(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
+            Event::Decl(_) | Event::PI(_) | Event::Comment(_) => {}
+            Event::CData(t) => {
+                if current_field.is_some() {
+                    text.push_str(&String::from_utf8_lossy(&t));
+                }
+            }
+            Event::Text(t) => {
+                if current_field.is_some() {
+                    match t.unescape() {
+                        Ok(decoded) => text.push_str(&decoded),
+                        Err(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
+                    }
+                }
+            }
+            Event::Start(e) => {
+                let name = e.local_name().into_inner();
+                match depth {
+                    0 => {
+                        if saw_root {
+                            return Err(SoapError::client(MSG_RESPONSE_MALFORMED));
+                        }
+                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE.as_bytes()) && name == b"Envelope" {
+                            saw_root = true;
+                            depth = 1;
+                        } else {
+                            return Err(SoapError::client(MSG_NOT_ENVELOPE));
+                        }
+                    }
+                    1 => {
+                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE.as_bytes()) && name == b"Body" {
+                            body_seen = true;
+                            depth = 2;
+                        } else {
+                            return Err(SoapError::client(MSG_NO_BODY));
+                        }
+                    }
+                    2 => {
+                        if response_seen {
+                            return Err(SoapError::client(MSG_NO_RESPONSE));
+                        }
+                        if ns_is(&ns, SOAP_NAMESPACE.as_bytes())
+                            && name == b"SubmitCalculationResponse"
+                        {
+                            response_seen = true;
+                            depth = 3;
+                        } else {
+                            return Err(SoapError::client(MSG_NO_RESPONSE));
+                        }
+                    }
+                    3 => {
+                        if current_field.is_some() || field_index >= RESPONSE_FIELD_NAMES.len() {
+                            return Err(SoapError::client(MSG_UNEXPECTED));
+                        }
+                        let expected = RESPONSE_FIELD_NAMES[field_index].as_bytes();
+                        if ns_is(&ns, SOAP_NAMESPACE.as_bytes()) && name == expected {
+                            current_field = Some(field_index);
+                            field_index += 1;
+                            text.clear();
+                            depth = 4;
+                        } else {
+                            return Err(SoapError::client(MSG_UNEXPECTED));
+                        }
+                    }
+                    _ => return Err(SoapError::client(MSG_UNEXPECTED)),
+                }
+            }
+            Event::Empty(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
+            Event::End(_) => match depth {
+                4 => {
+                    let idx = current_field.expect("field is open at depth 4");
+                    if text.trim().is_empty() {
+                        return Err(SoapError::client(format!(
+                            "Pflichtfeld '{}' fehlt in der SOAP-Antwort.",
+                            RESPONSE_FIELD_NAMES[idx]
+                        )));
+                    }
+                    values[idx] = Some(text.trim().to_string());
+                    current_field = None;
+                    depth = 3;
+                }
+                3 => {
+                    if field_index < RESPONSE_FIELD_NAMES.len() {
+                        return Err(SoapError::client(format!(
+                            "Pflichtfeld '{}' fehlt in der SOAP-Antwort.",
+                            RESPONSE_FIELD_NAMES[field_index]
+                        )));
+                    }
+                    depth = 2;
+                }
+                2 => {
+                    if !response_seen {
+                        return Err(SoapError::client(MSG_NO_RESPONSE));
+                    }
+                    depth = 1;
+                }
+                1 => {
+                    if !body_seen {
+                        return Err(SoapError::client(MSG_NO_BODY));
+                    }
+                    depth = 0;
+                }
+                _ => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
+            },
+        }
+    }
+
+    if !saw_root || depth != 0 {
+        return Err(SoapError::client(MSG_RESPONSE_MALFORMED));
+    }
+
+    let calculation_id = values[0]
+        .take()
+        .ok_or_else(|| SoapError::client(MSG_RESPONSE_MALFORMED))?;
+    let status = values[1]
+        .take()
+        .ok_or_else(|| SoapError::client(MSG_RESPONSE_MALFORMED))?;
+    Ok(SubmitCalculationResponse {
+        calculation_id,
+        status,
+    })
 }
 
 /// Erzeugt einen SOAP-1.1-Fault mit unqualifizierten `faultcode`/`faultstring`.
