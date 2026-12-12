@@ -1,7 +1,7 @@
 ---
 id: TASK-16
 title: 'Backend: SOAP-Server und asynchroner Worker'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12 14:31'
 updated_date: '2026-12-12 15:31'
