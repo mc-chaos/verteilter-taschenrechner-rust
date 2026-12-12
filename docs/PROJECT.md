@@ -46,7 +46,7 @@ Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
 
 | Kennung | Meilenstein | Zieltermin | Status | backlog.md taskID |
 |---|---|---|---|---|
-| `M0` | create Skeleton | nicht festgelegt | aktiv | TASK-1 |
+| `M0` | create Skeleton | nicht festgelegt | abgeschlossen | TASK-1 |
 | `M1` | Walking Skeleton | nicht festgelegt | — | - |
 | `M2` | Konzept und Anforderungs-Dokumentation | nicht festgelegt | — | - |
 | `M3` | Repository Infrastruktur | nicht festgelegt | — | - |
@@ -61,6 +61,22 @@ Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
 `—` bedeutet, dass für den Milestone noch kein Status eingetragen ist; es ist
 kein zusätzlicher Statuswert. Sobald ein Status gesetzt ist, muss er einer der
 Werte `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen` sein.
+
+### M0-Abschluss
+
+M0 („create Skeleton") ist abgeschlossen. Abgeschlossener Task: TASK-12
+(Rust-Workspace-Skeleton), gemergt und auf `Done` gesetzt. Teststand zum
+M0-Zeitpunkt: 48 Integrationstests grün; `scripts/doctor.sh` endet im
+Haupt-Checkout mit Exit-Code 0. Offene Restposition: vier untracked
+Scaffold-Dateien (Beispiel-Umgebungsdatei, Markdownlint-Konfiguration,
+Claude-Einstiegsdatei, Skill-Lockdatei) – menschliche Ausnahme erteilt,
+bleiben untracked.
+
+**Retrospektive.** Was gut lief: die Rollen-/Gate-Trennung und TDD über
+Worktrees hielten den Ablauf nachvollziehbar und ließen Befunde gezielt an
+die zuständige Lane zurückspielen. Zu verbessern: den Scope eines Tasks von
+Anfang an vollständig schneiden – in TASK-16 musste die echte Verdrahtung
+nachgeliefert werden – und Lockdateien von Anfang an mitcommitten.
 
 ## Architektur
 
