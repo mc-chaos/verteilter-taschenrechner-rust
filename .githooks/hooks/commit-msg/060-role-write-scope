@@ -80,7 +80,7 @@ orchestrator)
   role_paths=(AGENTS.md)
   ;;
 governance)
-  role_paths=(docs/ README.md CHANGELOG.md .agents/)
+  role_paths=(docs/ README.md CHANGELOG.md .agents/ CLAUDE.md skills-lock.json .markdownlint.yaml .env.example)
   ;;
 smith)
   role_paths=(src/ crates/ services/backend/ services/frontend/ services/webui/)
