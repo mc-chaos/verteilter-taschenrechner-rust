@@ -26,6 +26,7 @@ services:
     build:
       context: ./services/webui
       dockerfile: Containerfile
+    user: "101:101"
     ports:
       - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8080}:8080"
     networks:
@@ -46,6 +47,7 @@ services:
     build:
       context: .
       dockerfile: services/frontend/Containerfile
+    user: "10001:10001"
     env_file:
       - config/local-secrets.conf
     environment:
@@ -85,6 +87,7 @@ services:
     build:
       context: .
       dockerfile: services/backend/Containerfile
+    user: "10001:10001"
     env_file:
       - config/local-secrets.conf
     environment:
@@ -143,6 +146,11 @@ services:
       - ./services/db/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro,Z
     networks:
       - core_net
+    # Die Datenbank braucht ein beschreibbares Datenverzeichnis (Named Volume)
+    # und ist deshalb nicht read_only; Haertung erfolgt ueber cap_drop und
+    # no-new-privileges (docs/SPECS.md §6).
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     healthcheck:

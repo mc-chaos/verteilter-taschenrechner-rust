@@ -1,0 +1,24 @@
+# Linting: yamllint services/otel/runtime/otel-collector-overlay.yaml
+# Testing: scripts/reload-otel-collector.sh (validate im Container)
+# Frameworks: OpenTelemetry Collector Contrib 0.114.0
+#
+# Laufzeit-Overlay des Collectors. Es wird zusammen mit der Hauptkonfiguration
+# geladen (--config Haupt --config Overlay) und ueberschreibt nur die dort
+# bewusst offen gelassenen Endpunkte. Secrets stehen als ${env:...}-Platzhalter
+# und kommen zur Laufzeit aus config/local-secrets.conf; diese Datei enthaelt
+# keine Zugangswerte.
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888
+
+receivers:
+  postgresql:
+    password: ${env:OTEL_MONITOR_PASSWORD}
+  redis:
+    password: ${env:REDIS_PASSWORD}
