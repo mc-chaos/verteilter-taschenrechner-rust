@@ -1,9 +1,10 @@
 ---
 id: TASK-18
 title: 'WebUI: statische Oberflaeche und Nginx'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12 14:31'
+updated_date: '2026-12-12 17:03'
 labels: []
 dependencies: []
 references:
