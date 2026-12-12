@@ -9,5 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `calc-core` decimal arithmetic backed by `num-bigint`, with exact addition, subtraction, and multiplication; division rounds once to 10 decimal places using `ROUND_HALF_UP`. Canonical output uses fixed-point notation, strips trailing zeros, and normalizes negative zero to `0`.
 - Rust workspace skeleton with a root crate and member crates `crates/calc-core`, `services/backend`, and `services/frontend`.
 - Standalone test workspace in `tests/` with path dependencies and a smoke test.
