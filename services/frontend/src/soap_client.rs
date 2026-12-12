@@ -1,8 +1,11 @@
 //! reqwest-SOAP-Client des Frontends (`calc_frontend::soap_client`).
 
+use std::pin::Pin;
+use std::task::Poll;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::body::{Body, Bytes, HttpBody};
 use calc_core::soap::SubmitCalculationRequest;
 
 use crate::ports::{SoapClient, SoapError};
@@ -79,22 +82,68 @@ impl SoapClient for HttpSoapClient {
     }
 }
 
-/// Liest den Fehler-Body höchstens bis `ERROR_BODY_LIMIT_BYTES` und kürzt
-/// ihn UTF-8-sicher.
-async fn read_error_body(mut response: reqwest::Response) -> String {
-    let mut collected: Vec<u8> = Vec::new();
-    while collected.len() < ERROR_BODY_LIMIT_BYTES {
-        match response.chunk().await {
-            Ok(Some(chunk)) => {
-                let remaining = ERROR_BODY_LIMIT_BYTES - collected.len();
-                let take = chunk.len().min(remaining);
-                collected.extend_from_slice(&chunk[..take]);
-                if take < chunk.len() {
-                    break;
+/// Testbare Naht für das Einlesen eines Fehler-Bodys: eine Quelle, die
+/// asynchron den nächsten Daten-Chunk liefert (das Gegenstück zu
+/// `Stream<Item = Result<Bytes, E>>`).
+#[async_trait]
+pub trait ChunkSource {
+    /// Fehlertyp der Quelle.
+    type Error;
+
+    /// Liefert den nächsten Daten-Chunk oder `None` am Ende der Quelle.
+    async fn next_chunk(&mut self) -> Result<Option<Bytes>, Self::Error>;
+}
+
+#[async_trait]
+impl ChunkSource for reqwest::Response {
+    type Error = reqwest::Error;
+
+    async fn next_chunk(&mut self) -> Result<Option<Bytes>, reqwest::Error> {
+        self.chunk().await
+    }
+}
+
+/// Adapter: jeder `http_body::Body` (über den axum-Re-Export `HttpBody`)
+/// ist als Naht nutzbar, ohne dass das Frontend `http-body` direkt kennt.
+#[async_trait]
+impl ChunkSource for Body {
+    type Error = axum::Error;
+
+    async fn next_chunk(&mut self) -> Result<Option<Bytes>, axum::Error> {
+        std::future::poll_fn(|cx| loop {
+            match Pin::new(&mut *self).poll_frame(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(None) => return Poll::Ready(Ok(None)),
+                Poll::Ready(Some(Err(err))) => return Poll::Ready(Err(err)),
+                Poll::Ready(Some(Ok(frame))) => {
+                    if let Ok(data) = frame.into_data() {
+                        return Poll::Ready(Ok(Some(data)));
+                    }
                 }
             }
-            Ok(None) => break,
-            Err(_) => break,
+        })
+        .await
+    }
+}
+
+/// Liest den Fehler-Body höchstens bis `ERROR_BODY_LIMIT_BYTES` und kürzt
+/// ihn UTF-8-sicher. Ein leerer Chunk, das erreichte Limit oder ein
+/// Lesefehler beendet die Schleife; bereits gelesene Bytes bleiben erhalten.
+pub async fn read_error_body<S>(mut source: S) -> String
+where
+    S: ChunkSource,
+{
+    let mut collected: Vec<u8> = Vec::new();
+    while collected.len() < ERROR_BODY_LIMIT_BYTES {
+        let chunk = match source.next_chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) | Err(_) => break,
+        };
+        let remaining = ERROR_BODY_LIMIT_BYTES - collected.len();
+        let take = chunk.len().min(remaining);
+        collected.extend_from_slice(&chunk[..take]);
+        if take == 0 || take < chunk.len() {
+            break;
         }
     }
     let text = String::from_utf8_lossy(&collected).into_owned();
