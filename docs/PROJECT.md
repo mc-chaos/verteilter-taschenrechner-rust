@@ -1,0 +1,104 @@
+# Projektübersicht: Verteilter Taschenrechner (Rust)
+
+[README.md](../README.md) → [docs/index.md](index.md) → **PROJECT.md**
+
+## Zweck
+
+Dieses Projekt ist ein praxisnahes Referenz- und Testprojekt für
+Multi-Agent-Orchestrierung mit Spezifikation, isolierten Git-Worktrees,
+Spec-Driven Development und TDD. Fachlich entsteht ein verteilter Taschenrechner
+für anonyme Nutzer, dessen Komponenten in getrennten Containern laufen.
+
+## Ziele und Scope
+
+- REST/JSON nach außen und SOAP 1.1 zwischen Frontend und Backend.
+- Asynchrone Berechnung mit PostgreSQL-Persistenz vor Redis-Stream-Publikation.
+- Dezimalgenaue Berechnung, Null-Divisionsschutz und letzte zehn Einträge.
+- WebUI mit Eingabe und Ergebnis oben sowie Verlauf unten.
+- Durchgängige OpenTelemetry-Instrumentierung bis zur Infrastruktur.
+- Container-Härtung und nur ein Loopback-Host-Port.
+- Projektlokale Governance, Tests und reproduzierbare Toolchain.
+
+Nicht-Ziele: Benutzerkonten, mandantenfähige Verläufe, freie Formelausdrücke,
+Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
+
+## Erfolgskriterien
+
+- Ein Integrationstest weist den vollständigen Rechenweg nach: `0.1 + 0.2`
+  über WebUI, Nginx und REST, SOAP-Annahme mit `202`, DB-Commit vor
+  Redis-Publikation und Rückgabe des Ergebnisses `0.3` an die API. Der
+  E2E-Test bestätigt den Ablauf durch die nutzerseitige Oberfläche.
+- Für dieselbe `calculation_id` stimmen `operand_a`, `operator`, `operand_b`,
+  `result` und `created_at` in der Berechnungsantwort und im Verlauf
+  zeichengetreu überein.
+- Der verteilte Trace verbindet Browser, Nginx, Frontend, SOAP, Backend und
+  PostgreSQL; der Ergebnis-Consume ist über den gespeicherten
+  `traceparent`-Span-Link zugeordnet. Die Health-Antwort weist
+  `accepted_spans > 0` und `failed_spans == 0` aus.
+- Alle Pflichtbefehle aus [quality.md](quality.md) und
+  `scripts/doctor.sh` enden mit Exit-Code `0`.
+- Der Compose-Stack erreicht `/api/health` mit `status="ok"` und
+  `collector_healthy=true`. Nur `webui` veröffentlicht einen Host-Port, an
+  Loopback auf `8080`.
+
+## Milestones
+**Dieses Dokument wird fortlaufend geführt.**
+
+| Kennung | Meilenstein | Zieltermin | Status | backlog.md taskID |
+|---|---|---|---|---|
+| `M0` | create Skeleton | nicht festgelegt | — | - |
+| `M1` | Walking Skeleton | nicht festgelegt | — | - |
+| `M2` | Konzept und Anforderungs-Dokumentation | nicht festgelegt | — | - |
+| `M3` | Repository Infrastruktur | nicht festgelegt | — | - |
+| `M4` | crates/calc-core | nicht festgelegt | — | - |
+| `M5` | Services | nicht festgelegt | — | - |
+| `M6` | DB + MQ + otel-collector | nicht festgelegt | — | - |
+| `M7` | abnahme-Tests inkl. E2E-Observability Testing | nicht festgelegt | — | - |
+| `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | — | - |
+| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | — | - |
+| `M10` | Abnahme durch einen Menschen | nicht festgelegt | — | - |
+
+`—` bedeutet, dass für den Milestone noch kein Status eingetragen ist; es ist
+kein zusätzlicher Statuswert. Sobald ein Status gesetzt ist, muss er einer der
+Werte `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen` sein.
+
+## Architektur
+
+| Komponente | Aufgabe | Technologie |
+|---|---|---|
+| `crates/calc-core` | Dezimaldomäne, Validierung, SOAP-Protokoll, OTel-Helfer | Rust, `num-bigint`, `quick-xml` |
+| `services/backend` | SOAP-Server, Worker, Datenbankzugriff und Stream-Publisher | Rust, `axum`, `tokio`, `tokio-postgres`, `deadpool-postgres` |
+| `services/frontend` | REST, SOAP-Client, Verlauf, Redis-Reader und OTel-Gateway | Rust, `axum`, `tokio`, `reqwest` |
+| `services/webui` | Statische Oberfläche und Nginx-Proxy | HTML, CSS, JavaScript, Nginx |
+| `db` | Persistenz | PostgreSQL |
+| `mq` | Ergebnisstream | Redis Streams |
+| `otel-collector`, `oteltui` | Sammlung und Darstellung von Telemetrie | OpenTelemetry |
+
+Details: [Architektur](architecture.md), [Spezifikation](SPECS.md) und
+[Observability](observability.md).
+
+## Technischer Rahmen
+
+Rust-Toolchain ausschließlich im Container über `scripts/cargo.sh`; auf dem Host
+ist Rust nicht vorhanden. Compose-Stack: PostgreSQL 16.6, Redis 7.4.1,
+unprivilegiertes Nginx mit OTel-Modul, Collector Contrib und `otel-tui`.
+Container-Details stehen in [SPECS.md](SPECS.md#6-container-topologie-und-härtung).
+
+## Qualität
+
+Verbindliche Pflichtbefehle und Hook-Prüfungen stehen in
+[quality.md](quality.md). Die Testpyramide ist Unit, Integration,
+End-to-End sowie Bats-Tests für Shell-Werkzeuge und Hooks.
+
+## Projektstatus
+
+Das Rust-Projektfundament wird aufgebaut. Der vollständige Anwendungsstack und
+die Rust-Crates sind im gelesenen Worktree noch nicht vorhanden. Verantwortliche
+Personen, Termine und weitere Meilensteine sind nicht festgelegt.
+
+## Versionierung
+
+SemVer ist verbindlich. Versionsquelle ist die erste vorhandene Datei aus
+`Cargo.toml` (`[package].version`), `pyproject.toml`, `package.json` und
+`VERSION`. Tags verwenden `vX.Y.Z`; Änderungen werden in
+[CHANGELOG.md](../CHANGELOG.md) geführt.

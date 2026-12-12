@@ -1,0 +1,743 @@
+# Verbindliche Spezifikation — Verteilter Taschenrechner (Rust)
+
+[README.md](../README.md) → [docs/index.md](index.md) → **SPECS.md**
+
+Diese Spezifikation überträgt das freigegebene Design des Referenzprojekts
+Verteilter-Taschenrechner-Python in die verbindlichen Verträge dieses
+Rust-Projekts. Fachliche Quelle ist ausschließlich das Referenzprojekt;
+Implementierungsdetails und Laufzeitverhalten sind nur insoweit festgelegt, wie
+sie dort verifiziert sind. Bei Abweichungen zwischen dieser Spezifikation und
+einer Implementierung ist die Abweichung ein Befund, keine stillschweigende
+Änderung des Vertrags.
+
+## 1. Zweck, Umfang und Ziele
+
+Das Projekt ist ein praxisnahes Referenz- und Testprojekt für
+Multi-Agent-Orchestrierung, Spec-Driven Development, isolierte Git-Worktrees
+und TDD. Fachlich wird ein verteilter Taschenrechner für anonyme Nutzer mit
+getrennten Containern für WebUI, Frontend, Backend, Datenbank und
+Nachrichtenvermittlung entwickelt. Durchgängige OpenTelemetry-Signale machen
+die Abläufe bis in die Infrastruktur beobachtbar.
+
+Ziele:
+
+- Alle Dateien, Caches, temporären Daten und Worktrees bleiben unter der
+  Git-Wurzel. Kein Projektablauf verwendet System-Temp oder Verzeichnisse
+  außerhalb des Projektbaums.
+- Die Anwendungs- und Observability-Komponenten sind einzeln containerisiert
+  und über `podman-compose` startbar.
+- Nur die WebUI exponiert einen Host-Port, gebunden an Loopback. `edge_net`
+  enthält ausschließlich WebUI und Frontend; Backend, Datenbank, Redis,
+  Collector und `otel-tui` sind nicht vom Host erreichbar.
+- Die WebUI zeigt Eingabe und aktuelles Ergebnis oben sowie die zehn neuesten
+  Berechnungen mit Zeitstempel unten.
+- Der Rechenpfad ist asynchron: REST/JSON zum Frontend, SOAP 1.1 zum Backend,
+  PostgreSQL-Commit vor Redis-Stream und Ergebnisabholung durch das Frontend.
+- Ein korrelierter Trace verknüpft Browser, Nginx, Frontend, SOAP, Backend,
+  Datenbank und Redis-Verarbeitung.
+- Dokumentation, Hooks, Tests, lokale Umgebung und Aufgabenverwaltung bleiben
+  reproduzierbar und im lokalen Repository-Workflow prüfbar.
+- 
+
+Nicht-Ziele:
+
+- Authentifizierung, Benutzerkonten und mandantenfähige Verläufe.
+- Freitext-Formeln, Klammern oder Operator-Präzedenz. Eine Anfrage enthält
+  genau zwei Operanden und einen Operator aus `+`, `-`, `*`, `/`.
+- Remote-Repository, Pull Request, externe CI-Runner, Cloud- oder
+  Kubernetes-Deployment.
+
+## 2. Zahlenvertrag und Zeitstempel
+
+### Operanden und Validierung
+
+- Operanden sind endliche Dezimalzahlen im inklusiven Bereich
+  `[-1e12, 1e12]`.
+- Höchstens zehn Nachkommastellen sind zulässig.
+- `NaN`, `Inf`/`Infinity`, boolesche Werte, nicht numerische Werte,
+  ungültige Operatoren, Bereichsüberschreitungen und mehr als zehn
+  Nachkommastellen werden abgelehnt.
+- REST und SOAP akzeptieren Dezimalwerte als numerische Strings; die WebUI
+  normalisiert ein Komma zu einem Punkt. Andere Formate werden nicht
+  angenommen.
+- Division durch positive oder negative Null wird abgelehnt. `0` ist als
+  Operand sonst erlaubt, auch als erster Divisionsoperand.
+- Abgewiesene Eingaben erzeugen keinen Datenbankeintrag.
+
+Verifizierte Fehlermeldungen aus der gemeinsamen fachlichen Validierung:
+
+| Bedingung | Meldung |
+|---|---|
+| boolescher Operand | `Boolesche Werte sind als Operanden nicht erlaubt.` |
+| Nicht numerischer String | `Der Operand ist keine gültige Dezimalzahl.` |
+| anderer inkompatibler Eingabetyp | `Der Operand muss eine Zahl oder ein numerischer String sein.` |
+| nicht endlicher Wert | `Nur endliche Dezimalzahlen sind erlaubt (kein NaN oder Infinity).` |
+| mehr als zehn Nachkommastellen | `Maximal 10 Nachkommastellen sind erlaubt.` |
+| Betrag größer als `1e12` | `Der Betrag darf 1e12 nicht überschreiten.` |
+| Division durch Null | `Null ist als Divisor nicht erlaubt.` |
+
+Die Fehlerantwort für eine fehlerhafte JSON-Struktur oder einen fehlenden
+REST-Wert ist das FastAPI-Validierungsformat mit Feld `detail`; die konkrete
+Pydantic-Fehlerstruktur wird vom Referenzvertrag nicht weiter normalisiert.
+
+### Rechnung und Ausgabe
+
+- Gerechnet wird dezimal, nicht mit binärer Gleitkomma-Arithmetik.
+- Interne Rechenpräzision: 60 signifikante Stellen.
+- Ergebnisse werden auf zehn Nachkommastellen mit `ROUND_HALF_UP`
+  quantisiert.
+- Die Darstellung ist Festkomma ohne wissenschaftliche Notation und ohne
+  überflüssige Endnullen. Beispiele: `"100"`, `"0.3"`, `"-12.5"`.
+- Negative Null wird als `"0"` normalisiert.
+- REST-Antwort und gespeicherter Verlauf liefern für dieselbe
+  `calculation_id` bitidentische Operand-, Ergebnis- und Zeitstempelstrings.
+
+### Zeitstempel
+
+PostgreSQL erzeugt `created_at` als `TIMESTAMPTZ NOT NULL DEFAULT NOW()`.
+Dieser Wert ist die einzige Zeitstempelquelle. API und Stream geben ihn als
+UTC-ISO-8601 mit `Z`-Suffix aus, beispielsweise
+`2026-12-06T12:00:00Z`. Die lokale UI formatiert den Zeitstempel für die
+Anzeige mit deutscher Locale (`de-DE`, kurzes Datum, mittlere Uhrzeit).
+
+## 3. HTTP-Verträge
+
+Die JSON-Feldreihenfolge ist verbindlich, weil sie Teil des übertragenen
+Vertrags ist. HTTP-Fehler verwenden das JSON-Objekt `{"detail": "…"}`, soweit
+nicht die automatische Eingabevalidierung eine strukturierte `detail`-Liste
+liefert.
+
+### `POST /api/calculate`
+
+Request: `application/json`, Felder in dieser Reihenfolge:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `operand_a` | Dezimalzahl oder Dezimalstring | erster Operand |
+| `operator` | String | einer von `+`, `-`, `*`, `/` |
+| `operand_b` | Dezimalzahl oder Dezimalstring | zweiter Operand |
+
+Erfolg: `200 OK`, Felder in dieser Reihenfolge:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `calculation_id` | UUID-String | vom Frontend vergebene UUIDv4 |
+| `operand_a` | String | normalisierter Festkommaoperand |
+| `operator` | String | Rechenoperator |
+| `operand_b` | String | normalisierter Festkommaoperand |
+| `result` | String | quantisiertes Festkommaergebnis |
+| `created_at` | String | UTC-ISO-8601 mit `Z` |
+
+Fehlerstatus und verifizierte Antworttexte:
+
+| Status | Bedingung | `detail` |
+|---|---|---|
+| `422` | Eingabevalidierung, einschließlich Division durch Null | Validierungsdetails; Division durch Null: `Null ist als Divisor nicht erlaubt.` |
+| `422` | SOAP-Client-Fault | `Das Backend hat die Berechnung abgelehnt: {Fault-Text}` |
+| `502` | SOAP-Transport- oder SOAP-Envelope-Fehler | `Der SOAP-Aufruf an das Backend ist fehlgeschlagen: {Fehlertext}` |
+| `502` | Backend publiziert `status=error` | `Die Backend-Berechnung ist fehlgeschlagen: Berechnung fehlgeschlagen` |
+| `502` | Redis-Stream nicht lesbar | `Der Redis-Stream ist nicht erreichbar: Der Redis-Stream konnte nicht gelesen werden.` |
+| `504` | Kein Stream-Ergebnis innerhalb des Wartefensters | `Beim Warten auf das Berechnungsergebnis ist eine Zeitüberschreitung aufgetreten.` |
+| `503` | erforderlicher Dienst im Frontend nicht gebunden | `{Dienstname} ist noch nicht bereit.` |
+
+### `GET /api/history`
+
+Erfolg: `200 OK`, JSON-Objekt mit genau dem Feld `items`. `items` enthält bis
+zu zehn Datensätze, neueste zuerst, nach `created_at DESC, id DESC` sortiert.
+Jeder Eintrag verwendet dieselbe Feldreihenfolge wie die Erfolgsantwort von
+`POST /api/calculate`. Die Daten kommen direkt aus PostgreSQL.
+Nicht explizit behandelte Datenbankfehler werden vom Framework behandelt; ein
+projektspezifisches Fehlerformat dafür ist nicht festgelegt.
+
+Wenn der Reader nicht gebunden ist, antwortet der Endpunkt mit `503` und
+`{"detail":"Historien-Reader ist noch nicht bereit."}`.
+
+### `GET /api/health`
+
+Readiness prüft Datenbank, Redis und Collector parallel. JSON-Felder in
+Reihenfolge:
+
+1. `status`: `"ok"` oder `"degraded"`.
+2. `db`: `"ok"` oder `"down"`.
+3. `mq`: `"ok"` oder `"down"`.
+4. `collector_healthy`: boolesch.
+5. `accepted_spans`: Ganzzahl.
+6. `failed_spans`: Ganzzahl.
+7. `accepted_metric_points`: Ganzzahl.
+8. `accepted_log_records`: Ganzzahl.
+
+HTTP-Status ist `200` genau dann, wenn Datenbank und Redis erreichbar sind,
+sonst `503`. Der Collector-Zustand bleibt separat und ändert diesen
+Readiness-Status nicht.
+
+### Prozess-Liveness
+
+`GET /healthz` auf Frontend und Backend antwortet mit `200 OK` und
+`{"status":"ok"}`. Es prüft keine Abhängigkeiten.
+
+### OTLP-Gateway
+
+Das Frontend bietet `POST /otel/v1/traces`,
+`POST /otel/v1/metrics` und `POST /otel/v1/logs` an. Zulässige
+Content-Types sind `application/json` und `application/x-protobuf`; Parameter
+wie `charset` werden toleriert. Der unveränderte Body und Content-Type werden
+an den entsprechenden Collector-Endpunkt weitergereicht; der Collector-Status
+wird übernommen.
+
+| Status | Bedingung | `detail` |
+|---|---|---|
+| Upstream-Status | Collector erreichbar | Antwortstatus des Collectors |
+| `400` | ungültiger `Content-Length` | `Der Content-Length-Header ist ungültig.` |
+| `405` | Methode ungleich POST | Framework-Methodenfehler |
+| `413` | Payload größer als 262144 Byte | `OTLP-Payload überschreitet das Limit von 262144 Bytes.` |
+| `415` | anderer Content-Type | `Nur application/json oder application/x-protobuf werden unterstützt.` |
+| `502` | Collector nicht erreichbar | `Der OTel-Collector ist nicht erreichbar: {Fehlertext}` |
+| `503` | Gateway nicht gebunden | `OTel-Gateway ist noch nicht bereit.` |
+
+## 4. SOAP 1.1-Vertrag
+
+### Endpunkt, Namespaces und SOAPAction
+
+- SOAP-Endpunkt: `POST /ws/calculator` auf Backend-Port `8001`.
+- WSDL: `GET /ws/calculator.wsdl`, Status `200 OK`.
+- Envelope-Namespace: `http://schemas.xmlsoap.org/soap/envelope/`.
+- Rechner-Namespace und WSDL-`targetNamespace`:
+  `urn:verteilter-taschenrechner:soap:v1`.
+- SOAPAction: `urn:verteilter-taschenrechner:soap:v1#SubmitCalculation`.
+- Request-Content-Type: `text/xml; charset=utf-8`; Antworten: `text/xml`.
+- Das Frontend sendet die SOAPAction in Anführungszeichen. Ein
+  `traceparent`-HTTP-Header wird durch W3C-OTel-Instrumentierung propagiert.
+- Die Backend-Route prüft keine abweichende SOAPAction ausdrücklich; der
+  normierte SOAPAction-Vertrag ist oben festgehalten.
+
+### Request und Response
+
+Der `soapenv:Envelope` enthält `soapenv:Body`. Darin steht genau ein
+`calc:SubmitCalculationRequest` mit diesen verpflichtenden, qualifizierten
+Kindern in dieser Reihenfolge:
+
+1. `calc:calculation_id` — UUID.
+2. `calc:operand_a` — Dezimalstring.
+3. `calc:operator` — `+`, `-`, `*` oder `/`.
+4. `calc:operand_b` — Dezimalstring.
+
+Eine erfolgreiche synchrone Annahme antwortet mit HTTP `202 Accepted` und
+`calc:SubmitCalculationResponse` in `soapenv:Body`, mit:
+
+1. `calc:calculation_id` — die angenommene UUID.
+2. `calc:status` — `accepted`.
+
+Die Antwort bestätigt nur die Annahme, nicht den Abschluss. Das Ergebnis kommt
+ausschließlich über Redis zum Frontend.
+
+### WSDL-1.1-Aufbau
+
+`GET /ws/calculator.wsdl` liefert XML in `text/xml` mit:
+
+- `wsdl:definitions`, `targetNamespace` gleich Rechner-Namespace und Name
+  `CalculatorSoapService`.
+- `wsdl:types` mit `xsd:schema`, `elementFormDefault="qualified"` und
+  zwei Sequenzen: Request (`calculation_id`, `operand_a`, `operator`,
+  `operand_b`, jeweils `xsd:string`) und Response (`calculation_id`,
+  `status`, jeweils `xsd:string`).
+- Messages `SubmitCalculationRequestMessage` und
+  `SubmitCalculationResponseMessage`, je mit `wsdl:part` `parameters` und
+  dem zugehörigen Element.
+- `CalculatorSoapPortType` mit Operation `SubmitCalculation`, Input und
+  Output.
+- `CalculatorSoapBinding` im Document/Literal-Stil über
+  `http://schemas.xmlsoap.org/soap/http`, SOAPAction wie oben.
+- Service `CalculatorSoapService`, Port `CalculatorSoapPort` und Binding
+  `CalculatorSoapBinding`; `soap:address` ist der konfigurierte SOAP-Endpunkt.
+
+### Faults und Statuscodes
+
+SOAP-Faults enthalten `soapenv:Fault` mit unqualifizierten Kindern `faultcode`
+und `faultstring`.
+
+| HTTP | Fault-Code | Bedingung und Text |
+|---|---|---|
+| `400` | `soapenv:Client` | Eingabe oder Envelope ungültig; fachliche Validierungsnachricht wird als `faultstring` verwendet. |
+| `400` | `soapenv:Client` | Request-Body größer als 64 KiB: `Der SOAP-Request überschreitet das erlaubte Größenlimit von 64 KiB.` |
+| `503` | `soapenv:Server` | Worker nicht initialisiert: `Der Berechnungsdienst ist nicht initialisiert.` |
+| `503` | `soapenv:Server` | Pending-Limit erreicht: `Der Berechnungsdienst ist ausgelastet; bitte später erneut versuchen.` |
+
+### Parsing und Sicherheit
+
+- XML wird auf Frontend und Backend ausschließlich mit einem Parser
+  verarbeitet, der `DOCTYPE` und externe Entitäten abweist. Der Referenzcode
+  verwendet `defusedxml.ElementTree`; der Rust-Vertrag fordert dieselbe
+  Abwehr mit `quick-xml`.
+- Keine DTD, `DOCTYPE`, externen Entitäten oder Entity-Expansion. Unsicheres
+  oder nicht wohlgeformtes XML wird abgelehnt.
+- Root muss ein SOAP-1.1-Envelope im korrekten Namespace sein; SOAP-Body,
+  Rechner-Request und alle Pflichtfelder müssen in den spezifizierten
+  Namespaces vorhanden und nicht leer sein.
+- UUID-Parsing und fachliche Validierung erfolgen nach strukturellem Parsing.
+  Eingaben werden getrimmt; Dezimalwerte werden aus Text geparst.
+- Das Größenlimit für SOAP-Request-Bodys von 64 KiB wird im Domänenkern
+    `calc_core::soap` beim Parsen durchgesetzt. Requests über dem Limit erhalten
+    den beschriebenen Client-Fault. Das Backend darf sich auf diese
+    Durchsetzung verlassen oder den Request-Body zusätzlich auf 64 KiB
+    begrenzen.
+- Verifizierte Parser-/Strukturtexte für Client-Faults:
+  diese Strukturfehler geben den folgenden Fault-Text zurück:
+
+  ```text
+  SOAP-Envelope ist nicht wohlgeformt oder wurde aus Sicherheitsgründen abgewiesen.
+  Das Wurzelelement ist kein SOAP-1.1-Envelope.
+  Der SOAP-Envelope enthält keinen Body.
+  SOAP-Body enthält keinen SubmitCalculationRequest.
+  Pflichtfeld '<FELD>' fehlt im SOAP-Request.
+  calculation_id ist keine gültige UUID.
+  ```
+
+  Eingabefehler führen die fachlichen Validierungstexte aus Abschnitt 2 als
+  Fault-Text.
+- Eine SOAP-Client-Fault-Antwort oder HTTP-Fehlerstatus ab `400` ist kein
+  erfolgreicher SOAP-Aufruf. Server-Faults und HTTP-Status ab `500` werden als
+  Infrastruktur-/Envelope-Fehler behandelt. Die SOAP-Antwort muss die
+  gesendete `calculation_id` bestätigen und genau HTTP `202` liefern.
+
+## 5. Asynchroner Ablauf und Datenhaltung
+
+### Ablauf und Worker
+
+1. Frontend validiert den REST-Request, erzeugt eine UUIDv4 und sendet
+    `SubmitCalculation` per SOAP.
+2. Backend parst und validiert synchron. Bei gültiger Eingabe wird ein
+    Hintergrund-Worker eingeplant und sofort `202 Accepted` zurückgegeben.
+3. Worker berechnet im Span `calculator.compute`, persistiert zuerst in
+    PostgreSQL und wartet den Commit ab.
+4. Erst nach erfolgreichem DB-Commit publiziert der Worker den Stream-Eintrag.
+    So ist der Verlauf bereits lesbar, wenn das Frontend das Ergebnis erhalten
+    hat.
+5. Frontend liest den Stream-Eintrag und gibt das Ergebnis zurück. Der
+    Verlauf wird unabhängig davon direkt aus PostgreSQL gelesen.
+
+Worker-Parallelität ist durch Semaphore begrenzt: Standard `16`, konfigurierbar
+über `WORKER_MAX_CONCURRENCY`. Angenommene, noch laufende Tasks sind auf
+`WORKER_MAX_PENDING` begrenzt, Standard `128`. Bei voller Warteschlange wird
+nicht angenommen, sondern HTTP `503` mit `soapenv:Server`-Fault zurückgegeben.
+Beim Shutdown wartet der Worker seine Tasks ab.
+
+### Redis-Streamvertrag
+
+- Key: `calc:result:<calculation_id>`; die UUID wird vor Verwendung validiert.
+- Erfolgspayload, Feldreihenfolge:
+  `status=ok`, `calculation_id`, `operand_a`, `operator`, `operand_b`,
+  `result`, `created_at`, `traceparent`.
+- Fehlerpayload, Feldreihenfolge:
+  `status=error`, `error_code=INTERNAL_ERROR`,
+  `detail=Berechnung fehlgeschlagen`, `traceparent`.
+- Schreiben erfolgt als `XADD <key> MAXLEN 1 *` mit exakter, nicht
+  approximativer Länge (`approximate=false`). `EXPIRE <key> 60` setzt die
+  Lebensdauer auf 60 Sekunden. Beide Befehle laufen in einer nicht-
+  transaktionalen Redis-Pipeline.
+- Frontend liest mit `XREAD COUNT 1 BLOCK 5000 STREAMS <key> 0-0`.
+  Der Redis-Pool hat mindestens 32 Verbindungen.
+- Frontend wartet maximal 5000 ms auf das Stream-Ergebnis. Kein Eintrag führt
+  zu HTTP `504`; ein Fehler-Event zu HTTP `502`; Redis-Ausfall beim Lesen zu
+  HTTP `502`.
+- SOAP-HTTP-Timeout Frontend zu Backend: Connect 1,0 s und Read 2,0 s.
+- Der Stream überträgt den Backend-`traceparent`; das Frontend erzeugt daraus
+  einen Span-Link für den Consume-Span.
+
+Falls Berechnung oder DB-Write nach der Annahme fehlschlägt, wird ein
+Fehler-Event publiziert und das Frontend antwortet `502 Bad Gateway`.
+Schlägt die Stream-Publikation selbst fehl, gibt es keinen bestätigten
+Ergebnisweg; ein zusätzlicher Retry- oder Wiederherstellungsvertrag ist nicht
+festgelegt.
+
+### PostgreSQL-Schema
+
+```sql
+CREATE TABLE IF NOT EXISTS calculations (
+    id BIGSERIAL PRIMARY KEY,
+    calculation_id UUID NOT NULL UNIQUE,
+    operand_a NUMERIC(24, 10) NOT NULL,
+    operator VARCHAR(1) NOT NULL CHECK (operator IN ('+', '-', '*', '/')),
+    operand_b NUMERIC(24, 10) NOT NULL,
+    result NUMERIC(36, 10) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_no_div_zero CHECK (NOT (operator = '/' AND operand_b = 0))
+);
+
+CREATE INDEX IF NOT EXISTS idx_calculations_created_at_desc
+    ON calculations (created_at DESC, id DESC);
+```
+
+Der Collector verwendet eine separate Monitoring-Rolle mit `pg_monitor`.
+Anwendungsdatensätze werden nur nach fachlicher Validierung gespeichert.
+
+## 6. Container-Topologie und Härtung
+
+Zwei isolierte Bridge-Netze:
+
+- `edge_net`: nur `webui` und `frontend`.
+- `core_net`: `frontend`, `backend`, `db`, `mq`, `otel-collector`,
+  `oteltui`.
+
+Nur `webui` bindet den Host-Port an Loopback: standardmäßig
+`http://localhost:8080`, intern Port `8080`. Andere Container haben keine
+Host-Port-Bindung.
+
+| Dienst | Image/Version gemäß Referenz | Interner Port | Netz | Healthcheck/Abhängigkeiten |
+|---|---|---|---|---|
+| `webui` | unprivilegiertes Nginx `1.27.5-alpine-otel` | `8080` | `edge_net` | `/healthz`; kein Compose-Healthcheck; wartet auf gesundes Frontend |
+| `frontend` | Rust-Image gemäß Rust-Stack; Referenz-Python-Image `python:3.12-slim` | `8000`, TCP-Relay `4317` | beide Netze | Python-urllib zu `localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
+| `backend` | Rust-Image gemäß Rust-Stack; Referenz-Python-Image `python:3.12-slim` | `8001` | `core_net` | Python-urllib zu `localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
+| `db` | Compose-Build aus `services/db`; PostgreSQL `16.6-bookworm` mit `pg_otel` | `5432` | `core_net` | `pg_isready`; Intervall 10 s, Timeout 5 s, 12 Versuche, Startfrist 10 s; Named Volume `calc_pgdata` |
+| `mq` | Redis `7.4.1-alpine` | `6379` | `core_net` | authentifiziertes `PING`; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 5 s |
+| `otel-collector` | Collector Contrib `0.114.0` | `4317`, `4318`, `13133`, `8888` | `core_net` | Healthcheck-Erweiterung auf `13133`, kein Compose-Healthcheck; wartet auf DB und Redis gesund, `oteltui` gestartet |
+| `oteltui` | `otel-tui` `v0.7.6` | intern `4317` | `core_net` | interaktives TTY; kein Compose-Healthcheck und kein Host-Port |
+
+Der Referenz-Entwurf nennt für PostgreSQL auch ein Alpine-Image; das
+Compose-Build- und Containerfile verwenden tatsächlich PostgreSQL
+`16.6-bookworm` mit `pg_otel`. Für die obige Laufzeitbeschreibung gilt die
+verifizierte Containerkonfiguration.
+
+Härtung gemäß Referenz: WebUI läuft als UID `101`, Frontend und Backend als
+UID `10001`, Collector als `10001:10001`, `oteltui` als non-root. WebUI,
+Frontend, Backend, Redis, Collector und `oteltui` nutzen schreibgeschütztes
+Root-Dateisystem; wo im Compose festgelegt, `/tmp` als `tmpfs`. Capabilities
+werden mit `cap_drop: [ALL]` verworfen, `no-new-privileges` gesetzt. Datenbank
+verwendet ein persistentes Named Volume und setzt `no-new-privileges`.
+Container-Tags sind gepinnt; keine `latest`-Tags. SELinux-Bind-Mounts tragen
+`:Z`, und ein Host-Pfad wird nicht gleichzeitig mit `:Z` in mehrere Container
+gemountet. Secret-Werte werden nur zur Laufzeit aus
+`config/local-secrets.conf` geladen; versioniert ist ausschließlich
+`config/env-template` mit Platzhaltern.
+
+## 7. Observability
+
+### Dienste und Signalfluss
+
+Sichtbare Service-Namen:
+
+- `calculator-webui-browser`
+- `calculator-webui-nginx`
+- `calculator-frontend`
+- `calculator-backend`
+- `calculator-postgresql`
+
+Redis-Infrastrukturmetriken werden erfasst; ein eigener Redis-Service-Name ist
+in Abschnitt 13 eingeordnet. Browser-, Nginx-, Frontend-, Backend- und
+SQL-Spans sowie
+Anwendungs- und Infrastrukturmetriken und Logs gehen über OpenTelemetry/OTLP
+zum Collector und von dort zu `oteltui`.
+
+Collector-Endpunkte ausschließlich in `core_net`:
+
+- OTLP/gRPC `otel-collector:4317`
+- OTLP/HTTP `otel-collector:4318`
+- Healthcheck `otel-collector:13133`
+- Prometheus-Metriken `otel-collector:8888/metrics`
+
+Collector-Konfiguration:
+
+- Receiver: OTLP/gRPC und OTLP/HTTP, PostgreSQL, Redis.
+- Prozessoren: `memory_limiter` (Prüfintervall 1 s, Limit 128 MiB,
+  Spike-Limit 32 MiB), `filter/drop_healthz`, `batch` (Timeout 5 s,
+  Batchgröße 512).
+- Exporter: OTLP/gRPC mit unsicherem TLS innerhalb des isolierten
+  Compose-Netzes zu `oteltui:4317`, für Traces, Metriken und Logs.
+- Trace-Filter entfernt `/healthz` nach URL-Attributen und Span-Namen,
+  PostgreSQL-Root-SELECTs von Health-/Receiver-Probes, `otel_monitor`-Abfragen
+  sowie `SELECT 1`. Filter wirkt nur in der Trace-Pipeline, nicht auf
+  Metriken oder Logs.
+- PostgreSQL- und Redis-Receiver erfassen Servermetriken alle 30 s. Für
+  PostgreSQL wird eine dedizierte Rolle mit `pg_monitor` verwendet; das
+  Redis-Passwort kommt aus der Umgebung.
+- Der Debug-Exporter `otlphttp/otel_mcp` ist standardmäßig deaktiviert und
+  nicht Teil des normalen Exportwegs.
+
+### Spans
+
+| Span-Name | Komponente/Bedeutung | Attribute oder Korrelation |
+|---|---|---|
+| `ui.calculate` | Browser-Interaktion | Trace- und Parent-Span-Kontext |
+| `calculator.calculate` | Browser-Request zum Rechnen | `http.request.method`, `url.path`, `http.response.status_code` |
+| `records.load` | Browser-Request zum Verlauf | dieselben HTTP-Attribute |
+| `calculator.compute` | Backend-Berechnung | `calculation.id`, `calculation.operator` |
+| `frontend.result.consume` | Stream-Ergebnisabholung | `calculation.id`, `calculation.result`; Link aus gespeichertem `traceparent` |
+| HTTP-Server-/Client-Spans | Browser, Nginx, REST, SOAP | HTTP-Methode, URL/Pfad, Status; HTTP-`traceparent`-Propagation |
+| PostgreSQL-Spans | DB-Abfragen über `pg_otel` | SQLCommenter-`traceparent`-Kommentar |
+
+FastAPI erzeugt keine Spans für `/otel/**` und `/healthz`; ASGI-`receive`- und
+`send`-Unterspans sind ausgeschlossen. OTLP-Ingest-Weiterleitungen werden
+ebenfalls nicht instrumentiert. Backend- und Frontend-Service-Spans tragen
+die Service-Namen aus der Tabelle.
+
+### Metriken
+
+| Name | Typ | Einheit | Attribute |
+|---|---|---|---|
+| `calculator.backend.calculations` | Counter | `1` | `operator`, `status` (`ok`, `error`, `rejected`) |
+| `calculator.backend.compute.duration` | Histogram | `ms` | `operator` |
+| `calculator.frontend.requests` | Counter | `1` | `operator`, `outcome` (`ok`, `error`, `rejected`, `timeout`) |
+| `calculator.frontend.mq_wait.duration` | Histogram | `ms` | `operator` |
+| `webui.interaction.duration_ms` | Gauge | `ms` | `interaction.name` |
+
+PostgreSQL- und Redis-Receiver-Metriken werden ebenfalls exportiert. Die
+vollständigen Namens- und Typdetails stehen in Abschnitt 13.
+
+### Logs und Korrelation
+
+Frontend- und Backend-Logs sind strukturierte OTel-LogRecords. Gemeinsames
+Schema: Zeitstempel, Severity-Text und -Nummer, Log-Body, `service.name`,
+Logger-Name, Code-Funktion und Zeilennummer. Bei aktivem Trace-Kontext werden
+Trace-ID und Span-ID am LogRecord getragen. Browser-Logs nutzen denselben
+OTLP-Logpfad und enthalten Service-Name, Zeitstempel, Severity, Body sowie
+Trace-/Span-ID, falls vorhanden.
+
+Anwendungslogs enthalten deutsche Ereignistexte und notwendige
+Diagnosekontexte wie Operator und `calculation_id`; Secrets oder unnötige
+personenbezogene Daten dürfen nicht protokolliert werden. PostgreSQL-Logs
+kommen über `pg_otel`.
+
+W3C-`traceparent` verbindet HTTP- und SOAP-Aufrufe. Redis speichert den
+Backend-`traceparent`; der Consume-Span wird über Span-Link verknüpft.
+SQLCommenter fügt bei aktivem Trace den Kommentar
+`/*traceparent='…'*/` an Datenbankabfragen an. Trace-IDs werden nicht als
+hoch-kardinale Metrikdimension verwendet.
+
+## 8. WebUI und Nginx
+
+### Layout und Zustände
+
+Die Oberfläche ist horizontal geteilt:
+
+- Kopf mit Projekttitel und Hinweis auf zehn Nachkommastellen.
+- Oberes Panel „Neue Berechnung“ mit Eingaben für ersten und zweiten Wert,
+  Operatorauswahl `+`, `−`, `×`, `÷`, Button „Berechnen“ und
+  Ergebnisanzeige „Aktuelles Ergebnis“.
+- Unteres Panel „Letzte 10 Berechnungen“, neueste zuerst, mit Nummer,
+  Zeitpunkt, Rechnung und Ergebnis.
+- Unter 820 px stapelt das Eingabeformular die Ergebnis-Konsole unter den
+  Eingaben; auf schmalen Ansichten werden Tabellenüberschriften ausgeblendet
+  und die Historienzeile umgebrochen.
+
+Zustände und Texte:
+
+- Anfangsergebnis: `—`; Konsolenstatus: `Bereit`.
+- Während Anfrage: Buttontext `Berechnung läuft …`, `aria-busy=true`.
+- Verlauf lädt: `Berechnungen werden geladen …`.
+- Leerer Verlauf: `Noch keine Berechnungen vorhanden.`
+- Verlauf nicht verfügbar: `Berechnungen sind momentan nicht verfügbar.`
+- Verlaufsfehlerbanner: `Die letzten Berechnungen konnten nicht geladen werden.`
+- ungültige Verlaufsantwort: `Ungültige Antwort beim Laden der Berechnungen.`
+- ungültiger Zeitstempel: `Zeitpunkt unbekannt`.
+- allgemeiner Berechnungsfehler:
+  `Die Berechnung konnte nicht ausgeführt werden.`
+- leeres/ungültiges Ergebnis:
+  `Die Berechnung hat kein gültiges Ergebnis geliefert.`
+- nicht erreichbarer Dienst: `Der Rechendienst ist momentan nicht erreichbar.`
+- API-`detail` wird angezeigt, wenn vorhanden.
+
+### Clientseitige Validierung und Zugänglichkeit
+
+- Beide Werte müssen Dezimalzahlen sein; Komma wird vor dem Senden zu Punkt
+  normalisiert. Erlaubt sind Vorzeichen, Ziffern und höchstens zehn
+  Nachkommastellen, einschließlich führendem Dezimalpunkt mit Ziffern danach.
+- Betrag muss zwischen −1 Billion und +1 Billion liegen.
+- Division durch `0` oder negative Null wird sofort gemeldet und der
+  Berechnen-Button deaktiviert. Meldung:
+  `Null ist als Divisor nicht erlaubt.`
+- Bei ungültigem Feld wird `aria-invalid=true` gesetzt und das Feld fokussiert.
+  Das Fehlerbanner hat `role=alert`, `aria-live=assertive`,
+  `aria-atomic=true`; Ergebnis nutzt `aria-live=polite`.
+- Controls haben sichtbare Labels; der Operator trägt zusätzlich
+  `aria-label="Rechenart"`. Verlauf ist eine nummerierte Liste mit
+  zugänglichem Namen und `aria-busy`.
+- Fokusdarstellung ist sichtbar. `prefers-reduced-motion` reduziert
+  Übergänge.
+
+### Nginx-Regeln
+
+- Einziger Host-Port ist Loopback-Port `8080`; Nginx lauscht intern auf `8080`.
+- `server_tokens off`; Sicherheitsheader: `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` und
+  Content-Security-Policy gemäß Referenzkonfiguration.
+- Headerwerte: `nosniff`, `DENY`, `no-referrer`,
+  `camera=(), microphone=(), geolocation=()` sowie
+  die folgende Content-Security-Policy:
+
+  ```text
+  default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  ```
+- Statische Assets kommen nur aus dem WebUI-Image; nicht vorhandene Dateien
+  erhalten `404`.
+- `/api/` wird an `frontend:8000/api/` weitergeleitet, mit Rate-Limit
+  `30r/s`, Burst `60`, `nodelay`; bei Überschreitung `429`.
+- Exakte OTLP-Pfade für Traces, Metriken und Logs erlauben ausschließlich
+  POST, höchstens 256 KiB und Rate-Limit `30r/s`, Burst `60`, `nodelay`.
+  Nginx-Tracing und Trace-Kontext-Verarbeitung sind für Ingest deaktiviert.
+- Andere Pfade unter `/otel/` liefern `404`, ohne Fallback auf statische
+  Auslieferung.
+- `/healthz` antwortet direkt mit `200`, Text `ok`, ohne Access-Log und ohne
+  Tracing.
+- HTML-Seiten enthalten ein dynamisch eingesetztes W3C-Trace-Metaelement.
+  Startseite und `/index.html` sind `no-store`; Assets `no-cache`.
+- Nginx ersetzt im HTML das leere `otel-traceparent`-Metaelement durch
+  Trace-ID und Span-ID des Seitenaufrufs. `etag off` und
+  `if_modified_since off` gelten für HTML.
+
+## 9. Skripte und Hooks
+
+### Referenzskripte
+
+- `scripts/doctor.sh`: prüft Git-Wurzel, lokale Python-3.12-Umgebung,
+  Kernabhängigkeiten, Projektkonfiguration, installierte Hooks und Backlog.
+  Fehlende optionale Werkzeuge sind Warnungen; echte Fehler führen zu Exit 1.
+- `scripts/stack-up.sh`: prüft lokale Secrets fail-fast, optional erzeugt es
+  fehlende lokale Werte mit `--init-local-secrets`; startet den Stack mit
+  `podman-compose up -d --build` und wartet standardmäßig bis zu 90 Sekunden
+  auf `/api/health`. `--timeout` setzt die positive ganzzahlige Wartezeit.
+- `scripts/stack-down.sh`: stoppt Stack und verwaiste Container. `--volumes`
+  löscht zusätzlich `calc_pgdata`.
+- `scripts/run-e2e.sh`: räumt den Stack mit Volumes ab, startet ihn mit
+  lokalen Secrets, führt Playwright-E2E aus und baut den Stack per EXIT-Trap
+  ab. `--keep-up` lässt ihn nach dem Test stehen.
+- `scripts/reload-otel-collector.sh`: validiert die eingebundene
+  Collector-Konfiguration im laufenden Container und sendet erst bei
+  erfolgreicher Validierung `SIGHUP`, ohne Container-Neustart.
+- `scripts/toggle-otel-debug.sh on|off|status`: schaltet ausschließlich den
+  markierten, standardmäßig deaktivierten Debug-Exporter um; prüft die
+  Konfiguration und löst bei laufendem Collector validiertes Live-Reload aus.
+
+Im Rust-Projekt gelten die durch `AGENTS.md` festgelegten Cargo- und
+Doctor-Befehle. Ob die Python-spezifischen Skriptvarianten unverändert in
+Rust übernommen werden, ist in Abschnitt 13 eingeordnet.
+
+### Hooks
+
+Der Autohook-Dispatcher installiert gemeinsame Hook-Einstiege, funktioniert
+auch in Worktrees, führt alle Skripte eines Hook-Typs in Sortierreihenfolge
+aus und gibt den ersten Fehlerstatus zurück. `post-index-change` und
+`reference-transaction` sind standardmäßig ausgenommen.
+
+Das Rust-Projekt prüft:
+
+- `pre-push`: Pushes auf `main` und den ermittelten Default-Branch blockieren;
+  gepushte Tags werden mit der Projektversion abgeglichen.
+- `commit-msg`: Conventional-Commit-Betreff und Rollenschreibhoheit werden
+  geprüft. Der `Role:`-Trailer ist Pflicht. Außerhalb von Merge-Commits werden
+  nur gestagte hinzugefügte, geänderte, umbenannte und kopierte Dateien gegen
+  die Schreibbereiche geprüft; Löschungen werden nicht erfasst. Bei
+  Merge-Commits bleibt der Trailer Pflicht, die Pfadprüfung entfällt.
+- `pre-commit`: Qualität und Hygiene gemäß `docs/quality.md`; dazu gehören
+  Shellcheck, yamllint, JSON-Validierung, Secret-Scan sowie bei Rust-Änderungen
+  `cargo fmt` und `cargo clippy`.
+
+Die konkrete Rust-Hookliste und ihre Prüfungen sind in
+[docs/quality.md](quality.md) festgehalten. Der Rust-Hook `pre-commit` prüft
+Qualität, Hook-Hygiene und Secrets wie dort beschrieben.
+
+## 10. Teststrategie
+
+- **Unit:** Dezimalpräzision, Validierung und Null-Regel; Festkomma und
+  Zeitstempel; SOAP-Serialisierung, Faults, WSDL, Parsergrenzen und
+  XXE-Abwehr; OTel-Helfer; Workergrenzen, Hooks und Doctor.
+- **Integration:** REST → SOAP `202`/Fault → Worker → DB vor Stream;
+  WSDL-Vertrag; Erfolg und DB-Fehlerpfad; Stream-Lesen und 60-s-TTL;
+  Top-10-Sortierung; Trace-Korrelation und OTLP-Gateway. Externe Systeme
+  dürfen kontrolliert durch Fakes/Testdouble ersetzt werden, während echte
+  Verträge zwischen Frontend und Backend laufen.
+- **End-to-End:** vollständiger Compose-Stack über den einzigen exponierten
+  Port `http://localhost:8080`; `/api/health`, Layout, alle vier Operatoren,
+  mehr als zehn Berechnungen, exakt zehn neueste Einträge und
+  Null-Division-Sperre. Collector muss angenommene Spans, Metrikpunkte und
+  LogRecords melden, keine fehlgeschlagenen Spans.
+- **Shell-Tests:** Bats prüft Doctor- und Hook-Verhalten.
+
+Die Rust-Abbildung der Tests muss ihre Ebene und ihren Vertragsumfang
+beibehalten. Dateinamen und Playwright-Ausführung sind in Abschnitt 13
+eingeordnet.
+
+## 11. Rust-Stack
+
+Verbindliche Entscheidungen:
+
+- Die Rust-Toolchain läuft ausschließlich im Container über
+  `scripts/cargo.sh`; der Host hat kein Rust.
+- Das Wurzelmanifest `Cargo.toml` ist zugleich Paket
+  `verteilter-taschenrechner` in Version `0.1.0` mit leerer Bibliothek
+  `src/lib.rs` und Workspace mit den Mitgliedern `crates/calc-core`,
+  `services/backend`, `services/frontend`; `tests` ist aus dem Workspace
+  ausgeschlossen. Kein Manifest verwendet Workspace-Vererbung.
+- `crates/calc-core` ist der Domänenkern: eigener Dezimaltyp auf Basis von
+  `num-bigint` mit Mantisse und Skala, Präzision 60 signifikante Stellen,
+  Rundung `ROUND_HALF_UP`, Quantisierung auf zehn Nachkommastellen,
+  Festkomma-Formatierung ohne wissenschaftliche Notation; Validierung;
+  SOAP-1.1-Protokoll mit `quick-xml` und Ablehnung von `DOCTYPE` und externen
+  Entitäten; OTel-Helfer.
+- `services/backend` ist Bibliothek `calc_backend` plus Binär: `axum` und
+  `tokio`, SOAP-Server auf Port 8001, Worker mit Semaphore und Pending-Limit,
+  `tokio-postgres` mit `deadpool-postgres`, Redis-Publisher.
+- `services/frontend` ist Bibliothek `calc_frontend` plus Binär: `axum` und
+  `tokio`, REST auf Port 8000, `reqwest` als SOAP-Client und für das
+  OTLP-Gateway, Redis-`XREAD`, Verlauf aus PostgreSQL, TCP-Relay von Port
+  4317 zum Collector.
+- `services/webui` bleibt statisch: HTML, CSS, JavaScript und Nginx,
+  unverändert gegenüber dem Referenzprojekt.
+- `tests/` ist ein eigenständiges Workspace mit Pfadabhängigkeiten auf die
+  Projekt-Crates; `tests/Cargo.toml` ist ein Manifest und gehört dem Smith,
+  die Testdateien gehören dem Prover.
+- Abhängigkeiten sind gepinnt; keine `*`-Anforderungen.
+- Spans, Metriken und Logs behalten die Namen, Attribute und Einheiten des
+  Referenzprojekts.
+
+## 12. Governance und Selbstgeschlossenheit
+
+- Branch-Muster:
+  `^M[0-9]+(\.[0-9]+)?/task-[0-9]+(\.[0-9]+)?(-[a-z0-9-]+)?$`.
+- Jeder Task hat genau einen Feature-Branch und Worktree unter `worktrees/`;
+  Branch- und Worktree-Name sind identisch.
+- Haupt-Checkout bleibt auf `main`. Nach grünen Gates erfolgt ausschließlich
+  lokaler Merge mit `git merge --no-ff`; es gibt kein Remote und keinen Pull
+  Request.
+- Commit-Nachrichten folgen Conventional Commits; jeder Commit trägt
+  `Role:`- und `Task:`-Trailer.
+- Einmaliges Bootstrap-Anlegen von Milestone und Tasks darf auf `main`
+  erfolgen, weil vorher keine gültige Task-ID existiert. Danach gilt die
+  Task-Pflicht ohne Ausnahme.
+- Dokumentation, Fehlermeldungen und Kommunikation sind deutsch;
+  Code-Bezeichner und Commit-Typen englisch.
+- Dateien, Caches, temporäre Daten und Worktrees bleiben unterhalb der
+  Git-Wurzel. Keine Secrets oder rohen IP-Adressen im Repository.
+- Schreibhoheit und Rollen stehen in [docs/workflow.md](workflow.md);
+  Aufgabe, Nachweis und Gate-Voten werden im Backlog geführt.
+
+## 13. Nicht festgelegte Details
+
+- Konkrete Farben und Typografie sind freie visuelle Ausgestaltung; das
+  zweigeteilte Layout und seine Bedienelemente sind verbindlich.
+- Startup-Backoff-Parameter und interne Modulschneidung sind nicht festgelegt.
+- Vollständige Namen, Typen, Einheiten und Attribute der PostgreSQL- und
+  Redis-Infrastrukturmetriken sind nicht festgelegt.
+- Ein eigener Redis-Service-Name ist nicht festgelegt.
+- Zusätzlicher Retry- oder Wiederherstellungsvertrag nach fehlgeschlagener
+  Stream-Publikation ist nicht festgelegt.
+- Ein gesondertes SOAP-Antwortgrößenlimit ist nicht festgelegt.
+- Eine Coverage-Mindestschwelle ist nicht festgelegt.
+- Das Rust-Toolchain-Containerimage und dessen Version sind nicht festgelegt.
+- Ein Startbefehl für den fertigen Rust-Compose-Stack ist nicht festgelegt.
+- Ein spezielles Fehlerformat für nicht abgefangene Datenbankfehler im
+  Verlauf ist nicht festgelegt.
+- Konkrete Rust-Testdateinamen und Playwright-Ausführung für den Rust-Stack
+  sind nicht festgelegt.
+- Werkzeuge und Konfiguration für das Testen der Rust-Containerimages sind
+  nicht festgelegt.
+
+## 14. Quellen
+
+- Freigegebenes Design und Implementierung des Referenzprojekts:
+  `Verteilter-Taschenrechner-Python/docs/superpowers/specs/`
+  (Datei `2026-12-06-verteilter-taschenrechner-design.md`).
+- Architektur: Referenzprojekt `docs/architecture.md`.
+- Observability: Referenzprojekt `docs/observability.md`.
+- Fachprinzipien, Sicherheit, Qualität und Tests: Referenzprojekt
+  `docs/principles.md`, `docs/security.md`, `docs/quality.md` und
+  `tests/**`.
+- Rust-Governance und Toolchain: [AGENTS.md](../AGENTS.md).

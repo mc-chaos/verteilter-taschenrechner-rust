@@ -1,0 +1,75 @@
+# Sicherheit
+
+[README.md](../README.md) → [docs/index.md](index.md) → **security.md**
+
+Verbindliche Sicherheitsregeln für Projekt und Laufzeit.
+Rückverweis: [AGENTS.md](../AGENTS.md).
+
+## Exposition und Netzsegmentierung
+
+- Einziger Host-Port ist die WebUI auf Loopback:
+  `http://localhost:8080`.
+- `edge_net` enthält ausschließlich `webui` und `frontend`.
+- `core_net` enthält `frontend`, `backend`, `db`, `mq`, `otel-collector` und
+  `oteltui`.
+- Frontend, Backend, Datenbank, Redis und Collector sind nicht direkt vom Host
+  erreichbar.
+- Nginx gibt nur API- und exakt definierte OTLP-Routen frei. Nicht erlaubte
+  `/otel/`-Pfade liefern `404`.
+
+## Secrets und sensible Daten
+
+- Keine Passwörter, Tokens, API-Keys, privaten Schlüssel oder rohen IP-Adressen
+  ins Repository, in Dokumentation oder Logs schreiben.
+- Versioniert wird ausschließlich `config/env-template` mit
+  `<PLATZHALTER>`-Werten. Lokale Werte stehen nur in
+  `config/local-secrets.conf`, die gitignored ist.
+- Commit-Hooks prüfen den gestagten Inhalt auf bekannte Schlüsselpräfixe,
+  private Schlüssel und Secret-Zuweisungen. Ein Treffer blockiert den Commit.
+- Logs enthalten keine Secrets oder unnötigen personenbezogenen Daten.
+
+## XML und SOAP
+
+SOAP-XML darf ausschließlich mit einem Parser verarbeitet werden, der
+`DOCTYPE` und externe Entitäten ablehnt. Die Rust-Entscheidung nutzt
+`quick-xml`; der Parser muss DTD-/Entity-Verarbeitung explizit abweisen. Das
+SOAP-Request-Limit beträgt 64 KiB. Wohlgeformtheit, SOAP-1.1-Envelope,
+Namespaces, Pflichtfelder, UUID und fachliche Werte werden geprüft.
+
+## Container-Härtung
+
+- Container-Images sind gepinnt; `latest` ist unzulässig.
+- WebUI, Frontend und Backend laufen non-root, mit schreibgeschütztem Root-
+  Dateisystem, `/tmp` als `tmpfs`, verworfenen Capabilities und
+  `no-new-privileges`.
+- Collector läuft mit UID `10001`, schreibgeschütztem Dateisystem, ohne
+  Capabilities und mit `no-new-privileges`.
+- `oteltui` läuft non-root, schreibgeschützt, mit `/tmp` als `tmpfs`, ohne
+  Capabilities und mit `no-new-privileges`.
+- Redis läuft schreibgeschützt mit `/tmp` als `tmpfs` und Passwortschutz.
+- Datenbankdaten liegen in einem Named Volume; Datenbank setzt
+  `no-new-privileges`.
+- SELinux-Bind-Mounts tragen `:Z`; derselbe Host-Pfad wird nicht gleichzeitig
+  mit `:Z` in mehrere Container eingebunden.
+- Compose-Healthchecks prüfen Datenbank, Redis, Frontend und Backend; Nginx
+  stellt `/healthz` bereit.
+
+UIDs: WebUI `101`, Backend und Frontend `10001`, Collector `10001:10001`,
+`oteltui` non-root. Interne Dienste erhalten keine Host-Port-Bindung.
+
+## Rate-Limits und OTLP
+
+- `/api/`: `30r/s`, Burst 60, `nodelay`; bei Überlast `429`.
+- Jede exakte OTLP-Route ist POST-only, begrenzt den Body auf 256 KiB und
+  verwendet eine eigene Rate-Limit-Zone mit `30r/s`, Burst 60,
+  `nodelay`.
+- Für OTLP-Ingest sind Nginx-Tracing und Trace-Kontext-Verarbeitung
+  ausgeschaltet. Unbekannte `/otel/`-Pfade fallen nicht auf statische
+  Auslieferung zurück.
+- Der Collector ist ausschließlich im internen Netz erreichbar. Der optionale
+  Debug-Exporter ist standardmäßig deaktiviert.
+
+## Sicherheitsbefunde
+
+Sicherheitsbefunde werden im Task dokumentiert und vor dem Merge behoben. Bei
+Unsicherheit wird die Arbeit blockiert und der Orchestrator informiert.

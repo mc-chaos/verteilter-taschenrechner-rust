@@ -1,0 +1,127 @@
+# Git-Workflow
+
+[README.md](../README.md) → [docs/index.md](index.md) → **workflow.md**
+
+Rückverweis: [AGENTS.md](../AGENTS.md).
+
+## 1. Branches und Worktrees
+
+Der Haupt-Checkout bleibt auf `main`. Jede Änderung gehört zu genau einem Task,
+einem Feature-Branch und einem Worktree unter `worktrees/`. Worktree-Ordner und
+Branch tragen denselben Namen.
+
+Verbindliches Muster:
+
+```text
+^M[0-9]+(\.[0-9]+)?/task-[0-9]+(\.[0-9]+)?(-[a-z0-9-]+)?$
+```
+
+Beispiele: `M1/task-12`, `M2/task-7-fix-lychee`,
+`M1.1/task-3.2`.
+
+Der einmalige Bootstrap zum Anlegen von Milestone und Tasks darf auf `main`
+stattfinden, da Task-IDs davor nicht existieren und ein Branch ohne Task-ID
+dem Muster widerspräche. Danach gilt die Task-Pflicht ausnahmslos. Weitere
+Backlog-Änderungen laufen in eigenem Worktree und Branch.
+
+## 2. Merge-Regel
+
+Direkte Commits auf `main` sind verboten. Nach grünen Gates erfolgt die
+Integration ausschließlich lokal mit `git merge --no-ff`. Es gibt kein Remote
+und keinen Pull Request.
+
+```bash
+git switch main
+git merge --no-ff M1/task-12
+```
+
+Der Branch und Worktree werden nach erfolgreichem Merge aufgeräumt. Ein
+Worktree mit nicht versionierten Änderungen wird nicht erzwungen entfernt.
+
+```bash
+git worktree remove worktrees/M1/task-12
+# Ein entferntes Worktree-Verzeichnis kann als prunable Eintrag zurückbleiben.
+# Ohne prune verweigert git branch -d das Löschen des Branches.
+git worktree prune
+git branch -d M1/task-12
+```
+
+## 3. Commit-Konvention
+
+Commit-Betreff folgt Conventional Commits:
+
+```text
+<typ>(<bereich>)?: <beschreibung>
+```
+
+Zulässige Commit-Typen: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`,
+`ci`, `build`, `perf`, `style`, `revert`, `bump`.
+
+Jeder Commit enthält zusätzlich diese Trailer:
+
+```text
+Role: governance
+Task: <task-id>
+```
+
+Task-ID im Trailer entspricht dem Task des Branches. Englische Typen und
+Bezeichner, deutsche Dokumentation und Fehlermeldungen.
+
+## 4. Versionierung
+
+SemVer (`MAJOR.MINOR.PATCH`) ist verbindlich. Versionsquelle ist die erste
+vorhandene Datei in dieser Reihenfolge: `Cargo.toml` (`[package].version`),
+`pyproject.toml`, `package.json`, `VERSION`. Tags verwenden `vX.Y.Z`.
+`CHANGELOG.md` folgt Keep a Changelog und wird pro Task aktualisiert.
+
+## 5. Hooks
+
+Nach einem frischen Klon werden die Hooks manuell installiert:
+
+```bash
+bash .githooks/autohook.sh install
+```
+
+Autohook installiert Hook-Einstiege im gemeinsamen Git-Hook-Verzeichnis und
+funktioniert dadurch in Worktrees. Für einen Hook-Typ führt es alle
+zugehörigen Skripte in Sortierreihenfolge aus und gibt den ersten
+Fehler-Exit-Code zurück. `post-index-change` und
+`reference-transaction` sind standardmäßig ausgenommen.
+
+## 6. Projektlokale Toolchain
+
+Die Rust-Toolchain läuft ausschließlich im Container über
+`scripts/cargo.sh`; der Host hat kein Rust. `CARGO_HOME`, `target` und Caches
+bleiben unterhalb der Git-Wurzel. Die verpflichtenden Cargo-Prüfungen stehen
+in [quality.md](quality.md).
+
+## 7. Schreibhoheit der Rollen
+
+Ein Branch gehört genau einer Rolle. Fremde Dateien werden über einen Task an
+die zuständige Rolle übergeben. Smith und Prover schreiben nicht ineinander.
+Der Hook `commit-msg/060-role-write-scope` liest `Role:` ausschließlich aus
+der Commit-Nachricht, deren Pfad Git als `$1` übergibt. Ab Projektstart ist
+der Trailer Pflicht. Außerhalb von Merge-Commits werden nur gestagte
+hinzugefügte, geänderte, umbenannte und kopierte Dateien gegen die Rolle
+geprüft; Löschungen werden nicht erfasst. Bei Merge-Commits bleibt der Trailer
+Pflicht, die Pfadprüfung entfällt.
+
+| Rolle | Schreibrecht | Agent |
+|---|---|---|
+| `orchestrator` | `AGENTS.md` | `orchestrator` |
+| `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `.agents/` | `chronicler`, `documenter` |
+| `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`; Manifeste: `Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`, `uv.lock`, `tsconfig.json`, `tests/Cargo.toml` | `smith` |
+| `prover` | `tests/` ohne Manifeste | `prover` |
+| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore` | `warden` |
+| `backlog` | `backlog/` | `fast-generic` |
+
+Der Orchestrator schreibt ausschließlich `AGENTS.md`. Vor jedem Commit prüft
+die Rolle den Diff auf Schreibhoheit. Tasks mit mehreren Schreibbereichen
+werden zerlegt.
+
+## 8. Selbstgeschlossenheit
+
+Alle Dateien, Caches, temporären Daten und Worktrees bleiben unterhalb der
+Git-Wurzel. Kein Projektbefehl schreibt nach System-Temp, ins Home-Verzeichnis
+oder in fremde Projekte. Ein Task darf seine zugehörigen temporären Daten nach
+Abschluss entfernen.

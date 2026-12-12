@@ -1,0 +1,70 @@
+# Qualitätssicherung
+
+[README.md](../README.md) → [docs/index.md](index.md) → **quality.md**
+
+Pflichtprüfungen, Hooks und Formatregeln für den Merge.
+Rückverweis: [AGENTS.md](../AGENTS.md).
+
+## Pflichtbefehle vor dem Merge
+
+Jeder Cargo-Aufruf erfolgt ausschließlich durch `scripts/cargo.sh` im
+Toolchain-Container; Rust wird nicht auf dem Host installiert.
+
+```bash
+scripts/cargo.sh fmt --all -- --check
+scripts/cargo.sh clippy --workspace --all-targets -- -D warnings
+scripts/cargo.sh test --workspace
+scripts/cargo.sh test --manifest-path tests/Cargo.toml
+shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/*
+yamllint .
+bats tests/unit
+scripts/doctor.sh
+```
+
+Kein Commit mit roten Prüfungen und kein Merge ohne grüne Checks.
+
+## Git-Hooks
+
+Autohook wird mit `bash .githooks/autohook.sh install` eingerichtet. Der
+Dispatcher läuft in Haupt-Checkout und Worktrees über gemeinsame Hook-
+Einstiege. Er führt alle Skripte eines Hook-Typs aus und liefert den ersten
+Fehlerstatus zurück.
+
+| Hook | Prüfung |
+|---|---|
+| `commit-msg/010-conventional-commits` | Conventional-Commit-Betreff; `conventional-pre-commit`, danach `uvx` mit `conventional-pre-commit==4.5.0`, danach integrierte Bash-Prüfung. Merge-Commits und Reverts sind erlaubt. |
+| `commit-msg/060-role-write-scope` | Liest `Role:` ausschließlich aus dem Nachrichtenpfad, den Git als `$1` übergibt; kein Rückfall auf `COMMIT_EDITMSG`, Umgebungsvariable oder `HEAD`. Ab Projektstart ist der Trailer Pflicht. Außerhalb von Merge-Commits werden nur gestagte hinzugefügte, geänderte, umbenannte und kopierte Dateien gegen die Rolle geprüft; Löschungen werden nicht erfasst. Bei Merge-Commits bleibt der Trailer Pflicht, die Pfadprüfung entfällt. |
+| `pre-commit/010-quality-checks` | Prüft versionierte Shell-Skripte und Hooks (Shellcheck; `.agents/` ausgenommen); versionierte YAML-Dateien (yamllint; `backlog/` und `.agents/` ausgenommen); versionierte JSON-Dateien (`python3 -m json.tool`; `.agents/` ausgenommen); den gestagten Diff im mehrstufigen Secret-Scan. Wenn Rust-Dateien gestagt sind, prüft der Hook `scripts/cargo.sh fmt --all -- --check` und `scripts/cargo.sh clippy --workspace --all-targets -- -D warnings`. Gefundene Secrets blockieren; fehlende optionale Werkzeuge werden als Warnung gemeldet. |
+| `pre-commit/020-hygiene` | Konfliktmarker, Case-Kollisionen gegen den Index und Dateien über 1 MiB; `.agents/` ist ausgenommen; Befund blockiert. |
+| `pre-push/010-prevent-main-push` | Blockiert Push auf `main` und den ermittelten Default-Branch; mit Backlog-Start prüft er das Task-Branch-Muster; `PROTECTED_BRANCHES`, `BRANCH_PATTERN` und `BRANCH_CHECK` konfigurieren die Branch-Prüfung. |
+| `pre-push/020-tag-version-consistency` | Gepushte `v*`-Tags müssen exakt `v` plus Version sein. Versionsquelle: `Cargo.toml`, `pyproject.toml`, `package.json`, `VERSION`. Fehlende Quelle oder Werkzeug wird als Hinweis übersprungen. |
+
+## Markdown- und Shell-Regeln
+
+- Führende Markdown-Leerzeichen sind Vielfache von zwei.
+- Fortsetzungszeilen unter nummerierten Listen und unter Aufzählungspunkten
+  werden mit vier Leerzeichen eingerückt.
+- Jedes Shell-Skript beginnt direkt nach dem Shebang mit den Headern:
+
+  ```text
+  # Linting: <Befehl oder Pfad>
+  # Testing: <Befehl oder Pfad>
+  # Frameworks: <Werkzeuge>
+  ```
+
+- Shell-Skripte setzen `set -euo pipefail`.
+- Codeblöcke werden nicht durch Markdown-Normalisierung umformatiert.
+
+## Doctor und Nachweise
+
+`scripts/doctor.sh` prüft Git-Repository und Konfiguration
+(`.gitignore`, `.editorconfig`, `.yamllint`, `opencode.jsonc`,
+`config/env-template`), `pre-push`, `commit-msg` und `pre-commit`, ihre
+Symlink-/Autohook-Wrapper und Ausführbarkeit, Backlog, `skills-lock.json`,
+`scripts/cargo.sh --version`, optional verfügbare Werkzeuge und die
+Ausführbarkeit von `.githooks/autohook.sh`. `core.hooksPath` wird angezeigt,
+wenn gesetzt. Fehlende optionale Werkzeuge sind Warnungen; echte Fehler
+führen zu Exit `1`, ansonsten Exit `0`.
+
+Tests, relevante Befehle, Exit-Codes und Ausgabe werden im Task dokumentiert.
+Lange Nachweise liegen versioniert unter `docs/nachweise/<task-id>.md`.

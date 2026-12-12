@@ -1,0 +1,122 @@
+# Observability
+
+[README.md](../README.md) → [docs/index.md](index.md) → **observability.md**
+
+## Ziel und Exportweg
+
+Eine Berechnungsinteraktion soll als zusammenhängender Trace von Browser über
+Nginx, Frontend, SOAP und Backend bis PostgreSQL und Redis-Verarbeitung in
+`oteltui` sichtbar sein. Traces, Metriken und Logs verwenden OpenTelemetry und
+OTLP. PostgreSQL liefert zusätzlich SQL-Traces und Logs über `pg_otel`;
+PostgreSQL- und Redis-Servermetriken werden vom Collector erfasst.
+
+Collector-Endpunkte im internen `core_net`:
+
+| Zweck | Endpoint |
+|---|---|
+| OTLP/gRPC | `otel-collector:4317` |
+| OTLP/HTTP | `otel-collector:4318` |
+| Healthcheck | `otel-collector:13133` |
+| Prometheus-Metriken | `otel-collector:8888/metrics` |
+| Exportziel | `oteltui:4317` |
+
+Der Host erhält keinen Collector-Port. Die WebUI bietet nur die festgelegten
+OTLP-Ingest-Pfade an; alle anderen Pfade unter `/otel/` liefern `404`.
+Frontend und Nginx erzeugen auf Ingest- und Weiterleitungspfaden keine
+zusätzlichen Spans.
+
+## Services und Spans
+
+| Service | Spans und wesentliche Attribute |
+|---|---|
+| `calculator-webui-browser` | `ui.calculate`, `calculator.calculate`, `records.load`; HTTP-Requests mit `http.request.method`, `url.path`, `http.response.status_code` |
+| `calculator-webui-nginx` | Nginx-HTTP-Spans; Trace-Kontext wird zwischen Browser und Frontend propagiert |
+| `calculator-frontend` | SOAP-Client- und REST-Server-Spans; `frontend.result.consume` mit `calculation.id`, `calculation.result` und Span-Link zum gespeicherten `traceparent` |
+| `calculator-backend` | SOAP-Server- und DB-Spans; `calculator.compute` mit `calculation.id`, `calculation.operator` |
+| `calculator-postgresql` | SQL-Traces und Logs über `pg_otel`, korreliert per SQLCommenter-`traceparent` |
+
+Browser sendet die drei Spans einer Berechnungsinteraktion gemeinsam in einem
+OTLP-Trace-POST. Die `POST /api/calculate`- und folgende
+`GET /api/history`-Requests teilen sich eine Trace-ID. SOAP propagiert denselben
+W3C-Trace-Kontext. Der Redis-Consume-Span nutzt einen Link aus dem im Stream
+gespeicherten Backend-`traceparent`.
+
+Frontend- und Backend-Instrumentierung lässt ASGI-`receive`- und `send`-
+Unterspans aus; `/healthz` und `/otel/**` sind nicht als eingehende
+Anwendungs-Spans instrumentiert. PostgreSQL-Probe-Spans (unter anderem
+`SELECT 1`, Monitoring-User-Abfragen und Root-SELECTs) werden in der
+Trace-Pipeline gefiltert.
+
+## Metriken
+
+| Name | Typ | Einheit | Attribute |
+|---|---|---|---|
+| `calculator.backend.calculations` | Counter | `1` | `operator`, `status` |
+| `calculator.backend.compute.duration` | Histogram | `ms` | `operator` |
+| `calculator.frontend.requests` | Counter | `1` | `operator`, `outcome` |
+| `calculator.frontend.mq_wait.duration` | Histogram | `ms` | `operator` |
+| `webui.interaction.duration_ms` | Gauge | `ms` | `interaction.name` |
+
+Backend-Statuswerte sind `ok`, `error` und `rejected`; Frontend-Outcomes
+umfassen `ok`, `error`, `rejected` und `timeout`. Collector-Metriken zählen
+angenommene Spans, fehlgeschlagene Exporte, angenommene Metrikpunkte und
+LogRecords. Die vollständigen Namen, Typen, Einheiten und Attribute aller
+PostgreSQL- und Redis-Metriken sind nicht festgelegt.
+
+## Logs
+
+OTel-LogRecords enthalten Zeitstempel, Severity-Text und -Nummer, Body und
+Ressourcenattribut `service.name`. Anwendungslogs tragen außerdem
+`logger.name`, `code.function` und `code.lineno`. Bei aktivem Trace-Kontext
+werden Trace-ID und Span-ID übernommen. Browser-Logs nutzen Service-Name,
+Zeitstempel, Severity und Body, ergänzt um Trace-/Span-ID, falls verfügbar.
+PostgreSQL-Logs werden durch `pg_otel` exportiert.
+
+Log-Inhalte bleiben auf notwendige Diagnoseinformationen wie Ereignis,
+Operator und `calculation_id` begrenzt. Secrets und unnötige personenbezogene
+Daten sind ausgeschlossen.
+
+## Collector-Pipeline
+
+- Receiver: OTLP/gRPC, OTLP/HTTP, PostgreSQL und Redis.
+- Prozessoren in den Signalpipelines: `memory_limiter` und `batch`.
+- Nur Traces durchlaufen zusätzlich `filter/drop_healthz`.
+- `memory_limiter`: Prüfintervall 1 s, Speicherlimit 128 MiB,
+  Spike-Limit 32 MiB.
+- `batch`: Timeout 5 s, Batchgröße 512.
+- PostgreSQL-/Redis-Metriken werden alle 30 s gesammelt.
+- OTLP-Exporter sendet Traces, Metriken und Logs an `oteltui:4317` mit
+  `tls.insecure: true` innerhalb des internen Netzes.
+- PostgreSQL-Monitoring verwendet die Rolle mit `pg_monitor`; Redis-Passwort
+  wird aus der Prozessumgebung bezogen.
+- Optionaler `otlphttp/otel_mcp`-Debug-Exporter für Traces ist standardmäßig
+  deaktiviert. Er sendet unkomprimiertes JSON und wiederholt fehlgeschlagene
+  Exporte nicht.
+
+Der Filter verwirft Healthcheck-Spans nach URL-Attribut (`url.path`,
+`http.target`, `http.route`) oder Span-Namen, PostgreSQL-Probe-Spans,
+`otel_monitor`-Abfragen sowie SQL `SELECT 1`. Metriken und Logs durchlaufen
+diesen Trace-Filter nicht.
+
+## Gateway und Readiness
+
+`POST /otel/v1/traces`, `/otel/v1/metrics` und `/otel/v1/logs` akzeptieren
+`application/json` oder `application/x-protobuf` und maximal 256 KiB. Der
+Collector erhält den ursprünglichen Body und Content-Type. Nginx setzt je
+Signalpfad POST-only, 256-KiB-Limit sowie `30r/s` und Burst 60 mit `nodelay`.
+Das Gateway liest Health- und Prometheus-Status parallel.
+
+`GET /api/health` weist `collector_healthy`,
+`accepted_spans`, `failed_spans`, `accepted_metric_points` und
+`accepted_log_records` aus. Der HTTP-Readiness-Status richtet sich ausschließlich
+nach Datenbank und Redis; Collector-Status und Signalzähler bleiben separat.
+Die E2E-Prüfung verlangt für den vollständigen Ablauf angenommene Traces,
+Metrikpunkte und LogRecords sowie `failed_spans == 0`.
+
+## Bedienung
+
+Der interaktive Collector-Viewer heißt `calc-oteltui`. Start und Stopp des
+Compose-Stacks sowie das Öffnen des Terminals sind in
+[SPECS.md](SPECS.md#9-skripte-und-hooks) beschrieben. Die Collector-Konfiguration
+kann im laufenden Container validiert und per `SIGHUP` neu geladen werden;
+ein Container-Neustart ist dafür nicht erforderlich.

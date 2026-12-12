@@ -1,0 +1,127 @@
+# Projektstart und Gates
+
+[README.md](../README.md) → [docs/index.md](index.md) →
+**project-start.md**
+
+Rückverweis: [AGENTS.md](../AGENTS.md).
+
+## Startpunkt
+
+Jede Änderung nach einmaligem Bootstrap-Anlegen von Milestone und Tasks gehört
+zu einem Task **und** Feature-Branch **und** Worktree. Die Bootstrap-Ausnahme sowie
+Branch-Muster stehen in [workflow.md](workflow.md).
+
+M1 ist das Walking Skeleton: ein dünner, lokal startbarer End-to-End-Schnitt
+durch die vorgesehenen Komponenten, bevor weitere Breite und Tiefe ergänzt
+werden. Ein genauer M1-Termin ist nicht festgelegt.
+
+## Milestones
+siehe auch [Task-Management](task-management.md)
+
+Milestone-Kennungen folgen `M<Zahl>` und bei Bedarf `M<Zahl>.<Zahl>`, zum
+Beispiel `M1` oder `M1.1`. Zulässige Statuswerte sind `geplant`, `aktiv`,
+`abgeschlossen` und `abgebrochen`.
+
+Ab Projektstart gehört jeder Branch und Worktree genau zu einem Task und folgt
+dem [Branch-Muster](workflow.md#1-branches-und-worktrees). Die Milestone-Tabelle
+steht in [PROJECT.md](PROJECT.md#milestones); sie wird hier nicht dupliziert.
+
+Ein Milestone ist abgeschlossen, wenn alle zugeordneten Tasks abgeschlossen,
+die Gate-Nachweise verlinkt, die Milestone-Metriken erfasst und eine
+Retrospektive durchgeführt sind.
+
+## Entscheidungen und Spezifikationsänderungen
+
+Architektur- oder Produktentscheidungen mit Alternativen werden als ADR
+festgehalten: Kontext, Optionen, Auswahl, Begründung, Konsequenzen, Datum,
+Autor und auslösende Task-ID.
+
+Eine Änderung am Fachvertrag braucht ein Spec-Delta mit bisherigem Wortlaut,
+vollständigem neuen Wortlaut, Grund sowie Auswirkungen auf Schnittstellen und
+Tests. Stille Neufassungen sind ein Befund.
+
+## Gate-Kette
+
+Reihenfolge: **Test → Judge → Devil → Review → Dokumentation → Merge.**
+
+1. **Test — Validator:** führt die vorgeschriebenen Prüfungen aus und
+    hinterlegt Befehle, Exit-Codes und Ausgabe. Prüft nicht selbst die
+    Abnahmekriterien.
+2. **Judge — Skill `judge`:** prüft Task-Abnahmekriterien und Nachweise, nicht
+    die Codequalität. Der Skill ist unter
+    `.agents/skills/judge/SKILL.md` vorhanden.
+3. **Devil — Gegenposition:** vor der Umsetzung versucht `skeptic` (falls
+    verfügbar), den Vorschlag zu widerlegen; sonst übernimmt `paladin` diese
+    Prüfung. Nach Umsetzung übernimmt `paladin` die Gegenposition.
+4. **Review — `paladin`:** prüft die fertige Änderung mit der Review-Methode.
+5. **Dokumentation — `chronicler`:** bringt nach grünem Review
+    `CHANGELOG.md`, `README.md` und die betroffenen `docs/*.md` auf den
+    Stand.
+6. **Merge — `fast-generic`:** führt nach grünen Gates und abgeschlossener
+    Dokumentation den lokalen `git merge --no-ff` aus.
+
+Alle Prüfvoten müssen vor Merge vorliegen und grün sein. Voten werden von der
+Prüfrolle selbst als Backlog-Kommentar abgelegt; der Orchestrator transkribiert
+sie nicht. Lange Nachweise liegen versioniert unter
+`docs/nachweise/<task-id>.md`.
+
+## Parallele Lanes und gemeinsame Gate-Ketten
+
+Lanes einer Welle dürfen parallel arbeiten, wenn ihre Schreibbereiche
+disjunkt sind. Eine gemeinsame Gate-Kette für mehrere Tasks ist zulässig, wenn
+alle beteiligten Tasks dieselbe Basis und Toolchain sowie disjunkte
+Schreibbereiche haben.
+
+Die Begründung für eine gemeinsame Wellen-Gate-Kette schreibt `fast-generic`
+beim Merge der Welle in die beteiligten Tasks. Der Orchestrator schreibt keine
+Task-Inhalte. Fehlt die Begründung, gilt die Gate-Kette je Task.
+
+Auch bei einer gemeinsamen Gate-Kette gilt die Reihenfolge Test vor Judge.
+Devil und Review dürfen parallel zu Test und Judge laufen; die Dokumentation
+folgt nach dem Review und vor dem Merge.
+
+## Prüfer ohne Shell
+
+Hat ein Prüfer keine Shell, lässt er den erforderlichen `backlog`-Aufruf durch
+`fast-generic` ausführen. `fast-generic` legt das Votum mit dem Namen der
+Prüfrolle als Autor ab und nennt im Kommentar, dass der CLI-Aufruf durch
+`fast-generic` erfolgte. Der Orchestrator schreibt oder transkribiert kein
+Votum.
+
+## Reihenfolge und Rückgabe
+
+Judge läuft nach dem Test-Gate, damit Testnachweise vorliegen. Devil und Review
+können parallel zu anderen Prüfungen laufen, sofern ihre Prüfmethode dieselbe
+Basis zulässt. Dokumentation folgt nach dem Review und vor dem Merge; der
+`chronicler` bringt `CHANGELOG.md`, `README.md` und die betroffenen
+`docs/*.md` auf den Stand. Merge wartet auf alle Gate-Voten.
+
+Ein `fail` benennt Datei, Zeile und konkreten Mangel. Nach höchstens drei
+Durchläufen pro Gate wird ein ungelöster Task blockiert. Derselbe Fehler in
+zwei Tasks löst eine Retro aus.
+
+Prüfende Agenten antworten dem Orchestrator mit höchstens 150 Wörtern:
+Verdikt, offene Auflagen mit `Datei:Zeile` und Pfad der angelegten
+Nachweisdatei. Die Begründung für das einzelne Prüfvotum gehört in den
+Task-Kommentar der Prüfrolle; sie ist nicht die Begründung für eine gemeinsame
+Wellen-Gate-Kette.
+
+## Task-Abschluss und Nachweise
+
+Vor dem Merge:
+
+1. Abnahmekriterien erfüllt und belegt.
+2. Roter Test und dessen Fehler vor Implementierung nachgewiesen.
+3. Pflichtprüfungen und relevante Tests grün.
+4. Test-, Judge-, Devil-, Review- und Dokumentations-Voten liegen vor und
+   sind grün.
+5. Dokumentation im selben Task aktualisiert.
+6. Keine offenen hoch priorisierten Security-Befunde.
+
+Nach dem Merge auf `main` werden Merge-Ergebnis und Nachweise geprüft,
+Worktree/Branch aufgeräumt und der Task abgeschlossen. Die verbindliche
+Definition of Done steht in [AGENTS.md](../AGENTS.md).
+
+## Projekt-Dokumenation und Anweisungen
+unter `docs/` stehen **alle** Anweisungen, Projekt-Vorschriften und Handlungs-Schritte.
+Lies alle Dokumente aus dem Verzeichnis und erzeuge dir einen Überblick zu diesem Projekt!
