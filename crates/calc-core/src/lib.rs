@@ -4,6 +4,7 @@ mod decimal;
 mod error;
 mod operand;
 mod operator;
+pub mod soap;
 
 pub use decimal::Decimal;
 pub use error::CalcError;
