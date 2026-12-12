@@ -251,13 +251,16 @@ if [[ "${db_state}" != "1|1" ]]; then
 fi
 
 # Die Rolle allein genuegt nicht: stimmt ihr Passwort nicht, scheitert der
-# Collector still. PGPASSWORD wird per `-e PGPASSWORD` aus der Umgebung
-# durchgereicht (ohne Wert), damit das Passwort weder in der Prozessliste
-# noch in einer Ausgabe steht.
+# Collector still. Der Login laeuft bewusst ueber TCP (127.0.0.1) statt ueber
+# den Unix-Socket: dort steht in pg_hba `trust`, ein falsches Passwort bliebe
+# unerkannt. Ueber TCP erzwingt pg_hba die Passwort-Authentifizierung.
+# PGPASSWORD wird per `-e PGPASSWORD` aus der Umgebung durchgereicht (ohne
+# Wert), damit das Passwort weder in der Prozessliste noch in einer Ausgabe
+# steht.
 login_ok=true
 PGPASSWORD="${OTEL_MONITOR_PASSWORD}" podman-compose "${compose_args[@]}" \
   exec -T -e PGPASSWORD db \
-  psql --username "${OTEL_MONITOR_USER}" --dbname "${POSTGRES_DB}" \
+  psql --host 127.0.0.1 --username "${OTEL_MONITOR_USER}" --dbname "${POSTGRES_DB}" \
   --no-psqlrc --tuples-only --no-align --command 'SELECT 1;' \
   >/dev/null 2>&1 || login_ok=false
 if [[ "${login_ok}" != true ]]; then
