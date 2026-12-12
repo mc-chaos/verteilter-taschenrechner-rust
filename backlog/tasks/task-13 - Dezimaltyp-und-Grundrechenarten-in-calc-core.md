@@ -1,10 +1,10 @@
 ---
 id: TASK-13
 title: Dezimaltyp und Grundrechenarten in calc-core
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12 13:04'
-updated_date: '2026-12-12 13:31'
+updated_date: '2026-12-12 13:32'
 labels: []
 dependencies: []
 references:
