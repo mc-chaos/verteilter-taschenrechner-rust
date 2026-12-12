@@ -91,6 +91,8 @@ scripts/cargo.sh test --workspace
 | `services/backend/` | SOAP-Server, Worker, Datenbank- und Redis-Zugriff |
 | `services/frontend/` | REST, SOAP-Client, Verlauf und OTLP-Gateway |
 | `services/webui/` | Statische HTML-, CSS- und JavaScript-WebUI mit Nginx |
+| `services/db/` | PostgreSQL 16.6 mit `pg_otel` (Containerfile) und DB-Initialisierung (`01-init.sh`) |
+| `services/otel/` | OpenTelemetry-Collector-Konfiguration mit versioniertem Runtime-Overlay (`${env:…}`-Platzhalter) |
 | `tests/` | Eigenständiges Test-Workspace; Testdateien gehören dem Prover |
 | `docs/` | Spezifikation, Architektur, Tests, Governance und weitere Themen. **ALLES in Englischer Sprache |
 | `worktrees/` | Lokale Task-Worktrees, nicht versioniert |
