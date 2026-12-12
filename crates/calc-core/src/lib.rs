@@ -2,6 +2,10 @@
 
 mod decimal;
 mod error;
+mod operand;
+mod operator;
 
 pub use decimal::Decimal;
 pub use error::CalcError;
+pub use operand::Operand;
+pub use operator::Operator;
