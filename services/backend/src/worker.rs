@@ -2,17 +2,19 @@
 //!
 //! Der Worker berechnet eine validierte Rechnung, persistiert zuerst im Store
 //! und veröffentlicht erst nach erfolgreichem Commit das Ergebnis
-//! (`docs/SPECS.md` Abschnitt 5). Parallelität und die Anzahl angenommener,
-//! noch laufender Tasks sind durch `WorkerLimits` begrenzt.
+//! (`docs/SPECS.md` Abschnitt 5). Die gleichzeitige Ausführung ist durch ein
+//! Semaphore begrenzt; die Anzahl angenommener, noch laufender Tasks durch das
+//! Pending-Limit. `shutdown` wartet, bis alle laufenden Tasks abgeschlossen
+//! sind.
 
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use calc_core::Operator;
+use tokio::sync::Semaphore;
 
 use crate::domain::ValidatedCalculation;
-use crate::ports::{CalculationStore, PublishedResult, ResultPublisher};
+use crate::ports::{operator_symbol, CalculationStore, PublishedResult, ResultPublisher};
 
 /// Grenzen für Worker-Parallelität und Pending-Limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +92,7 @@ pub struct Worker {
     publisher: Arc<dyn ResultPublisher>,
     limits: WorkerLimits,
     pending: Arc<AtomicUsize>,
+    semaphore: Arc<Semaphore>,
 }
 
 impl Worker {
@@ -108,35 +111,48 @@ impl Worker {
             publisher,
             limits,
             pending: Arc::new(AtomicUsize::new(0)),
+            semaphore: Arc::new(Semaphore::new(limits.max_concurrency)),
         }
     }
 
-    /// Verarbeitet eine validierte Berechnung synchron.
+    /// Verarbeitet eine validierte Berechnung asynchron.
     ///
     /// Reihenfolge: erst `store.insert`, danach `publisher.publish_result`.
-    /// Bei einem Store-Fehler wird `publish_error` mit der Store-Meldung
+    /// Das Semaphore-Permit wird über die gesamte Dauer gehalten, sodass
+    /// höchstens `max_concurrency` Tasks gleichzeitig laufen. Bei einem
+    /// Store-Fehler wird `publish_error` (ohne den rohen Fehlertext)
     /// aufgerufen und `Err` zurückgegeben; bei einem Publisher-Fehler wird
     /// `Err` zurückgegeben (SPECS §5: kein bestätigter Ergebnisweg).
-    pub fn process_one(
+    pub async fn process_one(
         &self,
         calc: ValidatedCalculation,
         traceparent: Option<&str>,
     ) -> Result<(), ProcessError> {
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| ProcessError::new("Der Worker wurde beendet."))?;
+
         let result = match calc.compute() {
             Ok(result) => result,
             Err(err) => {
-                let detail = err.to_string();
-                let _ = self.publisher.publish_error(calc.calculation_id(), &detail);
-                return Err(ProcessError::new(detail));
+                let _ = self
+                    .publisher
+                    .publish_error(calc.calculation_id(), traceparent)
+                    .await;
+                return Err(ProcessError::new(err.to_string()));
             }
         };
 
-        let stored = match self.store.insert(&calc, &result) {
+        let stored = match self.store.insert(&calc, &result).await {
             Ok(stored) => stored,
             Err(err) => {
-                let detail = err.to_string();
-                let _ = self.publisher.publish_error(calc.calculation_id(), &detail);
-                return Err(ProcessError::new(detail));
+                let _ = self
+                    .publisher
+                    .publish_error(calc.calculation_id(), traceparent)
+                    .await;
+                return Err(ProcessError::new(err.to_string()));
             }
         };
 
@@ -152,7 +168,19 @@ impl Worker {
 
         self.publisher
             .publish_result(&entry)
+            .await
             .map_err(|err| ProcessError::new(err.to_string()))
+    }
+
+    /// Wartet, bis alle laufenden Tasks abgeschlossen sind.
+    ///
+    /// Erwirbt sämtliche Concurrency-Permits; das gelingt erst, wenn kein
+    /// `process_one`-Aufruf mehr ein Permit hält.
+    pub async fn shutdown(&self) {
+        let _permits = self
+            .semaphore
+            .acquire_many(self.limits.max_concurrency as u32)
+            .await;
     }
 
     /// Anzahl der aktuell reservierten Pending-Plätze.
@@ -179,15 +207,5 @@ impl Worker {
                 });
             }
         }
-    }
-}
-
-/// Symbol eines Rechenoperators.
-fn operator_symbol(operator: &Operator) -> &'static str {
-    match operator {
-        Operator::Add => "+",
-        Operator::Sub => "-",
-        Operator::Mul => "*",
-        Operator::Div => "/",
     }
 }

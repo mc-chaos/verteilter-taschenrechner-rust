@@ -1,10 +1,19 @@
-//! SOAP-/WSDL-/Health-Handler des Backends (`calc_backend::server`).
+//! SOAP-/WSDL-/Health-Handler und axum-Router des Backends
+//! (`calc_backend::server`).
 //!
-//! Die Handler bilden den synchronen, testbaren Kern des SOAP-1.1-Servers
-//! aus `docs/SPECS.md` Abschnitt 4. Die Verdrahtung mit `axum`/`tokio` liegt
-//! außerhalb dieses Vertrags.
+//! `handle_soap`, `handle_wsdl` und `handle_healthz` bilden den synchronen,
+//! testbaren Kern des SOAP-1.1-Servers aus `docs/SPECS.md` Abschnitt 4.
+//! `router` verdrahtet sie mit `axum` zu den HTTP-Routen
+//! `POST /ws/calculator`, `GET /ws/calculator.wsdl` und `GET /healthz`.
 
 use std::sync::Arc;
+
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::routing::{get, post};
+use axum::Router;
 
 use calc_core::soap::{
     build_soap_fault, build_submit_response, build_wsdl, parse_submit_request, SoapFaultCode,
@@ -30,6 +39,7 @@ pub struct HttpResponse {
 }
 
 /// Geteilter Anwendungszustand des SOAP-Servers.
+#[derive(Clone)]
 pub struct AppState {
     /// Worker; `None`, solange der Dienst nicht initialisiert ist.
     pub worker: Option<Arc<Worker>>,
@@ -37,11 +47,25 @@ pub struct AppState {
     pub soap_endpoint: String,
 }
 
+/// Baut den `axum`-Router aus dem Anwendungszustand.
+///
+/// Registriert `POST /ws/calculator`, `GET /ws/calculator.wsdl` und
+/// `GET /healthz`; jeder unbekannte Pfad liefert `404`.
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/ws/calculator", post(soap_handler))
+        .route("/ws/calculator.wsdl", get(wsdl_handler))
+        .route("/healthz", get(healthz_handler))
+        .with_state(state)
+}
+
 /// Behandelt einen SOAP-`SubmitCalculationRequest`.
 ///
 /// Gültige Aufträge werden angenommen (202), fachlich oder strukturell
 /// ungültige mit einem Client-Fault (400), ein nicht initialisierter oder
-/// ausgelasteter Dienst mit einem Server-Fault (503) beantwortet.
+/// ausgelasteter Dienst mit einem Server-Fault (503) beantwortet. Der
+/// Worker-Task wird asynchron eingeplant; das Pending-Permit wird erst nach
+/// Abschluss der Verarbeitung freigegeben.
 pub fn handle_soap(state: &AppState, body: &[u8], traceparent: Option<&str>) -> HttpResponse {
     let worker = match &state.worker {
         Some(worker) => worker,
@@ -64,16 +88,22 @@ pub fn handle_soap(state: &AppState, body: &[u8], traceparent: Option<&str>) -> 
         Err(err) => return soap_fault(400, SoapFaultCode::Client, &err.to_string()),
     };
 
-    let _permit = match worker.try_reserve() {
+    let permit = match worker.try_reserve() {
         Ok(permit) => permit,
         Err(_) => return soap_fault(503, SoapFaultCode::Server, BUSY_MESSAGE),
     };
 
     let calculation_id = calc.calculation_id().to_string();
-    // Die Annahme ist synchron; der Worker persistiert und veröffentlicht.
+    let worker = Arc::clone(worker);
+    let traceparent = traceparent.map(str::to_string);
+    // Die Annahme ist synchron; die Verarbeitung läuft asynchron weiter.
     // Ein Store-Fehler publiziert bereits ein Fehlerereignis; ein
     // Publikationsfehler hat keinen bestätigten Ergebnisweg (SPECS §5).
-    let _ = worker.process_one(calc, traceparent);
+    tokio::spawn(async move {
+        let _permit = permit;
+        let _ = worker.process_one(calc, traceparent.as_deref()).await;
+    });
+
     http_response(202, "text/xml", build_submit_response(&calculation_id))
 }
 
@@ -85,6 +115,35 @@ pub fn handle_wsdl(endpoint: &str) -> HttpResponse {
 /// Liveness-Probe des Backends.
 pub fn handle_healthz() -> HttpResponse {
     http_response(200, "application/json", "{\"status\":\"ok\"}".to_string())
+}
+
+/// axum-Handler für `POST /ws/calculator`.
+async fn soap_handler(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    let traceparent = headers
+        .get("traceparent")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    into_response(handle_soap(&state, &body, traceparent.as_deref()))
+}
+
+/// axum-Handler für `GET /ws/calculator.wsdl`.
+async fn wsdl_handler(State(state): State<AppState>) -> Response {
+    into_response(handle_wsdl(&state.soap_endpoint))
+}
+
+/// axum-Handler für `GET /healthz`.
+async fn healthz_handler() -> Response {
+    into_response(handle_healthz())
+}
+
+/// Konvertiert eine `HttpResponse` in eine axum-`Response`.
+fn into_response(response: HttpResponse) -> Response {
+    let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, response.content_type)
+        .body(Body::from(response.body))
+        .expect("Antwort-Body ist gültig")
 }
 
 /// Baut eine einfache `HttpResponse`.

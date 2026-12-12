@@ -1,12 +1,15 @@
 //! Port-Abstraktionen des Backends (`calc_backend::ports`).
 //!
-//! Definiert die Datenverträge und Schnittstellen, über die der Worker
-//! Berechnungen speichert und Ergebnisse veröffentlicht. Die Fehlertypen
-//! tragen eine deutsche Meldung und implementieren `Display`.
+//! Definiert die Datenverträge und asynchronen Schnittstellen, über die der
+//! Worker Berechnungen speichert und Ergebnisse veröffentlicht. Die
+//! Fehlertypen tragen eine deutsche Meldung und implementieren `Display`.
+//! Zusätzlich liegen hier die exakten Redis-Stream-Feldverträge aus
+//! `docs/SPECS.md` Abschnitt 5.
 
 use std::fmt;
 
-use calc_core::Decimal;
+use async_trait::async_trait;
+use calc_core::{Decimal, Operator};
 
 use crate::domain::ValidatedCalculation;
 
@@ -89,10 +92,11 @@ impl fmt::Display for PublishError {
 impl std::error::Error for PublishError {}
 
 /// Speichert validierte Berechnungen (PostgreSQL-Abstraktion).
+#[async_trait]
 pub trait CalculationStore: Send + Sync {
     /// Persistiert eine validierte Berechnung samt Ergebnis und liefert den
     /// gespeicherten Datensatz inklusive Zeitstempel zurück.
-    fn insert(
+    async fn insert(
         &self,
         calc: &ValidatedCalculation,
         result: &Decimal,
@@ -100,10 +104,68 @@ pub trait CalculationStore: Send + Sync {
 }
 
 /// Veröffentlicht Ergebnisse und Fehlerereignisse (Redis-Abstraktion).
+#[async_trait]
 pub trait ResultPublisher: Send + Sync {
     /// Veröffentlicht einen erfolgreichen Stream-Eintrag.
-    fn publish_result(&self, entry: &PublishedResult) -> Result<(), PublishError>;
+    async fn publish_result(&self, entry: &PublishedResult) -> Result<(), PublishError>;
 
     /// Veröffentlicht ein Fehlerereignis für einen Auftrag.
-    fn publish_error(&self, calculation_id: &str, detail: &str) -> Result<(), PublishError>;
+    async fn publish_error(
+        &self,
+        calculation_id: &str,
+        traceparent: Option<&str>,
+    ) -> Result<(), PublishError>;
+}
+
+/// Fehler-Detailzeile des Fehlerereignisses (SPECS §5, fix, ohne rohen
+/// Store-Fehlertext).
+const ERROR_DETAIL: &str = "Berechnung fehlgeschlagen";
+
+/// Stream-Felder eines Fehlerereignisses in exakter SPECS-§5-Reihenfolge:
+/// `status=error`, `error_code=INTERNAL_ERROR`, `detail`, `traceparent`.
+/// `calculation_id` dient dem Aufrufer als Stream-Key und ist kein Feld.
+pub fn error_stream_fields(
+    calculation_id: &str,
+    traceparent: Option<&str>,
+) -> Vec<(String, String)> {
+    let _ = calculation_id;
+    vec![
+        ("status".to_string(), "error".to_string()),
+        ("error_code".to_string(), "INTERNAL_ERROR".to_string()),
+        ("detail".to_string(), ERROR_DETAIL.to_string()),
+        (
+            "traceparent".to_string(),
+            traceparent.unwrap_or("").to_string(),
+        ),
+    ]
+}
+
+/// Stream-Felder eines Erfolgsergebnisses in exakter SPECS-§5-Reihenfolge:
+/// `status=ok`, `calculation_id`, `operand_a`, `operator`, `operand_b`,
+/// `result`, `created_at`, `traceparent`. Ohne `traceparent` ist das Feld
+/// leer, bleibt aber vorhanden.
+pub fn result_stream_fields(entry: &PublishedResult) -> Vec<(String, String)> {
+    vec![
+        ("status".to_string(), "ok".to_string()),
+        ("calculation_id".to_string(), entry.calculation_id.clone()),
+        ("operand_a".to_string(), entry.operand_a.clone()),
+        ("operator".to_string(), entry.operator.clone()),
+        ("operand_b".to_string(), entry.operand_b.clone()),
+        ("result".to_string(), entry.result.clone()),
+        ("created_at".to_string(), entry.created_at.clone()),
+        (
+            "traceparent".to_string(),
+            entry.traceparent.clone().unwrap_or_default(),
+        ),
+    ]
+}
+
+/// Symbol eines Rechenoperators.
+pub(crate) fn operator_symbol(operator: &Operator) -> &'static str {
+    match operator {
+        Operator::Add => "+",
+        Operator::Sub => "-",
+        Operator::Mul => "*",
+        Operator::Div => "/",
+    }
 }
