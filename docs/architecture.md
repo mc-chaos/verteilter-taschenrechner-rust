@@ -71,7 +71,9 @@ Das vollständige Schema steht unter [SPECS.md](SPECS.md#postgresql-schema).
 
 Der Compose-Stack hat zwei Netze: `edge_net` enthält ausschließlich WebUI und
 Frontend; `core_net` enthält Frontend, Backend, Datenbank, Redis, Collector und
-`oteltui`. Nur Nginx bindet Loopback-Port `8080` an den Host. Healthchecks,
+`oteltui`. Nur Nginx bindet einen Loopback-Host-Port an den Host
+(`WEBUI_PORT` aus `config/local-secrets.conf`, standardmäßig `8080`;
+intern `8080`). Healthchecks,
 Abhängigkeiten und Härtung: [SPECS.md](SPECS.md#6-container-topologie-und-härtung).
 
 Die WebUI bleibt unverändert statisch. Nginx reicht nur API- und festgelegte

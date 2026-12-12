@@ -7,8 +7,9 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 
 ## Exposition und Netzsegmentierung
 
-- Einziger Host-Port ist die WebUI auf Loopback:
-  `http://localhost:8080`.
+- Einziger Host-Port ist die WebUI auf Loopback
+  (`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8080`):
+  `http://localhost:8080` im Standardfall.
 - `edge_net` enthält ausschließlich `webui` und `frontend`.
 - `core_net` enthält `frontend`, `backend`, `db`, `mq`, `otel-collector` und
   `oteltui`.
