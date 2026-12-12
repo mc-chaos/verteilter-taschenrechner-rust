@@ -124,10 +124,10 @@ unverändert: Worktree und Branch gehören zur Rolle, die die Datei schreibt.
 | Rolle | Schreibrecht | Agent |
 | --- | --- | --- |
 | `orchestrator` | `AGENTS.md` | `orchestrator` |
-| `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `.agents/`, `CLAUDE.md`, `.markdownlint.yaml`, Beispiel-Umgebungsdatei | `chronicler`, `documenter` |
+| `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`, Manifeste | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
-| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json` | `warden` |
+| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, `.markdownlint.yaml`, Beispiel-Umgebungsdatei | `warden` |
 | `backlog` | `backlog/` | `fast-generic` |
 
 Zu den Manifesten zählen `Cargo.toml`, `Cargo.lock`, `package.json`,
