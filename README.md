@@ -65,9 +65,9 @@ auf das Referenzprojekt.
     scripts/doctor.sh
     ```
 
-Das Rust-Workspace-Skeleton ist vorhanden und prüfbar. Der Compose-Stack und
-die Rust-Dienste sind noch nicht implementiert; der Anwendungsstack ist daher
-noch nicht startbar.
+The `calc-backend` service is implemented. It provides the SOAP 1.1 endpoint
+and WSDL, accepts calculations for asynchronous processing, stores results in
+PostgreSQL, and publishes them through Redis Streams.
 
 ## Nutzung
 

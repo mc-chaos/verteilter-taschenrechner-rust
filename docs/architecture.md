@@ -36,6 +36,12 @@ Der Worker erlaubt standardmäßig 16 gleichzeitige Ausführungen und höchstens
 `503` und SOAP-Server-Fault. Schlägt die Datenbank nach SOAP-Annahme fehl, wird
 ein Fehler-Event publiziert und das Frontend antwortet `502`.
 
+The limits are configurable with `WORKER_MAX_CONCURRENCY` and
+`WORKER_MAX_PENDING`. Result and error events use the Redis key
+`calc:result:<calculation_id>`; each stream is capped at one entry and expires
+after 60 seconds. On `SIGINT` or `SIGTERM`, the server shuts down gracefully
+and waits for active worker tasks to finish.
+
 ## Schnittstellen
 
 Die öffentlichen HTTP-Verträge, Reihenfolgen, Statuscodes und Fehlertexte sowie
