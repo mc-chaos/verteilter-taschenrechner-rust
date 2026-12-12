@@ -1,0 +1,194 @@
+#!/usr/bin/env bats
+# Linting: shellcheck tests/unit/compose_stack.bats
+# Testing: bats tests/unit/compose_stack.bats
+# Frameworks: bats, python3, pyyaml
+#
+# TASK-19, Abnahmekriterien 1, 2, 6, 7 und 8: Topologie, Exposition,
+# Haertung, Secrets und Healthchecks des Compose-Stacks.
+# Vertrag: docs/SPECS.md §6 (Container-Topologie und Haertung),
+# docs/architecture.md (Container und Betrieb), docs/observability.md
+# (Gateway und Readiness) und docs/security.md (Exposition, Secrets,
+# Container-Haertung).
+#
+# Prover-Vertrag fuer die implementierende Rolle (warden):
+#   - podman-compose.yml: sieben Dienste `webui`, `frontend`, `backend`,
+#     `db`, `mq`, `otel-collector`, `oteltui`; Netze `edge_net`/`core_net`.
+#   - config/env-template bleibt die einzige versionierte Konfiguration;
+#     `config/local-secrets.conf` ist gitignored und wird nur zur Laufzeit
+#     per env_file geladen.
+# Kommentare in der Konfiguration zaehlen nicht als Nachweis.
+
+setup() {
+  load compose_helpers
+  setup_compose_paths
+}
+
+@test "AC1: edge_net enthaelt nur webui und frontend" {
+  assert_compose_value networks.edge_net.driver bridge || return 1
+  assert_compose_value services.webui.networks "edge_net" || return 1
+  assert_compose_value services.frontend.networks "$(printf 'edge_net\ncore_net')" || return 1
+}
+
+@test "AC1: core_net enthaelt frontend, backend, db, mq, otel-collector und oteltui" {
+  assert_compose_value networks.core_net.driver bridge || return 1
+  local service
+  for service in backend db mq otel-collector oteltui; do
+    assert_service_network "$service" core_net || return 1
+  done
+  assert_service_network frontend core_net || return 1
+  # webui hat in core_net nichts zu suchen.
+  local networks
+  networks="$(compose_value services.webui.networks)" || return 1
+  ! grep -qxF core_net <<<"$networks" \
+    || fail "webui haengt unerlaubt in core_net" || return 1
+}
+
+@test "AC1: der Stack besteht aus genau den sieben spezifizierten Diensten" {
+  assert_compose_keys services "$(printf 'backend\ndb\nfrontend\nmq\notel-collector\noteltui\nwebui')" \
+    || return 1
+}
+
+@test "AC2: nur webui bindet einen Host-Port an Loopback 8080" {
+  local service port
+  for service in frontend backend db mq otel-collector oteltui; do
+    assert_service_no_host_port "$service" || return 1
+  done
+
+  port="$(compose_value services.webui.ports.0)" \
+    || { fail "webui hat keine Portfreigabe"; return 1; }
+  grep -qE '(127\.0\.0\.1|LOOPBACK_BIND)' <<<"$port" \
+    || { fail "webui bindet nicht an Loopback: $port"; return 1; }
+  grep -qE ':(8080|\$\{WEBUI_PORT[^}]*\}):8080$' <<<"$port" \
+    || { fail "webui mappt nicht auf 8080:8080: $port"; return 1; }
+  ! grep -q '0\.0\.0\.0' <<<"$port" \
+    || { fail "webui bindet an alle Adressen: $port"; return 1; }
+}
+
+@test "AC6: alle Dienste verwerfen Capabilities und setzen no-new-privileges" {
+  local service
+  for service in webui frontend backend db mq otel-collector oteltui; do
+    assert_service_hardened "$service" || return 1
+  done
+}
+
+@test "AC6: Images sind gepinnt, kein latest" {
+  local service image
+  for service in mq otel-collector oteltui; do
+    image="$(compose_value "services.$service.image")" \
+      || { fail "$service hat kein Image"; return 1; }
+    ! grep -qE '(:latest$|:latest@)' <<<"$image" \
+      || { fail "$service nutzt latest: $image"; return 1; }
+    grep -qE '(:[^/:@]+|@sha256:[0-9a-f]{64})$' <<<"$image" \
+      || { fail "$service hat keinen gepinnten Tag: $image"; return 1; }
+  done
+}
+
+@test "AC6: Laufzeit-UIDs entsprechen der Spezifikation" {
+  assert_compose_matches services.webui.user '^101(:101)?$' || return 1
+  assert_compose_matches services.frontend.user '^10001(:10001)?$' || return 1
+  assert_compose_matches services.backend.user '^10001(:10001)?$' || return 1
+  assert_compose_value services.otel-collector.user "10001:10001" || return 1
+
+  local user
+  user="$(compose_value services.oteltui.user)" \
+    || { fail "oteltui laeuft ohne user-Angabe (non-root gefordert)"; return 1; }
+  ! grep -qE '^0(:0)?$' <<<"$user" \
+    || { fail "oteltui laeuft als root: $user"; return 1; }
+}
+
+@test "AC6: Root-Dateisystem ist schreibgeschuetzt und /tmp als tmpfs" {
+  local service
+  for service in webui frontend backend mq otel-collector oteltui; do
+    assert_service_read_only "$service" || return 1
+  done
+  for service in webui frontend backend mq oteltui; do
+    assert_compose_value "services.$service.tmpfs.0" "/tmp" || return 1
+  done
+}
+
+@test "AC7: local-secrets.conf ist gitignored und env-template ist die einzige versionierte Konfiguration" {
+  git -C "$ROOT" check-ignore -q config/local-secrets.conf \
+    || { fail "config/local-secrets.conf ist nicht gitignored"; return 1; }
+  ! git -C "$ROOT" ls-files --error-unmatch config/local-secrets.conf >/dev/null 2>&1 \
+    || { fail "config/local-secrets.conf ist versioniert"; return 1; }
+  [ "$(git -C "$ROOT" ls-files config)" = "config/env-template" ] \
+    || { fail "Unter config/ ist mehr als env-template versioniert"; return 1; }
+}
+
+@test "AC7: env-template enthaelt nur Platzhalter" {
+  local values
+  values="$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/config/env-template" \
+    | sed -E 's/^[A-Z0-9_]+=//')"
+  [ -n "$values" ] || { fail "env-template hat keine Variablen"; return 1; }
+  local value
+  while IFS= read -r value; do
+    grep -qE '^<[A-Z0-9_]+>$' <<<"$value" \
+      || { fail "env-template enthaelt einen echten Wert: $value"; return 1; }
+  done <<<"$values"
+}
+
+@test "AC7: Secrets kommen nur per env_file aus config/local-secrets.conf" {
+  local service
+  for service in frontend backend db mq otel-collector; do
+    assert_compose_value "services.$service.env_file.0" "config/local-secrets.conf" \
+      || return 1
+  done
+  # Keine literalen Secret-Werte als environment-Default.
+  ! grep -qE '^[[:space:]]*(POSTGRES|REDIS|OTEL_MONITOR)_PASSWORD[[:space:]]*:[[:space:]]*[^$]' "$COMPOSE" \
+    || { fail "Compose enthaelt einen literalen Secret-Wert"; return 1; }
+}
+
+@test "AC8: db-Healthcheck entspricht der Spezifikation" {
+  assert_compose_matches services.db.healthcheck.test.1 'pg_isready' || return 1
+  assert_compose_value services.db.healthcheck.interval "10s" || return 1
+  assert_compose_value services.db.healthcheck.timeout "5s" || return 1
+  assert_compose_value services.db.healthcheck.retries "12" || return 1
+  assert_compose_value services.db.healthcheck.start_period "10s" || return 1
+}
+
+@test "AC8: mq-Healthcheck ist ein authentifiziertes PING" {
+  assert_compose_matches services.mq.healthcheck.test.1 'redis-cli ping' || return 1
+  assert_compose_matches services.mq.healthcheck.test.1 '(REDISCLI_AUTH|-a )' || return 1
+  assert_compose_value services.mq.healthcheck.interval "10s" || return 1
+  assert_compose_value services.mq.healthcheck.timeout "3s" || return 1
+  assert_compose_value services.mq.healthcheck.retries "12" || return 1
+  assert_compose_value services.mq.healthcheck.start_period "5s" || return 1
+}
+
+@test "AC8: frontend-Healthcheck und Abhaengigkeiten entsprechen der Spezifikation" {
+  assert_compose_matches services.frontend.healthcheck.test.1 '(curl|urllib).*localhost:8000/healthz' || return 1
+  assert_compose_matches services.frontend.healthcheck.test.1 '(--max-time 2|timeout=2)' || return 1
+  assert_compose_value services.frontend.healthcheck.interval "10s" || return 1
+  assert_compose_value services.frontend.healthcheck.timeout "3s" || return 1
+  assert_compose_value services.frontend.healthcheck.retries "12" || return 1
+  assert_compose_value services.frontend.healthcheck.start_period "20s" || return 1
+  assert_compose_value services.frontend.depends_on.db.condition "service_healthy" || return 1
+  assert_compose_value services.frontend.depends_on.mq.condition "service_healthy" || return 1
+  assert_compose_value services.frontend.depends_on.backend.condition "service_healthy" || return 1
+  assert_compose_value services.frontend.depends_on.otel-collector.condition "service_started" || return 1
+}
+
+@test "AC8: backend-Healthcheck und Abhaengigkeiten entsprechen der Spezifikation" {
+  assert_compose_matches services.backend.healthcheck.test.1 '(curl|urllib).*localhost:8001/healthz' || return 1
+  assert_compose_matches services.backend.healthcheck.test.1 '(--max-time 2|timeout=2)' || return 1
+  assert_compose_value services.backend.healthcheck.interval "10s" || return 1
+  assert_compose_value services.backend.healthcheck.timeout "3s" || return 1
+  assert_compose_value services.backend.healthcheck.retries "12" || return 1
+  assert_compose_value services.backend.healthcheck.start_period "20s" || return 1
+  assert_compose_value services.backend.depends_on.db.condition "service_healthy" || return 1
+  assert_compose_value services.backend.depends_on.mq.condition "service_healthy" || return 1
+  assert_compose_value services.backend.depends_on.otel-collector.condition "service_started" || return 1
+}
+
+@test "AC8: webui, Collector und oteltui haben keinen Compose-Healthcheck" {
+  assert_compose_absent services.webui.healthcheck || return 1
+  assert_compose_value services.webui.depends_on.frontend.condition "service_healthy" || return 1
+
+  assert_compose_absent services.otel-collector.healthcheck || return 1
+  assert_compose_value services.otel-collector.depends_on.db.condition "service_healthy" || return 1
+  assert_compose_value services.otel-collector.depends_on.mq.condition "service_healthy" || return 1
+  assert_compose_value services.otel-collector.depends_on.oteltui.condition "service_started" || return 1
+
+  assert_compose_absent services.oteltui.healthcheck || return 1
+  assert_service_no_host_port oteltui || return 1
+}
