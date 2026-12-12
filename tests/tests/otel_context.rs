@@ -7,9 +7,12 @@
 //! `traceparent` und verknüpft den Consume-Span (docs/SPECS.md §5/§7).
 //!
 //! Das `traceparent`-Format ist W3C Trace Context:
-//! `version-trace_id-span_id-flags` mit 2/32/16/2 Hex-Zeichen; `trace_id` und
-//! `span_id` dürfen nicht aus lauter Nullen bestehen, Version `ff` ist
-//! ungültig.
+//! `version-trace_id-span_id-flags` mit 2/32/16/2 Hex-Zeichen in
+//! Kleinschreibung; `trace_id` und `span_id` dürfen nicht aus lauter Nullen
+//! bestehen, Version `ff` ist ungültig. Bei `version > 00` werden die ersten
+//! vier Felder geparst und weitere Felder künftiger Versionen ignoriert
+//! (W3C-Vorwärtskompatibilität); bei `version == 00` sind Zusatzfelder ein
+//! Fehler.
 //!
 //! Bewusst kein `unwrap`/`assert_eq` auf `TraceParent`/`SpanLink`: Der
 //! Vertrag garantiert weder `Debug` noch `PartialEq`; verglichen werden die
@@ -92,6 +95,125 @@ fn invalid_traceparents_are_rejected() {
             "TraceParent::parse hätte {label} ablehnen müssen"
         );
     }
+}
+
+/// W3C verlangt Hex-Ziffern in Kleinschreibung. Großbuchstaben in `version`,
+/// `trace_id`, `span_id` oder `flags` werden abgelehnt.
+#[test]
+fn uppercase_hex_is_rejected() {
+    let cases: [(&str, &str); 4] = [
+        (
+            "version",
+            "0A-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        ),
+        (
+            "trace_id",
+            "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+        ),
+        (
+            "span_id",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00F067AA0BA902B7-01",
+        ),
+        (
+            "flags",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0A",
+        ),
+    ];
+    for (label, input) in cases {
+        assert!(
+            TraceParent::parse(input).is_none(),
+            "TraceParent::parse hätte Großschreibung in {label} ablehnen müssen"
+        );
+    }
+}
+
+/// Nicht-Hex-Zeichen werden in jedem Feld abgelehnt, nicht nur in `trace_id`
+/// (das bereits `invalid_traceparents_are_rejected` abdeckt).
+#[test]
+fn non_hex_characters_are_rejected_per_field() {
+    let cases: [(&str, &str); 3] = [
+        (
+            "version",
+            "0g-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        ),
+        (
+            "span_id",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902bg-01",
+        ),
+        (
+            "flags",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0g",
+        ),
+    ];
+    for (label, input) in cases {
+        assert!(
+            TraceParent::parse(input).is_none(),
+            "TraceParent::parse hätte Nicht-Hex in {label} ablehnen müssen"
+        );
+    }
+}
+
+/// Unicode/Multibyte-Zeichen sind kein Hex. Sie werden abgelehnt, egal ob die
+/// UTF-8-Byte-Länge zufällig zur Feldlänge passt (`é` ist zwei Bytes) oder
+/// nicht (Vollbreite-Ziffern sind drei Bytes je Zeichen).
+#[test]
+fn unicode_and_multibyte_input_is_rejected() {
+    let cases: [(&str, String); 5] = [
+        ("version", format!("é-{TRACE_ID}-{SPAN_ID}-01")),
+        (
+            "trace_id",
+            format!("00-{}-{SPAN_ID}-01", "é".repeat(16)),
+        ),
+        (
+            "span_id",
+            format!("00-{TRACE_ID}-{}-01", "é".repeat(8)),
+        ),
+        ("flags", format!("00-{TRACE_ID}-{SPAN_ID}-é")),
+        (
+            "version (Vollbreite)",
+            format!("００-{TRACE_ID}-{SPAN_ID}-01"),
+        ),
+    ];
+    for (label, input) in cases {
+        assert!(
+            TraceParent::parse(&input).is_none(),
+            "TraceParent::parse hätte Unicode in {label} ablehnen müssen"
+        );
+    }
+}
+
+/// W3C-Vorwärtskompatibilität: Bei `version > 00` werden die ersten vier
+/// Felder geparst; zusätzliche Felder künftiger Versionen werden ignoriert.
+#[test]
+fn future_version_parses_first_four_fields_and_ignores_trailing_fields() {
+    let input = format!("01-{TRACE_ID}-{SPAN_ID}-01-zusatzfeld");
+    let trace_parent = parse(&input);
+    assert_eq!(trace_parent.version(), "01");
+    assert_eq!(trace_parent.trace_id(), TRACE_ID);
+    assert_eq!(trace_parent.span_id(), SPAN_ID);
+    assert_eq!(trace_parent.trace_flags(), 0x01);
+}
+
+/// Regression: Bei `version == 00` bleiben Zusatzfelder ein Fehler. Nur
+/// künftige Versionen erhalten die Vorwärtskompatibilität.
+#[test]
+fn version_00_with_trailing_fields_is_rejected() {
+    let input = format!("00-{TRACE_ID}-{SPAN_ID}-01-zusatzfeld");
+    assert!(
+        TraceParent::parse(&input).is_none(),
+        "TraceParent::parse hätte Zusatzfelder bei Version 00 ablehnen müssen"
+    );
+}
+
+/// Version `ff` ist ausdrücklich ungültig, auch wenn die ersten vier Felder
+/// gültig wären und Zusatzfelder vorhanden sind.
+#[test]
+fn version_ff_is_rejected_even_with_trailing_fields() {
+    let input = format!("ff-{TRACE_ID}-{SPAN_ID}-01-zusatzfeld");
+    assert!(
+        TraceParent::parse(&input).is_none(),
+        "TraceParent::parse hätte Version ff ablehnen müssen"
+    );
 }
 
 /// Der Span-Link aus dem gespeicherten Backend-`traceparent` trägt genau
