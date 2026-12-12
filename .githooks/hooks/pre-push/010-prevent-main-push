@@ -57,7 +57,7 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
   for branch in "${protected_branches[@]}"; do
     if [ "$remote_ref" = "refs/heads/$branch" ]; then
       echo "[pre-push] FEHLER: Direkter Push auf '$branch' ist nicht erlaubt." >&2
-      echo "[pre-push] Bitte erstelle einen Feature-Branch und einen Pull Request." >&2
+      echo "[pre-push] Bitte erstelle einen Feature-Branch und merge lokal nach gruenen Gates." >&2
       exit 1
     fi
   done

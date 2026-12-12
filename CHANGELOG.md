@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added the OpenTelemetry Collector configuration under `services/otel/` (`otel-collector-config.yaml` plus the versioned runtime overlay `runtime/otel-collector-overlay.yaml`, loaded as the second `--config` and containing only `${env:…}` placeholders): OTLP gRPC/HTTP receivers on 4317/4318, PostgreSQL and Redis receivers collecting every 30 s, `memory_limiter` (1 s check interval, 128 MiB limit, 32 MiB spike limit), `batch` (5 s timeout, 512 batch size), a trace-only `filter/drop_healthz`, the health-check extension on 13133, Prometheus telemetry on 8888, and OTLP export to `oteltui:4317` with `tls.insecure: true` inside the internal network; the `otlphttp/otel_mcp` debug exporter remains defined but is not part of any pipeline.
 - Completed the Compose container hardening: explicit non-root users for `webui` (`101:101`) and `frontend`/`backend` (`10001:10001`); read-only root filesystems on `webui`, `frontend`, `backend`, `mq`, `otel-collector`, and `oteltui`, with `/tmp` as tmpfs on all of those except the Collector; `cap_drop: [ALL]` on all services except `db` and `no-new-privileges` everywhere. `db` keeps its named volume and no `cap_drop`, because the postgres entrypoint needs CHOWN/SETUID/SETGID to hand over the data directory. Redis stays password-protected via `--requirepass` with persistence disabled.
 - Added bats coverage for the stack (`tests/unit/compose_stack.bats`, `compose_services.bats`, `collector_config.bats`, with helpers in `compose_helpers.bash`): topology and exposure, database and Redis services, Collector receivers/processors/exporter, hardening and pinned images, secret interpolation, and healthchecks and dependencies.
+- Added multi-stage `Containerfile`s for `services/backend/` and
+  `services/frontend/`: pinned `rust:1.100.1` builder and
+  `debian:13.8-slim` runtime images, non-root user `10001:10001`,
+  `curl` and CA certificates for the Compose healthchecks, and an
+  image `HEALTHCHECK` mirroring them (`/healthz` on ports `8001` and
+  `8000`, 2 s request timeout). The build context is the repository
+  root, as referenced by `podman-compose.yml`.
 
 ### Changed
 
@@ -36,7 +43,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extended the `warden` role's write scope to `.github/workflows/` in the `060-role-write-scope` hook, `AGENTS.md`, and `docs/workflow.md`, so CI workflow files are maintained by `warden`.
 - Changed secret delivery in `podman-compose.yml`: removed `env_file: config/local-secrets.conf` from all services. Required values are now interpolated as `${VAR:?…}` from the startup environment (populated from `config/local-secrets.conf` by `scripts/stack-up.sh`), with each service receiving only the keys it needs (`db` and `otel-collector` get their credentials directly, `mq` only `REDIS_PASSWORD`); `frontend` and `backend` build `database_url` and `redis_url` by interpolation instead of receiving the raw keys. `scripts/stack-up.sh` no longer generates a plaintext-password Collector overlay at runtime, and `.gitignore` now ignores other files under `services/otel/runtime/` while keeping the versioned overlay.
 - Narrowed the `pre-commit` secret-scan fallback in `.githooks/hooks/pre-commit/010-quality-checks`: for the assignment heuristic, `${…}` expansions are stripped from the scanned line and only values starting with `$` count as references — YAML anchors and aliases (`&`, `*`) are no longer exempt, because they can carry literals. The known-secret patterns still scan the unchanged line.
+- `scripts/run-e2e.sh` now reads `WEBUI_PORT` from
+  `config/local-secrets.conf` (fallback `8080`) for the `/api/health`
+  wait and for `E2E_BASE_URL`, instead of a fixed port `8080`.
+- `scripts/stack-up.sh` validates the Compose file with
+  `podman-compose config -q` before `up` and aborts without starting
+  the stack if it is invalid or cannot be fully interpolated.
 
 ### Fixed
 
 - Capped SOAP error-body reads at 64 KiB and terminated reading at the first empty chunk, so keep-alive streams cannot cause unbounded reads or OOM.
+- Fixed the pre-push hook message for protected branches: it now asks
+  for a feature branch merged locally after green gates instead of
+  referencing a pull request, matching the local-only workflow.

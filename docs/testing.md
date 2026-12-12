@@ -42,7 +42,9 @@ Testinstanzen ersetzt werden. Die zu prüfende Schnittstelle bleibt echt.
 ### End-to-End-Tests
 
 Prüfen den nutzerrelevanten Ablauf über die WebUI und den gestarteten
-Compose-Stack ausschließlich über `http://localhost:8080`:
+Compose-Stack ausschließlich über den konfigurierten WebUI-Port
+(`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8080`); die
+E2E-Basis-URL wird von `scripts/run-e2e.sh` entsprechend gesetzt:
 
 - `/api/health` und Collector-Readiness.
 - Horizontale Zweiteilung, Eingabe, Operatorauswahl und Ergebnis.

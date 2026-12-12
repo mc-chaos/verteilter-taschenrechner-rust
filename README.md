@@ -72,9 +72,11 @@ PostgreSQL, and publishes them through Redis Streams.
 ## Nutzung
 
 Die WebUI in `services/webui/` wird von Nginx ausgeliefert; nach dem Start
-des Stacks mit `scripts/stack-up.sh` ist sie unter `http://localhost:8080`
-erreichbar. Sie sendet zwei Dezimaloperanden und einen Operator und zeigt im
-Verlauf die zehn letzten Berechnungen.
+des Stacks mit `scripts/stack-up.sh` ist sie unter
+`http://localhost:8080` erreichbar (Standardwert des konfigurierten
+`WEBUI_PORT` aus `config/local-secrets.conf`). Sie sendet zwei
+Dezimaloperanden und einen Operator und zeigt im Verlauf die zehn letzten
+Berechnungen.
 
 Vorgeschriebene Cargo-Befehle laufen später ausschließlich durch den
 Toolchain-Wrapper, beispielsweise:
@@ -88,8 +90,8 @@ scripts/cargo.sh test --workspace
 | Pfad | Inhalt |
 |---|---|
 | `crates/calc-core/` | Dezimaldomäne, Validierung, SOAP-Protokoll und OTel-Helfer |
-| `services/backend/` | SOAP-Server, Worker, Datenbank- und Redis-Zugriff |
-| `services/frontend/` | REST, SOAP-Client, Verlauf und OTLP-Gateway |
+| `services/backend/` | SOAP-Server, Worker, Datenbank- und Redis-Zugriff (Containerfile) |
+| `services/frontend/` | REST, SOAP-Client, Verlauf und OTLP-Gateway (Containerfile) |
 | `services/webui/` | Statische HTML-, CSS- und JavaScript-WebUI mit Nginx |
 | `services/db/` | PostgreSQL 16.6 mit `pg_otel` (Containerfile) und DB-Initialisierung (`01-init.sh`) |
 | `services/otel/` | OpenTelemetry-Collector-Konfiguration mit versioniertem Runtime-Overlay (`${env:…}`-Platzhalter) |
