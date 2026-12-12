@@ -64,11 +64,14 @@ setup() {
     || { fail "webui bindet an alle Adressen: $port"; return 1; }
 }
 
-@test "AC6: alle Dienste verwerfen Capabilities und setzen no-new-privileges" {
+@test "AC6: alle Dienste setzen no-new-privileges, alle ausser db verwerfen Capabilities" {
   local service
-  for service in webui frontend backend db mq otel-collector oteltui; do
+  for service in webui frontend backend mq otel-collector oteltui; do
     assert_service_hardened "$service" || return 1
   done
+  # Die Datenbank laeuft mit dem root-Einstiegspunkt des postgres-Images;
+  # SPECS §6 fordert fuer sie nur no-new-privileges und ein Named Volume.
+  assert_compose_value services.db.security_opt.0 "no-new-privileges:true" || return 1
 }
 
 @test "AC6: Images sind gepinnt, kein latest" {
@@ -127,15 +130,48 @@ setup() {
   done <<<"$values"
 }
 
-@test "AC7: Secrets kommen nur per env_file aus config/local-secrets.conf" {
-  local service
-  for service in frontend backend db mq otel-collector; do
-    assert_compose_value "services.$service.env_file.0" "config/local-secrets.conf" \
-      || return 1
+@test "AC7: Secrets kommen nur per environment-Interpolation aus der Startumgebung" {
+  local service entries
+  # Kein Dienst laedt local-secrets.conf als env_file.
+  for service in webui frontend backend db mq otel-collector oteltui; do
+    if entries="$(compose_value "services.$service.env_file")"; then
+      ! grep -q 'local-secrets' <<<"$entries" \
+        || { fail "$service laedt local-secrets.conf als env_file"; return 1; }
+    fi
   done
-  # Keine literalen Secret-Werte als environment-Default.
-  ! grep -qE '^[[:space:]]*(POSTGRES|REDIS|OTEL_MONITOR)_PASSWORD[[:space:]]*:[[:space:]]*[^$]' "$COMPOSE" \
-    || { fail "Compose enthaelt einen literalen Secret-Wert"; return 1; }
+  git -C "$ROOT" check-ignore -q config/local-secrets.conf \
+    || { fail "config/local-secrets.conf ist nicht gitignored"; return 1; }
+
+  # Jeder Dienst erhaelt nur die benoetigten Schluessel, exakt.
+  assert_compose_keys services.db.environment \
+    "$(printf 'OTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nPOSTGRES_DB\nPOSTGRES_PASSWORD\nPOSTGRES_USER')" \
+    || return 1
+  assert_compose_keys services.mq.environment "REDIS_PASSWORD" || return 1
+  assert_compose_keys services.otel-collector.environment \
+    "$(printf 'OTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nREDIS_PASSWORD')" || return 1
+  assert_compose_keys services.frontend.environment \
+    "$(printf 'BACKEND_SOAP_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
+    || return 1
+  assert_compose_keys services.backend.environment \
+    "$(printf 'OTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
+    || return 1
+  assert_compose_absent services.webui.environment || return 1
+  assert_compose_absent services.oteltui.environment || return 1
+
+  # Secret-Schluessel werden ausschliesslich interpoliert, nie literal gesetzt.
+  local pattern='^\$\{[A-Z0-9_]+:\?[^}]+\}$'
+  assert_compose_matches services.db.environment.POSTGRES_PASSWORD "$pattern" || return 1
+  assert_compose_matches services.db.environment.OTEL_MONITOR_PASSWORD "$pattern" || return 1
+  assert_compose_matches services.mq.environment.REDIS_PASSWORD "$pattern" || return 1
+  assert_compose_matches services.otel-collector.environment.REDIS_PASSWORD "$pattern" || return 1
+  assert_compose_matches services.otel-collector.environment.OTEL_MONITOR_PASSWORD "$pattern" \
+    || return 1
+
+  # Verbindungs-URLs beziehen die Zugangsdaten nur per Interpolation.
+  assert_compose_matches services.frontend.environment.database_url '\$\{POSTGRES_PASSWORD' || return 1
+  assert_compose_matches services.frontend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
+  assert_compose_matches services.backend.environment.database_url '\$\{POSTGRES_PASSWORD' || return 1
+  assert_compose_matches services.backend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
 }
 
 @test "AC8: db-Healthcheck entspricht der Spezifikation" {
