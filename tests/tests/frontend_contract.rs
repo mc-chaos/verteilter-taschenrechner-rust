@@ -70,12 +70,12 @@
 //! vergebene UUIDv4 wird aus dem Fake-SOAP-Protokoll gelesen und dort auf
 //! Format (Version 4, Variante) geprüft.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::{header, Request};
 use axum::response::Response;
 use calc_core::soap::SubmitCalculationRequest;
@@ -88,7 +88,9 @@ use calc_frontend::ports::{
     RedisError, ResultReader, Signal, SoapClient, SoapError, StreamOutcome, StreamResult,
 };
 use calc_frontend::redis_reader::xread_args;
-use calc_frontend::soap_client::{CONNECT_TIMEOUT, READ_TIMEOUT, SOAP_ACTION};
+use calc_frontend::soap_client::{
+    read_error_body, ChunkSource, CONNECT_TIMEOUT, READ_TIMEOUT, SOAP_ACTION,
+};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
@@ -1255,6 +1257,70 @@ fn soap_client_pins_soap_action_and_timeouts() {
     );
     assert_eq!(CONNECT_TIMEOUT, Duration::from_secs(1));
     assert_eq!(READ_TIMEOUT, Duration::from_secs(2));
+}
+
+/// Synthetische `ChunkSource`: liefert zuerst die vorgegebenen Chunks und
+/// danach - wie ein offener Keep-Alive-Stream - unendlich viele leere
+/// Chunks, die jeweils den Scheduler abgeben.
+struct KeepAliveChunkSource {
+    chunks: VecDeque<Bytes>,
+}
+
+#[async_trait]
+impl ChunkSource for KeepAliveChunkSource {
+    type Error = std::convert::Infallible;
+
+    async fn next_chunk(&mut self) -> Result<Option<Bytes>, Self::Error> {
+        match self.chunks.pop_front() {
+            Some(chunk) => Ok(Some(chunk)),
+            None => {
+                tokio::task::yield_now().await;
+                Ok(Some(Bytes::new()))
+            }
+        }
+    }
+}
+
+/// `read_error_body` beendet sich beim ersten leeren Chunk, statt den
+/// Stream endlos weiterzupollen: Ergebnis höchstens 64 KiB, gültiges UTF-8
+/// und ohne die Bytes, die erst nach dem leeren Chunk kämen.
+///
+/// Ohne den Abbruch bei leerem Chunk würde die Schleife die unendliche
+/// Keep-Alive-Folge leerer Chunks nie verlassen; der 2-s-Timeout macht
+/// genau das sichtbar.
+#[tokio::test(flavor = "multi_thread")]
+async fn read_error_body_stops_at_empty_chunk() {
+    // 40 KiB gültiger mehrbytiger Text, dann ein leerer Chunk, danach
+    // weitere Bytes und schließlich ein nie endender Keep-Alive-Strom.
+    let first = "ä".repeat(20 * 1024);
+    assert_eq!(first.len(), 40 * 1024);
+    let source = KeepAliveChunkSource {
+        chunks: [
+            Bytes::from(first.clone()),
+            Bytes::new(),
+            Bytes::from(vec![b'b'; 8 * 1024]),
+        ]
+        .into_iter()
+        .collect(),
+    };
+
+    let result = tokio::time::timeout(Duration::from_secs(2), read_error_body(source))
+        .await
+        .expect("read_error_body muss beim leeren Chunk terminieren, nicht endlos weiterpollern");
+
+    assert!(
+        result.len() <= SOAP_ERROR_TEXT_LIMIT_BYTES,
+        "Ergebnis muss auf höchstens 64 KiB begrenzt sein, war {} Bytes",
+        result.len()
+    );
+    assert_eq!(
+        result, first,
+        "Bytes nach dem leeren Chunk dürfen nicht mehr angehängt werden"
+    );
+    assert!(
+        !result.contains('\u{FFFD}'),
+        "Ergebnis muss UTF-8-sicher sein (kein Ersatzzeichen)"
+    );
 }
 
 /// XREAD-Kommando exakt nach §5: COUNT 1, BLOCK 5000, Key
