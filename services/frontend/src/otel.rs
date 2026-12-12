@@ -135,12 +135,10 @@ pub async fn run_grpc_relay(
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     loop {
         let (mut inbound, _peer) = listener.accept().await?;
-        let target = collector_grpc_addr.to_string();
+        // Ein nicht erreichbarer Collector ist ein Fehler des Relays, kein
+        // stiller Abbruch: er wird an den Aufrufer gemeldet.
+        let mut outbound = tokio::net::TcpStream::connect(collector_grpc_addr).await?;
         tokio::spawn(async move {
-            let mut outbound = match tokio::net::TcpStream::connect(&target).await {
-                Ok(stream) => stream,
-                Err(_) => return,
-            };
             let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
         });
     }

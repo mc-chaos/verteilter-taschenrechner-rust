@@ -23,7 +23,10 @@ const WSDL_NAMESPACE: &str = "http://schemas.xmlsoap.org/wsdl/";
 const WSDL_SOAP_NAMESPACE: &str = "http://schemas.xmlsoap.org/wsdl/soap/";
 const XSD_NAMESPACE: &str = "http://www.w3.org/2001/XMLSchema";
 
-const MSG_OVERSIZED: &str = "Der SOAP-Request überschreitet das erlaubte Größenlimit von 64 KiB.";
+/// Meldung für einen SOAP-Request über dem Größenlimit (SPECS §4).
+pub const SOAP_SIZE_MESSAGE: &str =
+    "Der SOAP-Request überschreitet das erlaubte Größenlimit von 64 KiB.";
+const MSG_OVERSIZED: &str = SOAP_SIZE_MESSAGE;
 const MSG_MALFORMED: &str =
     "SOAP-Envelope ist nicht wohlgeformt oder wurde aus Sicherheitsgründen abgewiesen.";
 const MSG_NOT_ENVELOPE: &str = "Das Wurzelelement ist kein SOAP-1.1-Envelope.";
@@ -38,6 +41,7 @@ const RESPONSE_FIELD_NAMES: [&str; 2] = ["calculation_id", "status"];
 const MSG_RESPONSE_MALFORMED: &str =
     "SOAP-Antwort ist nicht wohlgeformt oder wurde aus Sicherheitsgründen abgewiesen.";
 const MSG_NO_RESPONSE: &str = "SOAP-Body enthält keine SubmitCalculationResponse.";
+const MSG_RESPONSE_UNEXPECTED: &str = "Die SOAP-Antwort enthält ein unerwartetes Element.";
 
 /// Ein geparster `calc:SubmitCalculationRequest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -375,7 +379,7 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
                     }
                     3 => {
                         if current_field.is_some() || field_index >= RESPONSE_FIELD_NAMES.len() {
-                            return Err(SoapError::client(MSG_UNEXPECTED));
+                            return Err(SoapError::client(MSG_RESPONSE_UNEXPECTED));
                         }
                         let expected = RESPONSE_FIELD_NAMES[field_index].as_bytes();
                         if ns_is(&ns, SOAP_NAMESPACE.as_bytes()) && name == expected {
@@ -384,10 +388,10 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
                             text.clear();
                             depth = 4;
                         } else {
-                            return Err(SoapError::client(MSG_UNEXPECTED));
+                            return Err(SoapError::client(MSG_RESPONSE_UNEXPECTED));
                         }
                     }
-                    _ => return Err(SoapError::client(MSG_UNEXPECTED)),
+                    _ => return Err(SoapError::client(MSG_RESPONSE_UNEXPECTED)),
                 }
             }
             Event::Empty(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
