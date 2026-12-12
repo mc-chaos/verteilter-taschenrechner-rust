@@ -112,7 +112,7 @@ Pflicht, die Pfadprüfung entfällt.
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `.agents/` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`; Manifeste: `Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`, `uv.lock`, `tsconfig.json`, `tests/Cargo.toml` | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
-| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore` | `warden` |
+| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore` | `warden` |
 | `backlog` | `backlog/` | `fast-generic` |
 
 Der Orchestrator schreibt ausschließlich `AGENTS.md`. Vor jedem Commit prüft
