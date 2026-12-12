@@ -71,10 +71,10 @@ PostgreSQL, and publishes them through Redis Streams.
 
 ## Nutzung
 
-Nach Bereitstellung des vollständigen Stacks ist die WebUI unter
-`http://localhost:8080` vorgesehen. Sie sendet zwei Dezimaloperanden und einen
-Operator; der Verlauf zeigt die zehn letzten Berechnungen. Der Startbefehl für
-den fertigen Rust-Stack ist im aktuellen Worktree nicht festgelegt.
+Die WebUI in `services/webui/` wird von Nginx ausgeliefert; nach dem Start
+des Stacks mit `scripts/stack-up.sh` ist sie unter `http://localhost:8080`
+erreichbar. Sie sendet zwei Dezimaloperanden und einen Operator und zeigt im
+Verlauf die zehn letzten Berechnungen.
 
 Vorgeschriebene Cargo-Befehle laufen später ausschließlich durch den
 Toolchain-Wrapper, beispielsweise:
