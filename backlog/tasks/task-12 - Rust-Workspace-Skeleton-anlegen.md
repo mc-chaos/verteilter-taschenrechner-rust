@@ -1,10 +1,10 @@
 ---
 id: TASK-12
 title: Rust-Workspace-Skeleton anlegen
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12 12:41'
-updated_date: '2026-12-12 13:01'
+updated_date: '2026-12-12 13:02'
 labels: []
 dependencies: []
 references:
