@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added the static WebUI under `services/webui/` (`index.html`, `styles.css`, `app.js`, `validation.js`, `otel-browser.js`): calculation form with client-side decimal validation (comma normalization, at most 10 fractional digits, inclusive ±1e12 bound, zero-divisor guard disabling the submit button), current-result display, and rendering of the ten most recent calculations from `GET /api/history` after `POST /api/calculate`; browser OpenTelemetry spans, logs, and the `webui.interaction.duration_ms` gauge are POSTed to the OTLP paths.
 - Added the WebUI Nginx configuration (`services/webui/nginx.conf` and `security-headers.conf`, pinned `nginxinc/nginx-unprivileged:1.27.5-alpine-otel` image, listening on port 8080): security headers including the Content-Security-Policy, `no-store` for HTML with a sub-filtered W3C `traceparent` meta element and `no-cache` for static assets, `/api/` proxy to `frontend:8000` with a 30 r/s, burst 60 `nodelay` rate limit (`429` on excess), the exact POST-only OTLP routes (`/otel/v1/traces`, `/otel/v1/metrics`, `/otel/v1/logs`) capped at 256 KiB with the same limit and tracing disabled, `404` for other `/otel/` paths, and a direct `200 ok` `/healthz`.
 
+### Changed
+
+- Extended the `warden` role's write scope to `.github/workflows/` in the `060-role-write-scope` hook, `AGENTS.md`, and `docs/workflow.md`, so CI workflow files are maintained by `warden`.
+
 ### Fixed
 
 - Capped SOAP error-body reads at 64 KiB and terminated reading at the first empty chunk, so keep-alive streams cannot cause unbounded reads or OOM.
