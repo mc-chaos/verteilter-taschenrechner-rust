@@ -250,6 +250,24 @@ if [[ "${db_state}" != "1|1" ]]; then
   exit 1
 fi
 
+# Die Rolle allein genuegt nicht: stimmt ihr Passwort nicht, scheitert der
+# Collector still. PGPASSWORD wird per `-e PGPASSWORD` aus der Umgebung
+# durchgereicht (ohne Wert), damit das Passwort weder in der Prozessliste
+# noch in einer Ausgabe steht.
+login_ok=true
+PGPASSWORD="${OTEL_MONITOR_PASSWORD}" podman-compose "${compose_args[@]}" \
+  exec -T -e PGPASSWORD db \
+  psql --username "${OTEL_MONITOR_USER}" --dbname "${POSTGRES_DB}" \
+  --no-psqlrc --tuples-only --no-align --command 'SELECT 1;' \
+  >/dev/null 2>&1 || login_ok=false
+if [[ "${login_ok}" != true ]]; then
+  printf 'FEHLER: Login der Monitor-Rolle %s mit OTEL_MONITOR_PASSWORD fehlgeschlagen.\n' \
+    "${OTEL_MONITOR_USER}" >&2
+  printf 'Das Passwort in config/local-secrets.conf passt nicht zur Rolle in der Datenbank.\n' >&2
+  printf 'Abhilfe: scripts/stack-down.sh --volumes ausfuehren und den Stack neu starten.\n' >&2
+  exit 1
+fi
+
 printf 'Stack ist bereit: http://localhost:%s\n' "${WEBUI_PORT}"
 podman-compose "${compose_args[@]}" ps
 exit 0
