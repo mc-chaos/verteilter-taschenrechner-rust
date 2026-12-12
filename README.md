@@ -65,9 +65,9 @@ auf das Referenzprojekt.
     scripts/doctor.sh
     ```
 
-Das Rust-Projektfundament wird noch aufgebaut. Der vollständige Compose-Stack
-und `scripts/cargo.sh` sind im aktuellen Worktree noch nicht vorhanden; ein
-startbarer Anwendungsstack ist daher noch nicht bestätigt.
+Das Rust-Workspace-Skeleton ist vorhanden und prüfbar. Der Compose-Stack und
+die Rust-Dienste sind noch nicht implementiert; der Anwendungsstack ist daher
+noch nicht startbar.
 
 ## Nutzung
 
