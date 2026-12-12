@@ -34,7 +34,7 @@ impl HttpSoapClient {
     pub fn new(backend_soap_url: String) -> Result<Self, SoapError> {
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(READ_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
             .build()
             .map_err(|err| {
                 SoapError::Transport(format!("SOAP-Client konnte nicht erstellt werden: {err}"))
@@ -70,6 +70,7 @@ impl SoapClient for HttpSoapClient {
             .map_err(|err| SoapError::Transport(format!("Backend nicht erreichbar: {err}")))?;
         let status = response.status();
         if status == reqwest::StatusCode::ACCEPTED {
+            drain_body(response).await?;
             Ok(())
         } else if status.is_client_error() {
             let body = read_error_body(response).await;
@@ -124,6 +125,33 @@ impl ChunkSource for Body {
         })
         .await
     }
+}
+
+/// Liest den Body einer angenommenen Antwort gekappt zu Ende, damit das
+/// Read-Timeout greift und die Verbindung wiederverwendbar bleibt.
+async fn drain_body<S>(mut source: S) -> Result<(), SoapError>
+where
+    S: ChunkSource,
+    S::Error: std::fmt::Display,
+{
+    let mut read: usize = 0;
+    while read < ERROR_BODY_LIMIT_BYTES {
+        match source.next_chunk().await {
+            Ok(Some(chunk)) => {
+                if chunk.is_empty() {
+                    break;
+                }
+                read += chunk.len().min(ERROR_BODY_LIMIT_BYTES - read);
+            }
+            Ok(None) => break,
+            Err(err) => {
+                return Err(SoapError::Transport(format!(
+                    "SOAP-Antwort konnte nicht gelesen werden: {err}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Liest den Fehler-Body höchstens bis `ERROR_BODY_LIMIT_BYTES` und kürzt

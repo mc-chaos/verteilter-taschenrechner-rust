@@ -1,10 +1,15 @@
 //! Redis-XREAD-Adapter des Frontends (`calc_frontend::redis_reader`).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 
 use crate::ports::{RedisError, ResultReader, StreamOutcome, StreamResult};
+
+/// Mindestgröße des Redis-Pools in Verbindungen (`docs/SPECS.md` §5:
+/// „Der Redis-Pool hat mindestens 32 Verbindungen.").
+pub const REDIS_POOL_SIZE: usize = 32;
 
 /// Baut das exakte XREAD-Kommando aus `docs/SPECS.md` §5:
 /// `XREAD COUNT 1 BLOCK 5000 STREAMS calc:result:<id> 0-0`.
@@ -21,21 +26,38 @@ pub fn xread_args(calculation_id: &str) -> Vec<String> {
     ]
 }
 
-/// Liest Stream-Ergebnisse über eine gemultiplexte Redis-Verbindung.
+/// Liest Stream-Ergebnisse über einen Pool gemultiplexter
+/// Redis-Verbindungen (Round-Robin).
 pub struct RedisStreamReader {
-    conn: redis::aio::MultiplexedConnection,
+    conns: Vec<redis::aio::MultiplexedConnection>,
+    next: AtomicUsize,
 }
 
 impl RedisStreamReader {
-    /// Verbindet sich mit Redis und liefert einen Reader.
+    /// Verbindet sich mit Redis, baut den Pool und liefert einen Reader.
     pub async fn new(redis_url: &str) -> Result<Self, RedisError> {
         let client = redis::Client::open(redis_url)
             .map_err(|err| RedisError::new(format!("Ungültige Redis-URL: {err}")))?;
-        let conn = client
-            .get_multiplexed_async_connection()
-            .await
-            .map_err(|err| RedisError::new(format!("Redis-Verbindung fehlgeschlagen: {err}")))?;
-        Ok(Self { conn })
+        let mut conns = Vec::with_capacity(REDIS_POOL_SIZE);
+        for _ in 0..REDIS_POOL_SIZE {
+            let conn = client
+                .get_multiplexed_async_connection()
+                .await
+                .map_err(|err| {
+                    RedisError::new(format!("Redis-Verbindung fehlgeschlagen: {err}"))
+                })?;
+            conns.push(conn);
+        }
+        Ok(Self {
+            conns,
+            next: AtomicUsize::new(0),
+        })
+    }
+
+    /// Wählt die nächste Pool-Verbindung im Round-Robin-Verfahren.
+    fn next_connection(&self) -> redis::aio::MultiplexedConnection {
+        let index = self.next.fetch_add(1, Ordering::Relaxed) % self.conns.len();
+        self.conns[index].clone()
     }
 }
 
@@ -47,7 +69,7 @@ impl ResultReader for RedisStreamReader {
         for arg in &args[1..] {
             cmd.arg(arg);
         }
-        let mut conn = self.conn.clone();
+        let mut conn = self.next_connection();
         let value: redis::Value = cmd.query_async(&mut conn).await.map_err(|err| {
             RedisError::new(format!(
                 "Der Redis-Stream konnte nicht gelesen werden: {err}"
