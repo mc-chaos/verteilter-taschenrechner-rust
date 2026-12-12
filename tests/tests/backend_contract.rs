@@ -1205,3 +1205,92 @@ async fn error_stream_fields_have_exact_order_and_values() {
         "ohne traceparent muss das Feld leer bleiben"
     );
 }
+
+// ---------------------------------------------------------------------
+// Devil-Gate: SOAP-Body-Limit am echten axum-Router (SPECS §4)
+// ---------------------------------------------------------------------
+
+const SOAP_SIZE_MESSAGE: &str =
+    "Der SOAP-Request überschreitet das erlaubte Größenlimit von 64 KiB.";
+
+/// Baut einen sonst gültigen SOAP-Request mit exakt `total_len` Bytes: Ein
+/// Kommentar vor dem Envelope-Ende füllt auf. Alle Zeichen sind ASCII.
+fn soap_body_with_exact_len(total_len: usize) -> Vec<u8> {
+    let base = valid_request_xml();
+    let overhead = "<!---->".len();
+    assert!(
+        total_len >= base.len() + overhead,
+        "Ziellänge {total_len} ist kleiner als der Basis-Request ({})",
+        base.len()
+    );
+    let filler = "x".repeat(total_len - base.len() - overhead);
+    let xml = base.replace(
+        "</soapenv:Envelope>",
+        &format!("<!--{filler}--></soapenv:Envelope>"),
+    );
+    assert_eq!(xml.len(), total_len, "Konstruktionsfehler: Byte-Länge");
+    xml.into_bytes()
+}
+
+/// Liest den Inhalt eines einfachen XML-Elements (z. B. `faultstring`) exakt.
+fn element_text<'a>(body: &'a str, name: &str) -> &'a str {
+    let open = format!("<{name}>");
+    let close = format!("</{name}>");
+    let start = body
+        .find(&open)
+        .unwrap_or_else(|| panic!("<{name}> fehlt: {body}"))
+        + open.len();
+    let end = body[start..]
+        .find(&close)
+        .unwrap_or_else(|| panic!("</{name}> fehlt: {body}"))
+        + start;
+    &body[start..end]
+}
+
+/// POST /ws/calculator mit einem Body über 64 KiB → 400 mit dem wörtlichen
+/// Client-Fault aus SPECS §4 (Zeile 261), nicht der Framework-Fehler.
+#[tokio::test(flavor = "multi_thread")]
+async fn router_soap_body_over_64_kib_returns_client_fault() {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/ws/calculator")
+        .header(header::CONTENT_TYPE, "text/xml; charset=utf-8")
+        .body(Body::from(soap_body_with_exact_len(65537)))
+        .unwrap();
+
+    let response = router_with_worker().oneshot(request).await.unwrap();
+
+    assert_eq!(
+        response.status().as_u16(),
+        400,
+        "Body über 64 KiB muss den spezifizierten Client-Fault liefern"
+    );
+    let body = body_string(response).await;
+    assert_eq!(element_text(&body, "faultcode"), "soapenv:Client");
+    assert_eq!(element_text(&body, "faultstring"), SOAP_SIZE_MESSAGE);
+}
+
+/// POST /ws/calculator mit einem Body über dem axum-Default (2 MiB + 1) →
+/// ebenfalls 400 mit dem wörtlichen Client-Fault aus SPECS §4. Das
+/// Größenlimit des Domänenkerns gilt für jeden Body über 64 KiB; ein
+/// Framework-413 wäre ein stiller Fallback auf ein fremdes Limit.
+#[tokio::test(flavor = "multi_thread")]
+async fn router_soap_body_above_axum_default_returns_client_fault() {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/ws/calculator")
+        .header(header::CONTENT_TYPE, "text/xml; charset=utf-8")
+        .body(Body::from(soap_body_with_exact_len(2 * 1024 * 1024 + 1)))
+        .unwrap();
+
+    let response = router_with_worker().oneshot(request).await.unwrap();
+
+    assert_eq!(
+        response.status().as_u16(),
+        400,
+        "Body über dem axum-Default muss den spezifizierten Client-Fault liefern"
+    );
+    let body = body_string(response).await;
+    assert_eq!(element_text(&body, "faultcode"), "soapenv:Client");
+    assert_eq!(element_text(&body, "faultstring"), SOAP_SIZE_MESSAGE);
+}

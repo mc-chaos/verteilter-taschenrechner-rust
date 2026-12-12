@@ -18,9 +18,9 @@
 //! Nur-Whitespace-Eingaben sowie Abweisung von SOAP-1.2-Envelopes.
 
 use calc_core::soap::{
-    build_soap_fault, build_submit_response, build_wsdl, parse_submit_request, SoapError,
-    SoapFaultCode, SubmitCalculationRequest, SOAP_ENVELOPE_NAMESPACE, SOAP_NAMESPACE,
-    SOAP_REQUEST_LIMIT_BYTES,
+    build_soap_fault, build_submit_response, build_wsdl, parse_submit_request,
+    parse_submit_response, SoapError, SoapFaultCode, SubmitCalculationRequest,
+    SOAP_ENVELOPE_NAMESPACE, SOAP_NAMESPACE, SOAP_REQUEST_LIMIT_BYTES,
 };
 
 const ENV_NS: &str = "http://schemas.xmlsoap.org/soap/envelope/";
@@ -571,4 +571,131 @@ fn soap_12_envelope_is_rejected_with_exact_message() {
         xml,
         "Das Wurzelelement ist kein SOAP-1.1-Envelope.",
     );
+}
+
+// ---------------------------------------------------------------------
+// Devil-Gate: parse_submit_response-Fehlerpfade (SPECS §4)
+// ---------------------------------------------------------------------
+
+/// Baut den fachlichen Antwortkörper `calc:SubmitCalculationResponse`.
+fn response_element(fields: &str) -> String {
+    format!(
+        "<calc:SubmitCalculationResponse xmlns:calc=\"{CALC_NS}\">{fields}</calc:SubmitCalculationResponse>"
+    )
+}
+
+/// Eine Antwort muss abgelehnt werden; ein `Ok` bricht den Test mit Meldung
+/// ab (kein stilles Fallback).
+fn parse_response_err(label: &str, xml: &str) -> SoapError {
+    match parse_submit_response(xml.as_bytes()) {
+        Err(err) => err,
+        Ok(response) => panic!(
+            "{label} hätte abgelehnt werden müssen, war aber {:?}",
+            (response.calculation_id, response.status)
+        ),
+    }
+}
+
+/// Regression: Die selbst erzeugte Annahme-Antwort ist wieder parsebar und
+/// liefert UUID und Status `accepted` (SPECS §4: Response bestätigt die
+/// Annahme).
+#[test]
+fn submit_response_round_trips_through_parser() {
+    let xml = build_submit_response(UUID);
+    match parse_submit_response(xml.as_bytes()) {
+        Ok(response) => {
+            assert_eq!(response.calculation_id, UUID);
+            assert_eq!(response.status, "accepted");
+        }
+        Err(err) => panic!("gültige Annahme-Antwort hätte parsebar sein müssen: {err}"),
+    }
+}
+
+/// SPECS §4 (Parsing und Sicherheit): Nicht wohlgeformtes XML wird abgelehnt.
+#[test]
+fn malformed_response_is_rejected() {
+    let truncated = format!("<soapenv:Envelope xmlns:soapenv=\"{ENV_NS}\"><soapenv:Body>");
+    parse_response_err("abgeschnittenes XML", &truncated);
+    parse_response_err("leere Eingabe", "");
+    parse_response_err(
+        "Wurzel ohne Namespace",
+        "<Envelope><Body/></Envelope>",
+    );
+}
+
+/// SPECS §4 und AGENTS.md §2: `DOCTYPE`, DTD und externe Entitäten werden
+/// auch in Antworten abgewiesen (XXE-Schutz).
+#[test]
+fn response_with_doctype_or_external_entity_is_rejected() {
+    let internal = format!(
+        "<?xml version=\"1.0\"?>\
+         <!DOCTYPE soapenv:Envelope [<!ENTITY eingeschleust \"accepted\">]>{}",
+        envelope(&response_element(&format!(
+            "{}{}",
+            field("calculation_id", UUID),
+            field("status", "&eingeschleust;"),
+        )))
+    );
+    parse_response_err("DOCTYPE mit interner Entity", &internal);
+
+    let external = format!(
+        "<?xml version=\"1.0\"?>\
+         <!DOCTYPE soapenv:Envelope SYSTEM \"http://example.invalid/evil.dtd\">{}",
+        envelope(&response_element(&format!(
+            "{}{}",
+            field("calculation_id", UUID),
+            field("status", "accepted"),
+        )))
+    );
+    parse_response_err("DOCTYPE mit externer Entität", &external);
+}
+
+/// SPECS §4: Beide Pflichtfelder müssen vorhanden und nicht leer sein. Ein
+/// fehlendes Feld wird benannt, nicht verschluckt.
+#[test]
+fn response_with_missing_or_empty_required_field_is_rejected() {
+    let missing_status = envelope(&response_element(&field("calculation_id", UUID)));
+    let err = parse_response_err("Antwort ohne status", &missing_status);
+    assert_eq!(
+        err.to_string(),
+        "Pflichtfeld 'status' fehlt in der SOAP-Antwort."
+    );
+
+    let empty_status = envelope(&response_element(&format!(
+        "{}{}",
+        field("calculation_id", UUID),
+        "<calc:status></calc:status>",
+    )));
+    let err = parse_response_err("Antwort mit leerem status", &empty_status);
+    assert_eq!(
+        err.to_string(),
+        "Pflichtfeld 'status' fehlt in der SOAP-Antwort."
+    );
+}
+
+/// SPECS §4: Eine SOAP-Fault-Antwort ist kein erfolgreicher SOAP-Aufruf –
+/// weder Client- noch Server-Faults dürfen als Annahme durchgehen.
+#[test]
+fn soap_fault_body_is_not_a_successful_response() {
+    for (label, fault) in [
+        (
+            "Client-Fault",
+            build_soap_fault(SoapFaultCode::Client, "Ungültige Eingabe."),
+        ),
+        (
+            "Server-Fault",
+            build_soap_fault(SoapFaultCode::Server, "Dienst nicht bereit."),
+        ),
+    ] {
+        parse_response_err(label, &fault);
+    }
+}
+
+/// SPECS §4: Der Body muss genau eine SubmitCalculationResponse enthalten.
+#[test]
+fn response_body_without_submit_response_is_rejected() {
+    let xml = envelope(&format!(
+        "<calc:SomethingElse xmlns:calc=\"{CALC_NS}\"/>"
+    ));
+    parse_response_err("Body ohne SubmitCalculationResponse", &xml);
 }
