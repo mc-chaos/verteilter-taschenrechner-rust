@@ -47,8 +47,8 @@ Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
 | Kennung | Meilenstein | Zieltermin | Status | backlog.md taskID |
 |---|---|---|---|---|
 | `M0` | create Skeleton | nicht festgelegt | abgeschlossen | TASK-1 |
-| `M1` | Walking Skeleton | nicht festgelegt | — | - |
-| `M2` | Konzept und Anforderungs-Dokumentation | nicht festgelegt | — | - |
+| `M1` | Walking Skeleton | nicht festgelegt | abgeschlossen | TASK-2 |
+| `M2` | Konzept und Anforderungs-Dokumentation | nicht festgelegt | abgeschlossen | TASK-3 |
 | `M3` | Repository Infrastruktur | nicht festgelegt | — | - |
 | `M4` | crates/calc-core | nicht festgelegt | — | - |
 | `M5` | Services | nicht festgelegt | — | - |
@@ -67,10 +67,11 @@ Werte `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen` sein.
 M0 („create Skeleton") ist abgeschlossen. Abgeschlossener Task: TASK-12
 (Rust-Workspace-Skeleton), gemergt und auf `Done` gesetzt. Teststand zum
 M0-Zeitpunkt: 48 Integrationstests grün; `scripts/doctor.sh` endet im
-Haupt-Checkout mit Exit-Code 0. Offene Restposition: vier untracked
-Scaffold-Dateien (Beispiel-Umgebungsdatei, Markdownlint-Konfiguration,
-Claude-Einstiegsdatei, Skill-Lockdatei) – menschliche Ausnahme erteilt,
-bleiben untracked.
+Haupt-Checkout mit Exit-Code 0. Der damalige offene Restpunkt ist
+inzwischen erledigt: Alle vier Scaffold-Dateien sind versioniert –
+`CLAUDE.md` in der Schreibhoheit der Rolle `governance`,
+`.markdownlint.yaml`, `skills-lock.json` und die Beispiel-Umgebungsdatei in
+der Schreibhoheit der Rolle `warden`.
 
 **Retrospektive.** Was gut lief: die Rollen-/Gate-Trennung und TDD über
 Worktrees hielten den Ablauf nachvollziehbar und ließen Befunde gezielt an
@@ -108,9 +109,12 @@ End-to-End sowie Bats-Tests für Shell-Werkzeuge und Hooks.
 
 ## Projektstatus
 
-Das Rust-Projektfundament wird aufgebaut. Der vollständige Anwendungsstack und
-die Rust-Crates sind im gelesenen Worktree noch nicht vorhanden. Verantwortliche
-Personen, Termine und weitere Meilensteine sind nicht festgelegt.
+Das Projektfundament und der vollständige Anwendungsstack sind im Repository
+vorhanden: Rust-Workspace mit `crates/calc-core`, `services/backend` und
+`services/frontend`, statische WebUI unter `services/webui`, Datenbankdienst
+unter `services/db`, Collector-Konfiguration unter `services/otel` und der
+Compose-Stack in `podman-compose.yml`. Verantwortliche Personen und
+Zieltermine sind nicht festgelegt.
 
 ## Versionierung
 
