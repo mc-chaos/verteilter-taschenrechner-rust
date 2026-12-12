@@ -1,0 +1,11 @@
+[package]
+name = "calc-backend"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "calc_backend"
+
+[[bin]]
+name = "calc-backend"
+path = "src/main.rs"
