@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the `calc-backend` SOAP/WSDL/health server and bounded asynchronous worker, with PostgreSQL persistence, Redis Streams publication, and graceful shutdown.
 - `calc-core::soap` adds SOAP 1.1 request parsing with strict namespace, field-order, required-field, UUID, and whitespace validation; it rejects DOCTYPE/DTD and external entities, limits requests to 64 KiB, and generates responses, faults, and WSDL.
 - `calc-core` validates operand types, enforces inclusive ±1e12 bounds and at most 10 fractional digits, rejects exact `NaN`/`Infinity` tokens, and accepts only `+`, `-`, `*`, and `/` operators, with the specified German error messages.
 - `calc-core` decimal arithmetic backed by `num-bigint`, with exact addition, subtraction, and multiplication; division rounds once to 10 decimal places using `ROUND_HALF_UP`. Canonical output uses fixed-point notation, strips trailing zeros, and normalizes negative zero to `0`.
