@@ -9,3 +9,6 @@ name = "calc_backend"
 [[bin]]
 name = "calc-backend"
 path = "src/main.rs"
+
+[dependencies]
+calc-core = { path = "../../crates/calc-core" }
