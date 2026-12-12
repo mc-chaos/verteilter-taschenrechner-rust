@@ -1,1 +1,7 @@
-//! Domänenkern `calc_core`: noch ohne Fachlogik.
+//! Domänenkern `calc_core`: Dezimaltyp, Fehler und Grundrechenarten.
+
+mod decimal;
+mod error;
+
+pub use decimal::Decimal;
+pub use error::CalcError;
