@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { submitCalculation } from "./support";
 
 // docs/testing.md (End-to-End): OTel-Zähler melden angenommene Spans,
@@ -19,6 +19,7 @@ interface OtlpAttribute {
 interface OtlpSpan {
   name: string;
   traceId: string;
+  parentSpanId?: string;
   attributes?: OtlpAttribute[];
 }
 
@@ -58,6 +59,22 @@ function metricsOf(payload: unknown): OtlpMetric[] {
 
 async function health(request: APIRequestContext) {
   return (await request.get("/api/health")).json();
+}
+
+// Der dynamische Import liefert dieselbe Modulinstanz, die app.js geladen hat,
+// also denselben globalen Trace-Zustand der WebUI.
+async function currentTraceId(page: Page): Promise<string | null> {
+  return page.evaluate(async () => {
+    const modulePath = "/otel-browser.js";
+    const traceModule = await import(modulePath);
+    return traceModule.currentTraceContext()?.traceId ?? null;
+  });
+}
+
+function traceIdOf(traceparent: string): string | undefined {
+  return /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(
+    traceparent.trim().toLowerCase(),
+  )?.[1];
 }
 
 test.describe("Observability end-to-end", () => {
@@ -229,5 +246,106 @@ test.describe("Observability end-to-end", () => {
     expect(after.failed_spans, "die Abweisung muss im Fehlerzähler sichtbar sein").toBe(
       before.failed_spans + 1,
     );
+  });
+
+  // docs/observability.md: der Nginx-Seiten-Trace aus dem HTML ist die Wurzel;
+  // jede Berechnung tauscht die Trace-ID global aus, und alle Spans eines
+  // Durchlaufs (Interaktion, Berechnung, Verlauf) liegen in genau einer Trace.
+  test("genau ein Trace pro Durchlauf, verwurzelt im Meta-Trace", async ({ page }) => {
+    const tracePayloads: OtlpSpan[][] = [];
+    const apiTraceparents: Array<{ path: string; traceparent: string }> = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      const traceparent = request.headers()["traceparent"];
+      if (traceparent && path.startsWith("/api/")) {
+        apiTraceparents.push({ path, traceparent });
+      }
+      if (request.method() === "POST" && path === "/otel/v1/traces") {
+        try {
+          tracePayloads.push(spansOf(request.postDataJSON()));
+        } catch {
+          // Kein JSON-Body: für diesen Test nicht relevant.
+        }
+      }
+    });
+
+    await page.goto("/");
+    const metaContent = (
+      (await page.locator('meta[name="otel-traceparent"]').getAttribute("content")) ?? ""
+    )
+      .trim()
+      .toLowerCase();
+    const metaMatch = /^00-([0-9a-f]{32})-([0-9a-f]{16})-01$/.exec(metaContent);
+    expect(metaMatch, `Meta-Traceparent im HTML: "${metaContent}"`).not.toBeNull();
+    const pageTraceId = metaMatch![1];
+    const pageSpanId = metaMatch![2];
+
+    await expect(page.locator("#records-body")).toHaveAttribute("aria-busy", "false");
+
+    // Der erste Verlauf-Request erbt die Seiten-Trace und hängt am Span aus
+    // dem Meta-Element: Nginx ist die Wurzel, nicht ein Browser-Zufallstrace.
+    await expect
+      .poll(
+        () => tracePayloads.flat().filter((span) => span.name === "records.load").length,
+        { timeout: 15_000 },
+      )
+      .toBe(1);
+    const initialHistory = tracePayloads.flat().find((span) => span.name === "records.load")!;
+    expect(initialHistory.traceId).toBe(pageTraceId);
+    expect(initialHistory.parentSpanId).toBe(pageSpanId);
+
+    async function runCalculation(
+      operandA: string,
+      operator: string,
+      operandB: string,
+    ): Promise<string> {
+      tracePayloads.length = 0;
+      apiTraceparents.length = 0;
+
+      await submitCalculation(page, operandA, operator, operandB);
+
+      await expect
+        .poll(
+          () =>
+            tracePayloads.filter((spans) =>
+              REQUIRED_SPANS.every((name) => spans.some((span) => span.name === name)),
+            ).length,
+          { timeout: 15_000 },
+        )
+        .toBe(1);
+
+      const interaction = tracePayloads.find((spans) =>
+        REQUIRED_SPANS.every((name) => spans.some((span) => span.name === name)),
+      )!;
+      // Genau eine Trace-ID für alle Spans des Durchlaufs.
+      const traceIds = new Set(interaction.map((span) => span.traceId));
+      expect(traceIds.size).toBe(1);
+      const traceId = [...traceIds][0];
+      expect(traceId).toMatch(/^[0-9a-f]{32}$/);
+
+      // Nach dem globalen Austausch ist der Interaktions-Span eine neue Wurzel.
+      expect(
+        interaction.find((span) => span.name === "ui.calculate")!.parentSpanId,
+      ).toBeUndefined();
+
+      // Jeder API-Request des Durchlaufs trägt dieselbe Trace-ID im Header.
+      expect(apiTraceparents.map((entry) => entry.path)).toEqual(
+        expect.arrayContaining(["/api/calculate", "/api/history"]),
+      );
+      for (const entry of apiTraceparents) {
+        expect(traceIdOf(entry.traceparent), `traceparent von ${entry.path}`).toBe(traceId);
+      }
+
+      // Der globale Kontext der WebUI ist auf diese Trace umgestellt.
+      expect(await currentTraceId(page)).toBe(traceId);
+      return traceId;
+    }
+
+    const firstTraceId = await runCalculation("2", "+", "3");
+    expect(firstTraceId).not.toBe(pageTraceId);
+
+    const secondTraceId = await runCalculation("6", "*", "7");
+    expect(secondTraceId).not.toBe(firstTraceId);
+    expect(secondTraceId).not.toBe(pageTraceId);
   });
 });
