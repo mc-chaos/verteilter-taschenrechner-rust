@@ -120,4 +120,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   merge workflow in `README.md`, milestone statuses in
   `docs/PROJECT.md`, the broken ADR template link, the review vote
   ablation, the missing Robot Framework example directory, the
-  `opencode.jsonc` server list, and the installed-skills table.
+  `opencode.jsonc` server list, and the installed-skills table;
+  furthermore `CLAUDE.md` (pull-request merge corrected to the local
+  `git merge --no-ff`), `docs/observability.md` (in-process telemetry
+  instead of ASGI spans), `docs/index.md` (Robot Framework example
+  marked as absent), and the removed "all documentation in English"
+  hints in `README.md` — the documentation in this repository is in
+  fact German, so those hints were incorrect.

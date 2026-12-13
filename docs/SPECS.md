@@ -77,8 +77,10 @@ Verifizierte Fehlermeldungen aus der gemeinsamen fachlichen Validierung:
 | Division durch Null | `Null ist als Divisor nicht erlaubt.` |
 
 Die Fehlerantwort für eine fehlerhafte JSON-Struktur oder einen fehlenden
-REST-Wert ist das FastAPI-Validierungsformat mit Feld `detail`; die konkrete
-Pydantic-Fehlerstruktur wird vom Referenzvertrag nicht weiter normalisiert.
+REST-Wert ist ein JSON-Objekt mit Feld `detail` (Textmeldung) und Status
+`422`; der Frontend-Handler (axum, `services/frontend/src/api.rs`)
+normalisiert ungültiges JSON, Nicht-Objekte und fehlende Pflichtfelder auf
+diese Meldungen.
 
 ### Rechnung und Ausgabe
 
@@ -385,8 +387,8 @@ Host-Port-Bindung.
 | Dienst | Image/Version gemäß Referenz | Interner Port | Netz | Healthcheck/Abhängigkeiten |
 |---|---|---|---|---|
 | `webui` | unprivilegiertes Nginx `1.27.5-alpine-otel` | `8080` | `edge_net` | `/healthz`; kein Compose-Healthcheck; wartet auf gesundes Frontend |
-| `frontend` | Rust-Image gemäß Rust-Stack; Referenz-Python-Image `python:3.12-slim` | `8000`, TCP-Relay `4317` | beide Netze | `curl -fsS --max-time 2 http://localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
-| `backend` | Rust-Image gemäß Rust-Stack; Referenz-Python-Image `python:3.12-slim` | `8001` | `core_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
+| `frontend` | Compose-Build (`services/frontend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8000`, TCP-Relay `4317` | beide Netze | `curl -fsS --max-time 2 http://localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
+| `backend` | Compose-Build (`services/backend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8001` | `core_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
 | `db` | Compose-Build aus `services/db`; PostgreSQL `16.6-bookworm` mit `pg_otel` | `5432` | `core_net` | `pg_isready`; Intervall 10 s, Timeout 5 s, 12 Versuche, Startfrist 10 s; Named Volume `calc_pgdata` |
 | `mq` | Redis `7.4.1-alpine` | `6379` | `core_net` | authentifiziertes `PING`; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 5 s |
 | `otel-collector` | Collector Contrib `0.114.0` | `4317`, `4318`, `13133`, `8888` | `core_net` | Healthcheck-Erweiterung auf `13133`, kein Compose-Healthcheck; wartet auf DB und Redis gesund, `oteltui` gestartet |
@@ -615,8 +617,7 @@ Zustände und Texte:
   Konfiguration und löst bei laufendem Collector validiertes Live-Reload aus.
 
 Im Rust-Projekt gelten die durch `AGENTS.md` festgelegten Cargo- und
-Doctor-Befehle. Ob die Python-spezifischen Skriptvarianten unverändert in
-Rust übernommen werden, ist in Abschnitt 13 eingeordnet.
+Doctor-Befehle.
 
 ### Hooks
 

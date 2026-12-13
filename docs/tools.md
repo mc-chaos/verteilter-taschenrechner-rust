@@ -68,7 +68,7 @@ stehen in den Abschnitten zu den einzelnen Werkzeugen unten.
 
 ### Eingerichtete Server in opencode.jsonc
 
-Die folgenden Server sind in `opencode.jsonc` verdrahtet (Stand: Task 46).
+Die folgenden Server sind in `opencode.jsonc` verdrahtet.
 Ablage wie in der Tabelle oben: Node-basierte Server in `node_modules/`,
 Binaries in `.tools/`.
 
