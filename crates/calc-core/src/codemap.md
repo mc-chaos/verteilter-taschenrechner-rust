@@ -1,6 +1,7 @@
 # crates/calc-core/src/
 
 ## Responsibility
+
 - Domänenkern `calc_core` ohne HTTP-, DB- oder Prozessanbindung.
 - Exakte Dezimalarithmetik, fachliche Fehler, Operanden- und
   Operatorvertrag.
@@ -8,6 +9,7 @@
 - Quelle der Wahrheit für Meldungen und Grenzwerte aus `docs/SPECS.md`.
 
 ## Design
+
 - `Decimal`: Newtype aus `num_bigint::BigInt` (Mantisse) und `u32`
   (Skala); Wert = `mantissa / 10^scale`.
   - `add`/`sub` skalieren auf die größere Skala, `mul` addiert Skalen –
@@ -36,6 +38,7 @@
   Verteilung.
 
 ## Flow
+
 - Eingabe `&str` → `Decimal::parse`/`parse_operand` → `Decimal` oder
   `CalcError`.
 - Rechnung: `Decimal::{add,sub,mul,div}` → `quantize` →
@@ -52,6 +55,7 @@
 - Perzentile: Bucket-Zählungen → `percentile` → Schätzwert → Gauge-Export.
 
 ## Integration
+
 - Abhängigkeit: `services/backend` und `services/frontend` über
   `calc-core = { path = "../../crates/calc-core" }`; ebenso
   `tests/Cargo.toml`.

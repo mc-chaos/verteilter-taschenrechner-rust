@@ -1,6 +1,7 @@
 # crates/calc-core/
 
 ## Responsibility
+
 - Domänenkern `calc-core` (Lib-Name `calc_core`) der verteilten
   Taschenrechner-Anwendung, ohne HTTP-, DB- oder Prozessanbindung.
 - Exakte Dezimalarithmetik, fachliche Fehler (`CalcError`), Operanden-
@@ -11,6 +12,7 @@
   `opentelemetry`-Familie (SDK, OTLP).
 
 ## Design
+
 - `Cargo.toml` definiert das Paket `calc-core` (Edition 2021) mit
   `src/lib.rs` als Bibliothekswurzel.
 - `lib.rs` hält die vier Kernmodule privat (`decimal`, `error`,
@@ -22,6 +24,7 @@
 - Aufbau der Module: siehe [src/codemap.md](src/codemap.md).
 
 ## Flow
+
 - Eingabe `&str` → `Decimal::parse`/`parse_operand` → `Decimal` oder
   `CalcError`.
 - Rechnung: `Decimal::{add,sub,mul,div}` → `quantize` →
@@ -33,6 +36,7 @@
 - Perzentile: Bucket-Zählungen → `percentile` → Schätzwert → Gauge.
 
 ## Integration
+
 - Pfadabhängigkeit `calc-core = { path = "../../crates/calc-core" }`
   in `services/backend`, `services/frontend` und `tests/Cargo.toml`.
 - Tests: `tests/guard_cases.rs` ist ein Integrationstest gegen die
