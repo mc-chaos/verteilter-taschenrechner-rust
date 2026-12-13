@@ -34,17 +34,20 @@ write_long_lines() {
 }
 
 @test "F-26: Baseline ist Obergrenze, ein neuer Befund scheitert" {
-  write_long_lines 22 a.md
-  git add a.md
+  # Baseline 0: eine getrackte Datei ohne Verstoss bleibt gruen.
+  printf 'kurz\n' > clean.md
+  git add clean.md
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"markdownlint: 22 Befunde (Baseline 22)."* ]]
+  [[ "$output" == *"markdownlint: 0 Befunde (Baseline 0)."* ]]
 
-  write_long_lines 23 b.md
+  # Ein einziger neuer Befund ueberschreitet die Obergrenze.
+  write_long_lines 1 b.md
   git add b.md
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Baseline ist 22."* ]]
+  [[ "$output" == *"MD013"* ]]
+  [[ "$output" == *"Baseline ist 0."* ]]
 }
 
 @test "F-26: leere Dateiliste scheitert mit Exit 1" {
