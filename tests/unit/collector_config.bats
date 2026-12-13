@@ -139,6 +139,26 @@ collector_active_text() {
     || { fail "health_check ist nicht aktiviert: $extensions"; return 1; }
 }
 
+@test "AC5: nginx-Receiver ist definiert und in der Metrik-Pipeline" {
+  assert_collector_matches receivers.nginx.endpoint '^http://webui:8080/nginx_status$' || return 1
+  assert_collector_value receivers.nginx.collection_interval "30s" || return 1
+  local receivers
+  receivers="$(collector_value service.pipelines.metrics.receivers)" || return 1
+  grep -qxF 'nginx' <<<"$receivers" \
+    || { fail "nginx fehlt in der Metrik-Pipeline: $receivers"; return 1; }
+}
+
+@test "AC5: spanmetrics-Connector ist in Trace- und Metrik-Pipeline eingebunden" {
+  assert_collector_value connectors.spanmetrics.namespace "traces.span.metrics" || return 1
+  local exporters receivers
+  exporters="$(collector_value service.pipelines.traces.exporters)" || return 1
+  grep -qxF 'spanmetrics' <<<"$exporters" \
+    || { fail "spanmetrics fehlt in der Trace-Pipeline: $exporters"; return 1; }
+  receivers="$(collector_value service.pipelines.metrics.receivers)" || return 1
+  grep -qxF 'spanmetrics' <<<"$receivers" \
+    || { fail "spanmetrics fehlt in der Metrik-Pipeline: $receivers"; return 1; }
+}
+
 @test "AC5: Debug-Exporter otlphttp/otel_mcp ist standardmaessig deaktiviert" {
   local enabled exporters
   if enabled="$(collector_value exporters.otlphttp/otel_mcp.enabled)"; then

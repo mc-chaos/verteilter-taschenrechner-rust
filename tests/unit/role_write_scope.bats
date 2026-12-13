@@ -66,3 +66,49 @@ write_msg() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"keinen 'Role:'-Trailer"* ]]
 }
+
+@test "F-40: orchestrator darf AGENTS.md schreiben" {
+  stage_file AGENTS.md
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+}
+
+@test "F-40: orchestrator darf .slim/codemap.json schreiben" {
+  stage_file .slim/codemap.json
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+}
+
+@test "F-40: orchestrator darf codemap.md im Wurzelverzeichnis schreiben" {
+  stage_file codemap.md
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+}
+
+@test "F-40: orchestrator darf */codemap.md in erster Ebene schreiben" {
+  stage_file src/codemap.md
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+}
+
+@test "F-40: orchestrator darf src/a/codemap.md nicht schreiben" {
+  stage_file src/a/codemap.md
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"darf diese Pfade nicht schreiben"* ]]
+  [[ "$output" == *"src/a/codemap.md"* ]]
+}
+
+@test "F-40: orchestrator darf src/main.rs nicht schreiben" {
+  stage_file src/main.rs
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"darf diese Pfade nicht schreiben"* ]]
+  [[ "$output" == *"src/main.rs"* ]]
+}
