@@ -57,6 +57,7 @@ Vorlagen und Werkzeuge der Umgebung liegen können.
 | Aufgaben verteilen | `subagent` mit frischem Agenten je Task |
 | Befunde zurückgeben | `subagent` mit `sessionID` an **dieselbe** Rolle |
 | `AGENTS.md` pflegen | `edit`, `write` |
+| Codemap-Dateien pflegen | `edit`, `write`, `apply_patch` auf `.slim/codemap.json`, `codemap.md`, `*/codemap.md` |
 | Den Menschen fragen | — |
 
 Das ist die vollständige Liste.
@@ -107,7 +108,8 @@ aus, der den Projektzustand verändert.
 
 ### Der Orchestrator verwaltet keine Worktrees
 
-Der Orchestrator darf genau eine Datei ändern: `AGENTS.md`. Dafür braucht er
+Der Orchestrator darf nur `AGENTS.md` und die Codemap-Dateien ändern
+(`.slim/codemap.json`, `codemap.md`, `*/codemap.md`). Dafür braucht er
 keinen eigenen Worktree, und er legt auch keinen an — er kann es nicht.
 
 Die Reihenfolge für eine Änderung an `AGENTS.md` ist:
@@ -123,7 +125,7 @@ unverändert: Worktree und Branch gehören zur Rolle, die die Datei schreibt.
 
 | Rolle | Schreibrecht | Agent |
 | --- | --- | --- |
-| `orchestrator` | `AGENTS.md` | `orchestrator` |
+| `orchestrator` | `AGENTS.md`, Codemap-Dateien | `orchestrator` |
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`, Manifeste | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
@@ -202,15 +204,18 @@ Deshalb wird sie an drei Stellen erzwungen:
     hinzugefügte, geänderte, umbenannte oder kopierte Dateien außerhalb der
     Schreibhoheit dieser Rolle liegen. Löschungen werden nicht erfasst. Es
     gibt keinen Rückfall auf `COMMIT_EDITMSG` und keinen auf den
-    Vorgänger-Commit. Für `Role: orchestrator` ist genau eine Datei erlaubt:
-    `AGENTS.md`. Bei Merge-Commits bleibt der Trailer Pflicht, die Pfade
-    werden nicht geprüft.
+    Vorgänger-Commit. Für `Role: orchestrator` sind nur `AGENTS.md` und die
+    Codemap-Dateien erlaubt (`.slim/codemap.json`, `codemap.md`,
+    `*/codemap.md`). Bei Merge-Commits bleibt der Trailer Pflicht, die
+    Pfade werden nicht geprüft.
 2. **Test-Gate:** Der Validator prüft, dass kein Commit eine Datei ändert,
     deren Rolle nicht die des Committers ist.
 3. **Host-Berechtigungen:** Der Orchestrator bekommt im Host `deny` auf
-    alle Schreibwerkzeuge außer `edit` und `write` auf `AGENTS.md`, und
-    `deny` auf jede Shell. Das ist die einzige nicht umgehbare Schranke und
-    muss in der Umgebung eingerichtet werden, nicht im Projekt.
+    alle Schreibwerkzeuge außer `edit`, `write` und `apply_patch` auf
+    `AGENTS.md` und die Codemap-Dateien (`.slim/codemap.json`, `codemap.md`,
+    `*/codemap.md`), und `deny` auf jede Shell. Das ist die einzige nicht
+    umgehbare Schranke und muss in der Umgebung eingerichtet werden, nicht
+    im Projekt.
 
 ### Projekt-Übergabe bei Kontextverlust
 
@@ -392,8 +397,9 @@ Details: [docs/security.md](docs/security.md).
 - Hat ein prüfender Agent keine Shell, führt `fast-generic` den
   `backlog`-Aufruf für sein Votum aus und nennt das im Kommentar. Der
   Orchestrator transkribiert kein Votum.
-- **Der Orchestrator ändert genau eine Datei: `AGENTS.md`.** Für jeden
-  anderen Pfad im Repository hat er kein Schreibrecht. Details:
+- **Der Orchestrator ändert nur `AGENTS.md` und die Codemap-Dateien**
+  (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`). Für jeden anderen
+  Pfad im Repository hat er kein Schreibrecht. Details:
   [Abschnitt 0](#0-der-orchestrator-macht-nichts-selbst) und
   [docs/project-start.md](docs/project-start.md).
 - Werkzeuge werden **projektlokal** installiert. Globale Installationen
