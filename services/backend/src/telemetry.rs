@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
+use calc_core::otlp::{self, LogSeverity};
+
 /// Name des Backend-Zählers (`docs/SPECS.md` §7).
 pub const CALCULATIONS_METRIC: &str = "calculator.backend.calculations";
 /// Name des Backend-Histogramms der Berechnungsdauer.
@@ -170,6 +172,25 @@ pub fn record_calculation(operator: &str, status: CalculationStatus) {
         .calculations
         .entry((operator.to_string(), status))
         .or_insert(0) += 1;
+    drop(state);
+
+    let attributes = [
+        (OPERATOR_ATTRIBUTE, operator),
+        (STATUS_ATTRIBUTE, status.as_str()),
+    ];
+    otlp::record_counter(
+        CALCULATIONS_METRIC,
+        "1",
+        "Anzahl der Berechnungen",
+        1,
+        &attributes,
+    );
+    let severity = match status {
+        CalculationStatus::Ok => LogSeverity::Info,
+        CalculationStatus::Rejected => LogSeverity::Warn,
+        CalculationStatus::Error => LogSeverity::Error,
+    };
+    otlp::emit_log(severity, "Berechnung beendet", &attributes);
 }
 
 /// Laufender `calculator.compute`-Span; zeichnet bei `Drop` Dauer und Span
@@ -209,6 +230,25 @@ impl Drop for ComputeSpan {
             attributes,
             duration_ms,
         });
+        drop(state);
+
+        otlp::record_histogram(
+            COMPUTE_DURATION_METRIC,
+            "ms",
+            "Dauer der Berechnung",
+            &[],
+            duration_ms,
+            &[(OPERATOR_ATTRIBUTE, &self.operator)],
+        );
+        otlp::record_span(
+            COMPUTE_SPAN,
+            &[
+                (CALCULATION_ID_ATTRIBUTE, &self.calculation_id),
+                (CALCULATION_OPERATOR_ATTRIBUTE, &self.operator),
+            ],
+            &[],
+            duration_ms,
+        );
     }
 }
 

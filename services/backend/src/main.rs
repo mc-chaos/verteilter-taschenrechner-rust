@@ -24,6 +24,18 @@ async fn main() {
         }
     };
 
+    // OTLP-Export für Traces, Metriken und Logs. Scheitert der Aufbau, läuft
+    // der Dienst mit der In-Process-Telemetrie weiter; der Fehler ist sichtbar.
+    let otlp = match calc_core::otlp::init(calc_core::otlp::ExportConfig::from_env(
+        "calculator-backend",
+    )) {
+        Ok(export) => Some(export),
+        Err(err) => {
+            eprintln!("OTLP-Export nicht verfügbar: {err}");
+            None
+        }
+    };
+
     let store = match PostgresStore::new(&config.database_url) {
         Ok(store) => store,
         Err(err) => {
@@ -68,6 +80,10 @@ async fn main() {
         .expect("Server konnte nicht gestartet werden");
 
     worker.shutdown().await;
+
+    if let Some(otlp) = otlp {
+        otlp.shutdown();
+    }
 }
 
 /// Löst das kontrollierte Herunterfahren bei `SIGINT`/`SIGTERM` aus.

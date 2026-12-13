@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use calc_core::otel::SpanLink;
+use calc_core::otlp::{self, LogSeverity};
 
 /// Name des Frontend-Zählers (`docs/SPECS.md` §7).
 pub const REQUESTS_METRIC: &str = "calculator.frontend.requests";
@@ -177,6 +178,25 @@ pub fn record_request(operator: &str, outcome: RequestOutcome) {
         .requests
         .entry((operator.to_string(), outcome))
         .or_insert(0) += 1;
+    drop(state);
+
+    let attributes = [
+        (OPERATOR_ATTRIBUTE, operator),
+        (OUTCOME_ATTRIBUTE, outcome.as_str()),
+    ];
+    otlp::record_counter(
+        REQUESTS_METRIC,
+        "1",
+        "Anzahl der Frontend-Anfragen",
+        1,
+        &attributes,
+    );
+    let severity = match outcome {
+        RequestOutcome::Ok => LogSeverity::Info,
+        RequestOutcome::Rejected => LogSeverity::Warn,
+        RequestOutcome::Error | RequestOutcome::Timeout => LogSeverity::Error,
+    };
+    otlp::emit_log(severity, "Frontend-Anfrage beendet", &attributes);
 }
 
 /// Zeichnet eine Wartezeit auf das MQ-Ergebnis in Millisekunden auf.
@@ -186,6 +206,14 @@ pub fn record_mq_wait(operator: &str, duration_ms: f64) {
         .entry(operator.to_string())
         .or_default()
         .record(duration_ms);
+    otlp::record_histogram(
+        MQ_WAIT_DURATION_METRIC,
+        "ms",
+        "Wartezeit auf das MQ-Ergebnis",
+        &[],
+        duration_ms,
+        &[(OPERATOR_ATTRIBUTE, operator)],
+    );
 }
 
 /// Zeichnet den Span `frontend.result.consume` auf.
@@ -202,12 +230,24 @@ pub fn record_result_consume(
         (CALCULATION_ID_ATTRIBUTE, calculation_id.to_string()),
         (CALCULATION_RESULT_ATTRIBUTE, result.to_string()),
     ];
+    let links: Vec<SpanLink> = link.into_iter().collect();
     state().result_consume_spans.push(SpanRecord {
         name: RESULT_CONSUME_SPAN,
         attributes,
-        links: link.into_iter().collect(),
+        links: links.clone(),
         duration_ms,
     });
+
+    let attributes = [
+        (CALCULATION_ID_ATTRIBUTE, calculation_id),
+        (CALCULATION_RESULT_ATTRIBUTE, result),
+    ];
+    otlp::record_span(RESULT_CONSUME_SPAN, &attributes, &links, duration_ms);
+    otlp::emit_log(
+        LogSeverity::Info,
+        "Berechnungsergebnis gelesen",
+        &attributes,
+    );
 }
 
 /// Momentaufnahme der bisher aufgezeichneten Frontend-Signale.

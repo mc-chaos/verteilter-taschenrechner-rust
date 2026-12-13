@@ -29,6 +29,18 @@ async fn main() {
         }
     };
 
+    // OTLP-Export für Traces, Metriken und Logs. Scheitert der Aufbau, läuft
+    // der Dienst mit der In-Process-Telemetrie weiter; der Fehler ist sichtbar.
+    let otlp = match calc_core::otlp::init(calc_core::otlp::ExportConfig::from_env(
+        "calculator-frontend",
+    )) {
+        Ok(export) => Some(export),
+        Err(err) => {
+            eprintln!("OTLP-Export nicht verfügbar: {err}");
+            None
+        }
+    };
+
     // OTLP-TCP-Relay (Port 4317 → Collector-gRPC) starten.
     let relay_bind = config.otlp_grpc_addr.clone();
     let relay_target = config.collector_grpc_addr.clone();
@@ -100,6 +112,10 @@ async fn main() {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("Server konnte nicht gestartet werden");
+
+    if let Some(otlp) = otlp {
+        otlp.shutdown();
+    }
 }
 
 /// Readiness-Prüfer für Datenbank, Redis und Collector.

@@ -5,6 +5,7 @@ mod error;
 mod operand;
 mod operator;
 pub mod otel;
+pub mod otlp;
 pub mod soap;
 
 pub use decimal::Decimal;
