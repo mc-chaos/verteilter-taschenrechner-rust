@@ -22,7 +22,8 @@
 /// - `quantile` wird auf `[0, 1]` geklemmt; `0` liefert `min`, `1` liefert
 ///   `max`, und genau ein beobachteter Wert liefert exakt diesen Wert.
 /// - Sonst wird die Zielposition `quantile * count` im getroffenen Bucket
-///   linear zwischen dessen Unter- und Obergrenze interpoliert.
+///   linear zwischen dessen Unter- und Obergrenze interpoliert; das Ergebnis
+///   wird auf `[min, max]` geklemmt.
 pub fn percentile(
     boundaries: &[f64],
     bucket_counts: &[u64],
@@ -63,7 +64,11 @@ pub fn percentile(
                 .max(lower);
             let position = rank - before as f64;
             let fraction = (position / count as f64).clamp(0.0, 1.0);
-            return Some(lower + fraction * (upper - lower));
+            // Kein beobachteter Wert liegt außerhalb von [min, max]. Das
+            // erste Bucket beginnt nominell bei 0 und kann die Interpolation
+            // daher unter `min` drücken; das Ergebnis wird geklemmt.
+            let estimate = lower + fraction * (upper - lower);
+            return Some(estimate.clamp(min, max));
         }
         before = after;
     }
@@ -115,6 +120,17 @@ mod tests {
         assert_eq!(
             percentile(BOUNDARIES, &[2, 2, 0], 1.0, 50.0, 0.5),
             Some(10.0)
+        );
+    }
+
+    #[test]
+    fn estimate_stays_within_the_observed_range() {
+        // Das erste Bucket reicht nominell bis 100, aber der kleinste
+        // beobachtete Wert ist 90: die Schätzung fällt nicht darunter.
+        let estimate = percentile(&[100.0], &[10, 0], 90.0, 99.0, 0.01).unwrap();
+        assert!(
+            (90.0..=99.0).contains(&estimate),
+            "Schätzung {estimate} liegt außerhalb von [90, 99]"
         );
     }
 
