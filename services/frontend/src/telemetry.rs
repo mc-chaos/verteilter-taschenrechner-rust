@@ -7,7 +7,7 @@
 //! Span `frontend.result.consume` mit `calculation.id`, `calculation.result`
 //! und Span-Link aus dem gespeicherten Backend-`traceparent`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use calc_core::otel::SpanLink;
@@ -68,6 +68,13 @@ pub struct HistogramSnapshot {
     pub max_ms: f64,
 }
 
+/// Maximale Anzahl aufbewahrter Spans je Signal.
+///
+/// Der Puffer ist begrenzt, damit ein Dienst ohne Abnehmer von
+/// `snapshot()` nicht unbegrenzt Speicher belegt. Ist die Kapazität erreicht,
+/// wird der älteste Span verworfen und in `dropped_spans` gezählt.
+pub const SPAN_BUFFER_CAPACITY: usize = 1024;
+
 /// Ein aufgezeichneter Span.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpanRecord {
@@ -88,8 +95,10 @@ pub struct TelemetrySnapshot {
     pub requests: BTreeMap<(String, RequestOutcome), u64>,
     /// Histogramme der MQ-Wartezeit je Operator.
     pub mq_wait_duration_ms: BTreeMap<String, HistogramSnapshot>,
-    /// Aufgezeichnete `frontend.result.consume`-Spans.
+    /// Aufgezeichnete `frontend.result.consume`-Spans (neueste zuletzt).
     pub result_consume_spans: Vec<SpanRecord>,
+    /// Anzahl der wegen voller Pufferkapazität verworfenen Spans.
+    pub dropped_spans: u64,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -124,10 +133,31 @@ impl Histogram {
 }
 
 #[derive(Debug, Default)]
+struct SpanBuffer {
+    spans: VecDeque<SpanRecord>,
+    dropped: u64,
+}
+
+impl SpanBuffer {
+    /// Nimmt einen Span auf; bei voller Kapazität fällt der älteste heraus.
+    fn push(&mut self, span: SpanRecord) {
+        if self.spans.len() == SPAN_BUFFER_CAPACITY {
+            self.spans.pop_front();
+            self.dropped += 1;
+        }
+        self.spans.push_back(span);
+    }
+
+    fn snapshot(&self) -> (Vec<SpanRecord>, u64) {
+        (self.spans.iter().cloned().collect(), self.dropped)
+    }
+}
+
+#[derive(Debug, Default)]
 struct TelemetryState {
     requests: BTreeMap<(String, RequestOutcome), u64>,
     mq_wait_duration_ms: BTreeMap<String, Histogram>,
-    result_consume_spans: Vec<SpanRecord>,
+    result_consume_spans: SpanBuffer,
 }
 
 static STATE: LazyLock<Mutex<TelemetryState>> =
@@ -183,6 +213,7 @@ pub fn record_result_consume(
 /// Momentaufnahme der bisher aufgezeichneten Frontend-Signale.
 pub fn snapshot() -> TelemetrySnapshot {
     let state = state();
+    let (result_consume_spans, dropped_spans) = state.result_consume_spans.snapshot();
     TelemetrySnapshot {
         requests: state.requests.clone(),
         mq_wait_duration_ms: state
@@ -190,6 +221,7 @@ pub fn snapshot() -> TelemetrySnapshot {
             .iter()
             .map(|(operator, histogram)| (operator.clone(), histogram.snapshot()))
             .collect(),
-        result_consume_spans: state.result_consume_spans.clone(),
+        result_consume_spans,
+        dropped_spans,
     }
 }

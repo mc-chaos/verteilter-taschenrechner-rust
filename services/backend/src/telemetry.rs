@@ -8,7 +8,7 @@
 //! Die Aufzeichnung ist Mutex-geschützt, weil mehrere Worker-Tasks
 //! gleichzeitig schreiben.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
@@ -63,6 +63,13 @@ pub struct HistogramSnapshot {
     pub max_ms: f64,
 }
 
+/// Maximale Anzahl aufbewahrter Spans je Signal.
+///
+/// Der Puffer ist begrenzt, damit ein Dienst ohne Abnehmer von
+/// `snapshot()` nicht unbegrenzt Speicher belegt. Ist die Kapazität erreicht,
+/// wird der älteste Span verworfen und in `dropped_spans` gezählt.
+pub const SPAN_BUFFER_CAPACITY: usize = 1024;
+
 /// Ein aufgezeichneter Span.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpanRecord {
@@ -81,8 +88,10 @@ pub struct TelemetrySnapshot {
     pub calculations: BTreeMap<(String, CalculationStatus), u64>,
     /// Histogramme der Berechnungsdauer je Operator.
     pub compute_duration_ms: BTreeMap<String, HistogramSnapshot>,
-    /// Aufgezeichnete `calculator.compute`-Spans.
+    /// Aufgezeichnete `calculator.compute`-Spans (neueste zuletzt).
     pub compute_spans: Vec<SpanRecord>,
+    /// Anzahl der wegen voller Pufferkapazität verworfenen Spans.
+    pub dropped_spans: u64,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -117,10 +126,31 @@ impl Histogram {
 }
 
 #[derive(Debug, Default)]
+struct SpanBuffer {
+    spans: VecDeque<SpanRecord>,
+    dropped: u64,
+}
+
+impl SpanBuffer {
+    /// Nimmt einen Span auf; bei voller Kapazität fällt der älteste heraus.
+    fn push(&mut self, span: SpanRecord) {
+        if self.spans.len() == SPAN_BUFFER_CAPACITY {
+            self.spans.pop_front();
+            self.dropped += 1;
+        }
+        self.spans.push_back(span);
+    }
+
+    fn snapshot(&self) -> (Vec<SpanRecord>, u64) {
+        (self.spans.iter().cloned().collect(), self.dropped)
+    }
+}
+
+#[derive(Debug, Default)]
 struct TelemetryState {
     calculations: BTreeMap<(String, CalculationStatus), u64>,
     compute_duration_ms: BTreeMap<String, Histogram>,
-    compute_spans: Vec<SpanRecord>,
+    compute_spans: SpanBuffer,
 }
 
 static STATE: LazyLock<Mutex<TelemetryState>> =
@@ -185,6 +215,7 @@ impl Drop for ComputeSpan {
 /// Momentaufnahme der bisher aufgezeichneten Backend-Signale.
 pub fn snapshot() -> TelemetrySnapshot {
     let state = state();
+    let (compute_spans, dropped_spans) = state.compute_spans.snapshot();
     TelemetrySnapshot {
         calculations: state.calculations.clone(),
         compute_duration_ms: state
@@ -192,6 +223,7 @@ pub fn snapshot() -> TelemetrySnapshot {
             .iter()
             .map(|(operator, histogram)| (operator.clone(), histogram.snapshot()))
             .collect(),
-        compute_spans: state.compute_spans.clone(),
+        compute_spans,
+        dropped_spans,
     }
 }

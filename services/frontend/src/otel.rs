@@ -35,7 +35,11 @@ impl OtelGateway {
         self.accepted_spans.load(Ordering::Relaxed)
     }
 
-    /// Anzahl fehlgeschlagener Traces-Exports.
+    /// Anzahl abgewiesener oder fehlgeschlagener Exports.
+    ///
+    /// Der Health-Vertrag (§3) kennt nur diesen einen Fehlerzähler. Er zählt
+    /// deshalb jeden Export, den der Collector nicht mit 2xx beantwortet hat
+    /// oder der transportseitig fehlschlug, unabhängig vom Signal.
     pub fn failed_spans(&self) -> u64 {
         self.failed_spans.load(Ordering::Relaxed)
     }
@@ -58,8 +62,12 @@ impl OtelGateway {
         body: &[u8],
     ) -> Result<u16, ForwardError> {
         let result = self.forwarder.forward(signal, content_type, body).await;
+        // Nur eine 2xx-Antwort des Collectors ist eine Annahme. Ein 4xx (oder
+        // jeder andere Nicht-2xx-Status) ist eine Abweisung und zählt nie als
+        // accepted; er landet im Fehlerzähler und wird an den Aufrufer
+        // durchgereicht, statt still als Erfolg zu gelten.
         match &result {
-            Ok(_) => match signal {
+            Ok(status) if (200..=299).contains(status) => match signal {
                 Signal::Traces => {
                     self.accepted_spans.fetch_add(1, Ordering::Relaxed);
                 }
@@ -70,7 +78,7 @@ impl OtelGateway {
                     self.accepted_log_records.fetch_add(1, Ordering::Relaxed);
                 }
             },
-            Err(_) => {
+            Ok(_) | Err(_) => {
                 self.failed_spans.fetch_add(1, Ordering::Relaxed);
             }
         }
