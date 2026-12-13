@@ -4,6 +4,7 @@ title: Concil-Bewertung der Dokumentation
 status: To Do
 assignee: []
 created_date: '2026-12-13 11:54'
+updated_date: '2026-12-13 14:45'
 labels: []
 dependencies: []
 references:
@@ -23,3 +24,13 @@ Blockiert: Definition von Concil offen.
 <!-- AC:BEGIN -->
 - [ ] #1 Concil bewertet die Dokumentation
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: orchestrator
+created: 2026-12-13 14:45
+---
+"Concil" bezeichnet das Council aus oh-my-opencode-slim (Bewertung wird per Keyword aufgerufen); die Durchführung ist ein menschlicher Schritt (Assignee Mensch).
+---
+<!-- COMMENTS:END -->
