@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the M10 human-acceptance preparation in
+  `docs/abnahme.md`: checklist derived from the success
+  criteria in `docs/PROJECT.md`, plus a decision template.
+  No acceptance decision was taken; that step remains
+  with a human. The milestone table now shows M8 and M9
+  as completed and M10 as active.
 - Added the `calc-backend` SOAP/WSDL/health server and bounded asynchronous worker, with PostgreSQL persistence, Redis Streams publication, and graceful shutdown.
 - `calc-core::soap` adds SOAP 1.1 request parsing with strict namespace, field-order, required-field, UUID, and whitespace validation; it rejects DOCTYPE/DTD and external entities, limits requests to 64 KiB, and generates responses, faults, and WSDL.
 - `calc-core` validates operand types, enforces inclusive ±1e12 bounds and at most 10 fractional digits, rejects exact `NaN`/`Infinity` tokens, and accepts only `+`, `-`, `*`, and `/` operators, with the specified German error messages.

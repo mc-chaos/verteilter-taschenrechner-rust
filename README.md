@@ -123,7 +123,8 @@ Wichtige Themen:
 [Sicherheit](docs/security.md) ·
 [Tests](docs/testing.md) ·
 [Qualität](docs/quality.md) ·
-[Workflow](docs/workflow.md).
+[Workflow](docs/workflow.md) ·
+[Abnahme M10](docs/abnahme.md).
 
 Changelog: **[CHANGELOG.md](CHANGELOG.md)**.
 

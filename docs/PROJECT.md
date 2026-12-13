@@ -62,12 +62,16 @@ stehen in [quality.md](quality.md#github-ci).
 | `M5` | Services | nicht festgelegt | abgeschlossen | TASK-6 |
 | `M6` | DB + MQ + otel-collector | nicht festgelegt | abgeschlossen | TASK-7 |
 | `M7` | abnahme-Tests inkl. E2E-Observability Testing | nicht festgelegt | abgeschlossen | TASK-8 |
-| `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | aktiv | TASK-9 |
-| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | aktiv | TASK-10 |
-| `M10` | Abnahme durch einen Menschen | nicht festgelegt | geplant | TASK-11 |
+| `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | abgeschlossen | TASK-9 |
+| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | abgeschlossen | TASK-10 |
+| `M10` | Abnahme durch einen Menschen | nicht festgelegt | aktiv | TASK-11 |
 
 Statuswerte sind `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen`;
 maßgeblich ist der Status des jeweiligen Milestone-Tasks in `backlog/`.
+
+`M10` ist vorbereitet, aber nicht abgeschlossen: Die
+Abnahme-Checkliste steht in [abnahme.md](abnahme.md). Erst die
+Entscheidung eines Menschen schließt den Milestone ab.
 
 ### M0-Abschluss
 

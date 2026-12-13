@@ -15,6 +15,8 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [security.md](security.md) — Secrets, XML und Container-Härtung.
 - [testing.md](testing.md) — Teststrategie und Nachweise.
 - [principles.md](principles.md) — Entwicklungs- und Fachprinzipien.
+- [abnahme.md](abnahme.md) — M10-Abnahme: Checkliste und
+  Entscheidungsvorlage für einen Menschen.
 
 ## Zusammenarbeit und Qualität
 
