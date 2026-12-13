@@ -16,6 +16,7 @@ durch die vorgesehenen Komponenten, bevor weitere Breite und Tiefe ergänzt
 werden. Ein genauer M1-Termin ist nicht festgelegt.
 
 ## Milestones
+
 siehe auch [Task-Management](task-management.md)
 
 Milestone-Kennungen folgen `M<Zahl>` und bei Bedarf `M<Zahl>.<Zahl>`, zum
@@ -123,5 +124,7 @@ Worktree/Branch aufgeräumt und der Task abgeschlossen. Die verbindliche
 Definition of Done steht in [AGENTS.md](../AGENTS.md).
 
 ## Projekt-Dokumenation und Anweisungen
-unter `docs/` stehen **alle** Anweisungen, Projekt-Vorschriften und Handlungs-Schritte.
-Lies alle Dokumente aus dem Verzeichnis und erzeuge dir einen Überblick zu diesem Projekt!
+
+Unter `docs/` stehen **alle** Anweisungen, Projekt-Vorschriften und
+Handlungs-Schritte. Lies alle Dokumente aus dem Verzeichnis und erzeuge
+dir einen Überblick zu diesem Projekt!

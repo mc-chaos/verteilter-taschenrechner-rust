@@ -53,26 +53,71 @@ rm -rf .agents/skills/omoslim-free-model-config/.git
 
 ## Installierte Skills
 
-| Skill | Herkunft | Zweck | Lizenz |
-|-------|----------|-------|--------|
-| `brainstorming` | extern: `obra/superpowers` | Pflicht vor kreativer Arbeit: Ideen, Anforderungen und Pläne ausarbeiten | MIT |
-| `caveman` | extern: `JuliusBrussee/caveman` | Knapper Antwortstil, alle technischen Fakten bleiben erhalten | Apache-2.0 |
-| `caveman-commit` | extern: `JuliusBrussee/caveman` | Conventional-Commit-Nachricht, auf die Absicht komprimiert | Apache-2.0 |
-| `documentation-writer` | extern: `github/awesome-copilot` | Technische Dokumentation nach dem Diátaxis-Framework | MIT |
-| `gh-cli` | extern: `logicrw/gh-cli-skill` | GitHub-Operationen über die `gh`-CLI | MIT |
-| `judge` | lokal, keine externe Quelle dokumentiert | Judge-Gate: Abnahmekriterien und Nachweisvollständigkeit prüfen | projekteigen |
-| `omoslim-free-model-config` | extern: `yekai1024/omoslim-free-model-config` | Free-Preset von oh-my-opencode-slim mit dem Live-Modellkatalog abgleichen | MIT |
-| `opentelemetry` | extern: `grafana/skills` | Instrumentierung, OTLP-Export, Collector und Backend-Anbindung | Apache-2.0 |
-| `playwright-best-practices` | extern: `currents-dev/playwright-best-practices-skill` | Playwright-Tests: Selektoren, Warten, Flakiness, POM, CI | MIT |
-| `podman-fedora-rootless` | lokal, keine externe Quelle dokumentiert | Rootless Podman auf Fedora: Containerfiles, Compose, SELinux, Netzwerk | unbekannt |
-| `ponytail` | extern: `DietrichGebert/ponytail` | Schlanker Modus: kleinste vollständige Lösung | MIT |
-| `ponytail-audit` | extern: `DietrichGebert/ponytail` | Repo-Audit (Bugs, Sicherheit, Last, fehlende Tests, Bloat) | MIT |
-| `ponytail-debt` | extern: `DietrichGebert/ponytail` | Debt-Ledger aller `shortcut:`-Kommentare | MIT |
-| `project-manager-backlog` | lokal, keine externe Quelle dokumentiert | Aufgaben mit der `backlog`-CLI anlegen, pflegen und prüfen | unbekannt |
-| `pytest-coverage` | extern: `github/awesome-copilot` | pytest mit Coverage ausführen und Lücken bis 100 % schließen | MIT |
-| `systematic-debugging` | extern: `obra/superpowers` | Systematisches Vorgehen bei Bugs, Testfehlern und unerwartetem Verhalten | MIT |
-| `vitest` | extern: `antfu/skills` | Vitest: Konfiguration, Mocking, Coverage, Filter, Fixtures | MIT |
-| `writing-plans` | extern: `obra/superpowers` | Aus Spezifikation oder Anforderungen einen mehrstufigen Plan erstellen | MIT |
+Vollständige Liste aus `skills-lock.json` (Stand: 59 Skills).
+Den Zweck eines Skills beschreibt seine `SKILL.md` unter
+`.agents/skills/<name>/`.
+
+| Skill | Quelle | Lizenz | Scope |
+|---|---|---|---|
+| `ai-agent-security` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `api-design-principles` | wshobson/agents | MIT | upstream |
+| `bash-defensive-patterns` | wshobson/agents | MIT | upstream |
+| `bats-testing-patterns` | wshobson/agents | MIT | upstream |
+| `brainstorming` | obra/superpowers | MIT | upstream |
+| `caveman` | JuliusBrussee/caveman | Apache-2.0 | upstream |
+| `caveman-commit` | JuliusBrussee/caveman | Apache-2.0 | upstream |
+| `code-review-excellence` | wshobson/agents | MIT | upstream |
+| `container-hardening` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `container-scanning` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `docker-compose` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `documentation-writer` | github/awesome-copilot | MIT | upstream |
+| `e2e-testing-patterns` | wshobson/agents | MIT | upstream |
+| `frontend-craft` | sentimony/skills | MIT | upstream |
+| `frontend-design` | anthropics/skills | Apache-2.0 | upstream |
+| `gh-cli` | logicrw/gh-cli-skill | MIT | upstream |
+| `git-guardrails-claude-code` | mattpocock/skills | MIT | upstream |
+| `javascript-testing-patterns` | wshobson/agents | MIT | upstream |
+| `judge` | lokal, keine externe Quelle dokumentiert | projekteigen | project |
+| `k8s-security-policies` | wshobson/agents | MIT | upstream |
+| `linux-administration` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `linux-hardening` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `mcp-server-security` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `modern-javascript-patterns` | wshobson/agents | MIT | upstream |
+| `omoslim-free-model-config` | yekai1024/omoslim-free-model-config | MIT | upstream |
+| `opentelemetry` | grafana/skills | Apache-2.0 | upstream |
+| `playwright-best-practices` | currents-dev/playwright-best-practices-skill | MIT | upstream |
+| `podman` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `podman-fedora-rootless` | lokal, keine externe Quelle dokumentiert | unbekannt | project |
+| `ponytail` | DietrichGebert/ponytail | MIT | upstream |
+| `postgresql-code-review` | github/awesome-copilot | MIT | upstream |
+| `project-manager-backlog` | lokal, keine externe Quelle dokumentiert | unbekannt | project |
+| `pytest-coverage` | github/awesome-copilot | MIT | upstream |
+| `python-code-style` | wshobson/agents | MIT | upstream |
+| `python-configuration` | wshobson/agents | MIT | upstream |
+| `python-design-patterns` | wshobson/agents | MIT | upstream |
+| `python-performance-optimization` | wshobson/agents | MIT | upstream |
+| `python-testing-patterns` | wshobson/agents | MIT | upstream |
+| `rf-appium` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-browser` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-language` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-platynui` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-python-library` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-requests` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-restinstance` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-selenium` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rf-setup` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rust-best-practices` | apollographql/skills | MIT | upstream |
+| `secret-hygiene` | sentimony/skills | MIT | upstream |
+| `secrets-management` | wshobson/agents | MIT | upstream |
+| `shellcheck-configuration` | wshobson/agents | MIT | upstream |
+| `sql-code-review` | github/awesome-copilot | MIT | upstream |
+| `systematic-debugging` | obra/superpowers | MIT | upstream |
+| `tdd` | mattpocock/skills | MIT | upstream |
+| `typescript-advanced-types` | wshobson/agents | MIT | upstream |
+| `vitest` | antfu/skills | MIT | upstream |
+| `web-design-reviewer` | github/awesome-copilot | MIT | upstream |
+| `webapp-testing` | anthropics/skills | Apache-2.0 | upstream |
+| `writing-plans` | obra/superpowers | MIT | upstream |
 
 ## Hinweise
 

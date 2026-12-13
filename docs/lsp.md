@@ -70,8 +70,12 @@ Felder eines Server-Eintrags:
 Ein Eintrag mit `disabled: true` ist die einzige Form, die ohne `command`
 auskommt; sie gilt nur für bereits eingebaute Server.
 
-Die mitgelieferte `opencode.jsonc` im Wurzelverzeichnis enthält beide Formen
-als Beispiel: aktiv ist `true`, der Konfigurationsblock ist auskommentiert.
+Die mitgelieferte `opencode.jsonc` im Wurzelverzeichnis verwendet die
+Objektform und konfiguriert sieben Server (`typescript`, `yaml`, `bash`,
+`json`, `dockerfile`, `markdown`, `rust`); ein auskommentierter
+Beispielblock zeigt zusätzlich die Form mit `pyright` beziehungsweise
+`disabled`. Die Verdrahtung steht in [tools.md](tools.md), Abschnitt
+„Eingerichtete Server in opencode.jsonc".
 
 ## 4. Ablageort
 
@@ -84,10 +88,11 @@ Beide werden zusammengeführt; die Datei unter `.opencode/` hat Vorrang vor der
 Datei im Wurzelverzeichnis.
 
 Für dieses Template ist die Ablage im Wurzelverzeichnis der richtige Ort:
-`.opencode/` ist bis auf drei Ausnahmen von der Versionierung ausgenommen
-(siehe [AGENTS.md](../AGENTS.md), Abschnitt 3, und
-[security.md](security.md)). Die mitgelieferte `opencode.jsonc` wird deshalb
-versioniert und gehört zum Template.
+`.opencode/` ist bis auf die in `.gitignore` ausdrücklich ausgenommenen
+Pfade von der Versionierung ausgenommen (siehe
+[AGENTS.md](../AGENTS.md), Abschnitt 3, und [security.md](security.md)).
+Die mitgelieferte `opencode.jsonc` wird deshalb versioniert und gehört
+zum Template.
 
 Konfigurationsänderungen gelten ohne Neustart; `opencode reload` auf der
 Kommandozeile erzwingt ein Neuladen.

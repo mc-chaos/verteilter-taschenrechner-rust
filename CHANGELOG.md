@@ -82,6 +82,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   concurrent runs with an `flock` (shared Compose project and
   `calc_pgdata` volume), cleans up volumes before and after the run
   unless `--keep-up` is given, and warns when teardown fails.
+- Aligned `docs/SPECS.md` with the Rust implementation (TASK-9):
+  §6 healthchecks now name the `curl` checks from
+  `podman-compose.yml`, §7 names the axum services and their
+  in-process telemetry instead of FastAPI/ASGI, and §9 describes
+  `scripts/doctor.sh` checking `scripts/cargo.sh` in the pinned
+  container instead of a local Python 3.12 environment.
 
 ### Fixed
 
@@ -109,3 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Counted only 2xx Collector responses as accepted in the frontend OTLP
   gateway; non-2xx responses and transport failures now increment
   `failed_spans` instead of the accepted counters.
+- Corrected stale documentation in the M8 review (TASK-9): local-only
+  merge workflow in `README.md`, milestone statuses in
+  `docs/PROJECT.md`, the broken ADR template link, the review vote
+  ablation, the missing Robot Framework example directory, the
+  `opencode.jsonc` server list, and the installed-skills table.

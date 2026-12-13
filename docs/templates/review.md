@@ -2,7 +2,7 @@
 
 ## Auftrag und Umfang
 
-Prüfe {{task-id}} und den zugehörigen Diff: {{dateien-branch-oder-pr}}.
+Prüfe {{task-id}} und den zugehörigen Diff: {{dateien-und-branch}}.
 Lies neben dem Diff auch den berührten Code, Aufrufer, Tests und relevante
 Dokumentation. Verfolge den tatsächlichen Datenfluss und berücksichtige die
 im Projekt belegte erwartete Last.
@@ -41,8 +41,9 @@ im Projekt belegte erwartete Last.
 
 ## Ergebnis und Ablage
 
-Lege das Votum unter `review/{{gate}}/{{task-id}}.md` ab. Verwende ausschließlich
-das Projektschema:
+Lege das Votum als Kommentar mit `--comment` und `--comment-author` im
+Backlog-Task ab; ein gesondertes Votum-Verzeichnis wird nicht geführt.
+Verwende ausschließlich das Projektschema:
 
 - `pass` — keine blockierenden Befunde.
 - `fail` — mindestens ein konkret belegter, noch offener Mangel; mit Datei,

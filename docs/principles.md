@@ -45,7 +45,7 @@ Jede Änderung gehört zu einem Task und hat einen prüfbaren Nachweis. Tasks,
 Dokumentation und Quellen verweisen nachvollziehbar aufeinander. Wer
 implementiert, schwächt keine Tests ab; wer prüft, ist nicht Autor der
 geprüften Änderung. Jede Rolle schreibt ausschließlich in ihren Bereich aus
-[workflow.md](workflow.md#7-schreibhoheit).
+[workflow.md](workflow.md#7-schreibhoheit-der-rollen).
 
 ## Selbstgeschlossenheit
 

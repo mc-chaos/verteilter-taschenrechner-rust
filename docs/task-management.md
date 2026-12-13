@@ -63,12 +63,20 @@ Ein ausführbarer Task hat:
 Unpassende Tasks werden zerlegt. Nach drei erfolglosen Zerlegungsversuchen wird
 der Task blockiert und analysiert.
 
-## Die Ebenen und was eine Ebene nicht sein darf 
-- Milestone: Klar vorab definierte Ziele innerhalb des Projekts; es ist kein einzelner umsetzbarer Task, bündelt aber EPICs.
-- Epic: Ein Epic bündelt ein größeres Ergebnis in Stories; es ist kein einzelner umsetzbarer Task.
-- Story: Eine Story beschreibt ein nutzer- oder fachlich sichtbares Ergebnis innerhalb eines Epics; sie ist kein Implementierungs-Task.
-- Task: Ein Task liefert ein eigenständig prüfbares Ergebnis für eine Story oder direkt für ein Epic; er ist keine Sammelstelle für mehrere unabhängige Ergebnisse.
-- Subtask: Ein Subtask zerlegt einen Task in einen kleineren Arbeitsschritt; er ist kein eigenständiger Ersatz für das übergeordnete Ergebnis.
+## Die Ebenen und was eine Ebene nicht sein darf
+
+- Milestone: Klar vorab definierte Ziele innerhalb des Projekts; es ist
+  kein einzelner umsetzbarer Task, bündelt aber EPICs.
+- Epic: Ein Epic bündelt ein größeres Ergebnis in Stories; es ist kein
+  einzelner umsetzbarer Task.
+- Story: Eine Story beschreibt ein nutzer- oder fachlich sichtbares
+  Ergebnis innerhalb eines Epics; sie ist kein Implementierungs-Task.
+- Task: Ein Task liefert ein eigenständig prüfbares Ergebnis für eine
+  Story oder direkt für ein Epic; er ist keine Sammelstelle für mehrere
+  unabhängige Ergebnisse.
+- Subtask: Ein Subtask zerlegt einen Task in einen kleineren
+  Arbeitsschritt; er ist kein eigenständiger Ersatz für das
+  übergeordnete Ergebnis.
 
 ## Tasks, Entscheidungen und Dokumentation
 
