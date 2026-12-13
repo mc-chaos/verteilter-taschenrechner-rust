@@ -1,0 +1,109 @@
+---
+# GitHub-Actions-Abbildung der verbindlichen lokalen Prüfungen aus
+# AGENTS.md ("Rust-Toolchain") und docs/quality.md. Die lokalen Gates
+# bleiben maßgeblich; dieser Workflow spiegelt sie für Push und Pull
+# Request.
+#
+# Nicht abgebildet: die Playwright-E2E-Suite (scripts/run-e2e.sh). Sie
+# braucht den vollständigen Podman-Compose-Stack und lokale Zugangsdaten,
+# die nicht in den Workflow gehören.
+#
+# Keine Secrets: Der Workflow liest nur das Repository und öffentliche
+# Images. Alle Werkzeuge sind gepinnt (Action per Commit-SHA, Image per Tag).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MARKDOWNLINT_VERSION: "0.49.1"
+  RUST_TOOLCHAIN_IMAGE: localhost/calc-rust-toolchain:1.100.1
+
+jobs:
+  lint:
+    name: Lint (Shell, YAML, Markdown, Links)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Lint-Werkzeuge installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck yamllint
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/*
+      - name: Yamllint
+        run: yamllint .
+      - name: markdownlint-cli projektlokal installieren
+        run: >
+          npm install --no-save
+          --prefix "${RUNNER_TEMP}/markdownlint"
+          "markdownlint-cli@${MARKDOWNLINT_VERSION}"
+      - name: Markdown-Lint (Baseline)
+        run: |
+          export PATH="${RUNNER_TEMP}/markdownlint/node_modules/.bin:${PATH}"
+          scripts/check-markdownlint.sh
+      - name: Relative Links prüfen
+        run: python3 scripts/check-relative-links.py
+
+  unit:
+    name: Unit-Tests (bats)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: bats und PyYAML installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bats python3-yaml
+      - name: bats tests/unit
+        run: bats tests/unit
+
+  rust:
+    name: Rust (fmt, clippy, test) und doctor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Podman bereitstellen
+        run: |
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends podman
+          fi
+      - name: Toolchain-Image bauen
+        run: >
+          podman build
+          -t "${RUST_TOOLCHAIN_IMAGE}"
+          -f .tools/rust-toolchain.Containerfile
+          .tools/
+      - name: Formatierung
+        run: scripts/cargo.sh fmt --all -- --check
+      - name: Clippy
+        run: scripts/cargo.sh clippy --workspace --all-targets -- -D warnings
+      - name: Workspace-Tests
+        run: scripts/cargo.sh test --workspace
+      - name: Integrationstests
+        run: scripts/cargo.sh test --manifest-path tests/Cargo.toml
+      - name: Git-Hooks installieren
+        run: bash .githooks/autohook.sh install
+      - name: doctor.sh
+        run: scripts/doctor.sh
