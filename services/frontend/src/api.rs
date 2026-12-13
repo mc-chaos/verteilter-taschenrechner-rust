@@ -159,6 +159,7 @@ async fn calculate_handler(
         .get("traceparent")
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
+    let trace_parent = traceparent.as_deref().and_then(TraceParent::parse);
     let mut request_metrics = RequestGuard::new();
 
     let parsed: Value = match serde_json::from_slice(&body) {
@@ -268,11 +269,12 @@ async fn calculate_handler(
             request_metrics.set_outcome(RequestOutcome::Ok);
             let link = TraceParent::parse(&stream.traceparent)
                 .map(|trace| SpanLink::from_traceparent(&trace));
-            telemetry::record_result_consume(
+            telemetry::record_result_consume_in_trace(
                 &stream.calculation_id,
                 &stream.result,
                 mq_wait_ms,
                 link,
+                trace_parent.as_ref(),
             );
             let body = format!(
                 "{{\"calculation_id\":{},\"operand_a\":{},\"operator\":{},\"operand_b\":{},\"result\":{},\"created_at\":{}}}",
@@ -301,11 +303,15 @@ async fn calculate_handler(
 }
 
 /// Behandelt `GET /api/history`.
-async fn history_handler(State(state): State<AppState>) -> Response {
+async fn history_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(reader) = &state.history_reader else {
         return detail_response(StatusCode::SERVICE_UNAVAILABLE, HISTORY_UNBOUND_DETAIL);
     };
-    match reader.latest().await {
+    let trace_parent = headers
+        .get("traceparent")
+        .and_then(|value| value.to_str().ok())
+        .and_then(TraceParent::parse);
+    match reader.latest_with_trace(trace_parent.as_ref()).await {
         Ok(entries) => {
             let items: Vec<String> = entries.iter().map(entry_json).collect();
             json_response(

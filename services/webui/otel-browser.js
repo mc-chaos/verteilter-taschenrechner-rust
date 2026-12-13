@@ -20,6 +20,27 @@ export function createTraceContext(parentContext = null) {
   return { traceId, spanId, parentSpanId, traceparent: `00-${traceId}-${spanId}-01` };
 }
 
+// Aktueller Trace der WebUI. Jeder Request ohne expliziten Parent läuft darunter.
+let currentParentContext = null;
+
+export function setCurrentTraceContext(context) {
+  currentParentContext = context
+    ? { traceId: context.traceId, parentSpanId: context.parentSpanId || "" }
+    : null;
+}
+
+export function currentTraceContext() {
+  return currentParentContext;
+}
+
+// Tauscht die TraceID global aus: alle folgenden Requests laufen unter der
+// neuen Trace, bis die nächste Berechnung wieder eine neue anstößt.
+export function startNewTrace() {
+  const context = createTraceContext(null);
+  setCurrentTraceContext({ traceId: context.traceId, parentSpanId: "" });
+  return context;
+}
+
 export function readInitialPageTraceContext(doc = document) {
   const meta = doc.querySelector('meta[name="otel-traceparent"]');
   const content = (meta?.getAttribute("content") || "").trim().toLowerCase();
@@ -83,6 +104,20 @@ async function postJson(path, payload, traceparent = null) {
   });
 }
 
+// Ein Export gilt nur als angenommen, wenn der Gateway mit 2xx antwortet.
+async function ensureAccepted(signal, response) {
+  if (!response.ok) {
+    throw new Error(`${signal}-Export wurde mit HTTP ${response.status} abgelehnt.`);
+  }
+  return response;
+}
+
+// Ein fehlgeschlagener Export darf die UI nicht brechen, aber auch nicht
+// verschwinden: Er wird mit Signal und Fehler auf der Konsole gemeldet.
+function reportExportFailure(signal, error) {
+  console.warn(`OTel-Export fehlgeschlagen (${signal}):`, error);
+}
+
 async function exportSpans(traceparent, spans) {
   const response = await postJson(
     "/otel/v1/traces",
@@ -96,9 +131,7 @@ async function exportSpans(traceparent, spans) {
     },
     traceparent,
   );
-  if (!response.ok) {
-    throw new Error("Der Browser-Span wurde nicht angenommen.");
-  }
+  return ensureAccepted("Span", response);
 }
 
 export function exportBrowserMetric(name, value, attributes = []) {
@@ -124,7 +157,9 @@ export function exportBrowserMetric(name, value, attributes = []) {
         ],
       },
     ],
-  }).catch(() => undefined);
+  })
+    .then((response) => ensureAccepted("Metrik", response))
+    .catch((error) => reportExportFailure("Metrik", error));
 }
 
 export function exportBrowserLog(severityText, severityNumber, bodyText, traceContext = null) {
@@ -148,7 +183,9 @@ export function exportBrowserLog(severityText, severityNumber, bodyText, traceCo
         scopeLogs: [{ scope: { name: SERVICE_NAME }, logRecords: [logRecord] }],
       },
     ],
-  }).catch(() => undefined);
+  })
+    .then((response) => ensureAccepted("Log", response))
+    .catch((error) => reportExportFailure("Log", error));
 }
 
 function describeRequest(input, options) {
@@ -172,7 +209,7 @@ function httpAttributes(method, path) {
 }
 
 export async function withInteractionSpan(name, fn, parentContext = null) {
-  const context = createTraceContext(parentContext);
+  const context = createTraceContext(parentContext ?? currentParentContext);
   const startTimeUnixNano = unixNanoNow();
   const pendingSpans = [];
   const interactionContext = { traceId: context.traceId, parentSpanId: context.spanId, pendingSpans };
@@ -189,7 +226,7 @@ export async function withInteractionSpan(name, fn, parentContext = null) {
       1,
     );
     void exportSpans(context.traceparent, [interactionSpan, ...pendingSpans]).catch(
-      () => undefined,
+      (error) => reportExportFailure("Span", error),
     );
 
     const durationMs = Number(BigInt(endTimeUnixNano) - BigInt(startTimeUnixNano)) / 1_000_000;
@@ -204,7 +241,7 @@ export async function withInteractionSpan(name, fn, parentContext = null) {
 }
 
 export async function tracedFetch(input, options = {}, spanName = "webui.request", parentContext = null) {
-  const context = createTraceContext(parentContext);
+  const context = createTraceContext(parentContext ?? currentParentContext);
   const headers = new Headers(options.headers);
   headers.set("traceparent", context.traceparent);
   const startTimeUnixNano = unixNanoNow();
@@ -228,7 +265,9 @@ export async function tracedFetch(input, options = {}, spanName = "webui.request
     if (parentContext?.pendingSpans) {
       parentContext.pendingSpans.push(span);
     } else {
-      void exportSpans(context.traceparent, [span]).catch(() => undefined);
+      void exportSpans(context.traceparent, [span]).catch((error) =>
+        reportExportFailure("Span", error),
+      );
     }
   }
 }

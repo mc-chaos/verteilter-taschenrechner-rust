@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { submitCalculation } from "./support";
+import {
+  OPERATORS,
+  expectedResult,
+  randomOperandPair,
+  submitCalculation,
+} from "./support";
 
 // docs/testing.md (End-to-End): `+`, `-`, `*`, `/`, Dezimalgenauigkeit sowie
 // mehr als zehn Berechnungen.
@@ -66,4 +71,24 @@ test.describe("Berechnungen über die WebUI", () => {
       expect(await page.locator("#records-body li").first().innerText()).toBe(firstBefore);
     }
   });
+});
+
+// AC1 der M10-Abnahme: vier Durchläufe, je einer der vier Grundrechner, mit
+// zufälligen ganzzahligen Operanden im gültigen Wertebereich (docs/SPECS.md
+// §2). Das erwartete Ergebnis wird unabhängig von der WebUI exakt dezimal
+// berechnet und auf zehn Nachkommastellen mit ROUND_HALF_UP quantisiert; es
+// ist damit keine Kopie der Implementierung, sondern der fachliche Vertrag.
+test.describe("Randomisierte Durchläufe je Operator", () => {
+  for (const operator of OPERATORS) {
+    test(`Durchlauf ${operator} mit zufälligen Operanden`, async ({ page }) => {
+      await page.goto("/");
+
+      const [operandA, operandB] = randomOperandPair(operator);
+      await submitCalculation(page, String(operandA), operator, String(operandB));
+
+      await expect(page.locator("#current-result")).toHaveText(
+        expectedResult(operandA, operator, operandB),
+      );
+    });
+  }
 });

@@ -37,7 +37,6 @@ Ziele:
   Datenbank und Redis-Verarbeitung.
 - Dokumentation, Hooks, Tests, lokale Umgebung und Aufgabenverwaltung bleiben
   reproduzierbar und im lokalen Repository-Workflow prüfbar.
-- 
 
 Nicht-Ziele:
 
@@ -379,11 +378,14 @@ Anwendungsdatensätze werden nur nach fachlicher Validierung gespeichert.
 
 ## 6. Container-Topologie und Härtung
 
-Zwei isolierte Bridge-Netze:
+Drei isolierte Bridge-Netze:
 
 - `edge_net`: nur `webui` und `frontend`.
 - `core_net`: `frontend`, `backend`, `db`, `mq`, `otel-collector`,
   `oteltui`.
+- `metrics_net` (intern, `172.30.77.0/24`): nur `webui` und
+  `otel-collector` für den `stub_status`-Scrape auf `/nginx_status`;
+  kein Host-Port.
 
 Nur `webui` bindet den Host-Port an Loopback: standardmäßig
 `http://localhost:8080`, intern Port `8080`. Andere Container haben keine
@@ -391,12 +393,12 @@ Host-Port-Bindung.
 
 | Dienst | Image/Version gemäß Referenz | Interner Port | Netz | Healthcheck/Abhängigkeiten |
 |---|---|---|---|---|
-| `webui` | unprivilegiertes Nginx `1.27.5-alpine-otel` | `8080` | `edge_net` | `/healthz`; kein Compose-Healthcheck; wartet auf gesundes Frontend |
+| `webui` | unprivilegiertes Nginx `1.27.5-alpine-otel` | `8080` | `edge_net`, `metrics_net` | `/healthz`; kein Compose-Healthcheck; wartet auf gesundes Frontend |
 | `frontend` | Compose-Build (`services/frontend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8000`, TCP-Relay `4317` | beide Netze | `curl -fsS --max-time 2 http://localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
 | `backend` | Compose-Build (`services/backend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8001` | `core_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
 | `db` | Compose-Build aus `services/db`; PostgreSQL `16.6-bookworm` mit `pg_otel` | `5432` | `core_net` | `pg_isready`; Intervall 10 s, Timeout 5 s, 12 Versuche, Startfrist 10 s; Named Volume `calc_pgdata` |
 | `mq` | Redis `7.4.1-alpine` | `6379` | `core_net` | authentifiziertes `PING`; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 5 s |
-| `otel-collector` | Collector Contrib `0.114.0` | `4317`, `4318`, `13133`, `8888` | `core_net` | Healthcheck-Erweiterung auf `13133`, kein Compose-Healthcheck; wartet auf DB und Redis gesund, `oteltui` gestartet |
+| `otel-collector` | Collector Contrib `0.114.0` | `4317`, `4318`, `13133`, `8888` | `core_net`, `metrics_net` | Healthcheck-Erweiterung auf `13133`, kein Compose-Healthcheck; wartet auf DB und Redis gesund, `oteltui` gestartet |
 | `oteltui` | `otel-tui` `v0.7.6` | intern `4317` | `core_net` | interaktives TTY; kein Compose-Healthcheck und kein Host-Port |
 
 Der Referenz-Entwurf nennt für PostgreSQL auch ein Alpine-Image; das
@@ -433,12 +435,18 @@ in Abschnitt 13 eingeordnet. Browser-, Nginx- und SQL-Spans,
 Infrastrukturmetriken sowie Browser- und PostgreSQL-Logs gehen über
 OpenTelemetry/OTLP zum Collector und von dort zu `oteltui`. Die
 Anwendungs-Spans und -metriken von Frontend und Backend entstehen dagegen
-in-process (`telemetry.rs`, `snapshot()`) und werden derzeit nicht per OTLP
-exportiert; der OTLP-Gateway des Frontends leitet eingehende Signale
-lediglich weiter und zählt angenommene beziehungsweise fehlgeschlagene
-Spans.
+in-process (`telemetry.rs`, `snapshot()`) und werden zusätzlich per
+OTLP/gRPC exportiert: `crates/calc-core/src/otlp.rs` (`calc_core::otlp`)
+baut je Dienst die Exporter für Traces, Metriken und Logs auf, beide
+`main.rs` starten ihn beim Prozessstart, und `telemetry.rs` leitet
+Zähler, Histogramme, Spans und Logs dorthin weiter. Endpunkt ist
+`OTEL_EXPORTER_OTLP_ENDPOINT` (Standard und Compose-Wert
+`http://otel-collector:4317`). Der OTLP-Gateway des Frontends leitet
+eingehende Signale außerdem weiter und zählt angenommene beziehungsweise
+fehlgeschlagene Spans.
 
-Collector-Endpunkte ausschließlich in `core_net`:
+Collector-Endpunkte in `core_net` (der Collector hängt zusätzlich
+im `metrics_net` für den Nginx-Scrape):
 
 - OTLP/gRPC `otel-collector:4317`
 - OTLP/HTTP `otel-collector:4318`
@@ -447,7 +455,8 @@ Collector-Endpunkte ausschließlich in `core_net`:
 
 Collector-Konfiguration:
 
-- Receiver: OTLP/gRPC und OTLP/HTTP, PostgreSQL, Redis.
+- Receiver: OTLP/gRPC und OTLP/HTTP, PostgreSQL, Redis, Nginx
+  (`stub_status` über `metrics_net`), `spanmetrics`.
 - Prozessoren: `memory_limiter` (Prüfintervall 1 s, Limit 128 MiB,
   Spike-Limit 32 MiB), `filter/drop_healthz`, `batch` (Timeout 5 s,
   Batchgröße 512).
@@ -478,8 +487,9 @@ Collector-Konfiguration:
 Die Rust-Dienste (axum) erzeugen keine Spans für `/otel/**` und
 `/healthz`; ihre Anwendungs-Spans entstehen in-process
 (`services/backend/src/telemetry.rs` beziehungsweise
-`services/frontend/src/telemetry.rs`) und werden derzeit nicht per OTLP
-exportiert. OTLP-Ingest-Weiterleitungen werden ebenfalls nicht
+`services/frontend/src/telemetry.rs`) und werden zusätzlich per
+OTLP/gRPC exportiert (`crates/calc-core/src/otlp.rs`, Start in beiden
+`main.rs`). OTLP-Ingest-Weiterleitungen werden ebenfalls nicht
 instrumentiert. Backend- und Frontend-Service-Spans tragen die
 Service-Namen aus der Tabelle.
 
@@ -580,6 +590,7 @@ Zustände und Texte:
   ```text
   default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
   ```
+
 - Statische Assets kommen nur aus dem WebUI-Image; nicht vorhandene Dateien
   erhalten `404`.
 - `/api/` wird an `frontend:8000/api/` weitergeleitet, mit Rate-Limit
@@ -622,7 +633,12 @@ Zustände und Texte:
   Konfiguration und löst bei laufendem Collector validiertes Live-Reload aus.
 
 Im Rust-Projekt gelten die durch `AGENTS.md` festgelegten Cargo- und
-Doctor-Befehle.
+Doctor-Befehle. Das Rust-Toolchain-Containerimage ist festgelegt:
+`scripts/cargo.sh` nutzt standardmäßig
+`localhost/calc-rust-toolchain:1.100.1` (per `RUST_TOOLCHAIN_IMAGE`
+überschreibbar; Basis `rust:1.100.1` laut
+`.tools/rust-toolchain.Containerfile`). Der Startbefehl für den fertigen
+Compose-Stack ist `scripts/stack-up.sh` (siehe oben).
 
 ### Hooks
 
@@ -735,8 +751,6 @@ Verbindliche Entscheidungen:
   Stream-Publikation ist nicht festgelegt.
 - Ein gesondertes SOAP-Antwortgrößenlimit ist nicht festgelegt.
 - Eine Coverage-Mindestschwelle ist nicht festgelegt.
-- Das Rust-Toolchain-Containerimage und dessen Version sind nicht festgelegt.
-- Ein Startbefehl für den fertigen Rust-Compose-Stack ist nicht festgelegt.
 - Ein spezielles Fehlerformat für nicht abgefangene Datenbankfehler im
   Verlauf ist nicht festgelegt.
 - Konkrete Rust-Testdateinamen und Playwright-Ausführung für den Rust-Stack

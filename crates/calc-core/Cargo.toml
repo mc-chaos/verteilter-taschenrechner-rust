@@ -11,3 +11,6 @@ path = "src/lib.rs"
 num-bigint = "0.4.8"
 quick-xml = "=0.37.2"
 uuid = "=1.11.0"
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace", "metrics", "logs"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "metrics", "logs"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["grpc-tonic", "trace", "metrics", "logs"] }

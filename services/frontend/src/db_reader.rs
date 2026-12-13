@@ -4,6 +4,8 @@ use async_trait::async_trait;
 use deadpool_postgres::{Config as PgConfig, Pool, Runtime as PgRuntime};
 use tokio_postgres::NoTls;
 
+use calc_core::otel::{sqlcommenter_comment, TraceParent};
+
 use crate::ports::{HistoryEntry, HistoryError, HistoryReader};
 
 /// SQL für die zehn neuesten Einträge (docs/SPECS.md §3/§5): sortiert nach
@@ -39,10 +41,22 @@ impl PostgresHistoryReader {
 #[async_trait]
 impl HistoryReader for PostgresHistoryReader {
     async fn latest(&self) -> Result<Vec<HistoryEntry>, HistoryError> {
+        self.latest_with_trace(None).await
+    }
+
+    async fn latest_with_trace(
+        &self,
+        traceparent: Option<&TraceParent>,
+    ) -> Result<Vec<HistoryEntry>, HistoryError> {
         let client = self.pool.get().await.map_err(|err| {
             HistoryError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
         })?;
-        let rows = client.query(LATEST_QUERY, &[]).await.map_err(|err| {
+        let mut query = String::from(LATEST_QUERY);
+        if let Some(traceparent) = traceparent {
+            query.push(' ');
+            query.push_str(&sqlcommenter_comment(traceparent));
+        }
+        let rows = client.query(query.as_str(), &[]).await.map_err(|err| {
             HistoryError::new(format!("Verlauf konnte nicht gelesen werden: {err}"))
         })?;
         Ok(rows

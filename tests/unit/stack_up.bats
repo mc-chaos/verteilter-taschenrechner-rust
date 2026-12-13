@@ -4,18 +4,22 @@
 # Frameworks: bats, git
 #
 # M6/TASK-7 (Devil-Auflage): Ein bestehendes Named Volume calc_pgdata
-# durchlaeuft den Init-Hook nie. Fehlen dann pg_otel oder die Monitor-Rolle,
-# darf stack-up.sh nicht still weiterlaufen, sondern muss fail-fast mit einer
-# deutschen FEHLER-Meldung auf scripts/stack-down.sh --volumes verweisen.
+# durchlaeuft den Init-Hook nie. Fehlen dann pg_otel, die Monitor-Rolle oder
+# ihre pg_monitor-Mitgliedschaft, darf stack-up.sh nicht still weiterlaufen,
+# sondern muss fail-fast mit einer deutschen FEHLER-Meldung auf
+# scripts/stack-down.sh --volumes verweisen.
 # Die Rolle allein genuegt nicht: auch der Login der Monitor-Rolle mit
 # OTEL_MONITOR_PASSWORD muss geprueft werden, sonst bleibt eine Rolle mit
 # falschem Passwort stumm kaputt.
 #
 # Verhaltenstest ohne echte Container: podman-compose, podman, curl und psql
 # sind Stubs ueber PATH. Die Stubs unterscheiden zwischen der Zustandsabfrage
-# (pg_otel/Rolle) und dem Login der Monitor-Rolle. Der Login-Stub entscheidet
-# wie eine echte Datenbank anhand von PGPASSWORD, nicht anhand der Argumente:
-#   DB_STATE              Zeilen der Zustandsabfrage (Standard: leer = fehlt)
+# (pg_otel/Rolle/pg_monitor-Mitgliedschaft) und dem Login der Monitor-Rolle.
+# Der Login-Stub entscheidet wie eine echte Datenbank anhand von PGPASSWORD,
+# nicht anhand der Argumente:
+#   DB_STATE              Felder der Zustandsabfrage
+#                         pg_otel|Rolle|pg_monitor-Mitgliedschaft
+#                         (Standard: leer = fehlt)
 #   MONITOR_ROLE_PASSWORD in der DB gespeichertes Passwort der Rolle
 #                         (Standard: dummy)
 #   LOGIN_MARKER          Datei, die bei jedem Login-Versuch angelegt wird
@@ -109,7 +113,7 @@ teardown() {
 }
 
 @test "M6-T7: stack-up.sh meldet Erfolg, wenn pg_otel, Monitor-Rolle und Login vorhanden sind" {
-  run env -u PGPASSWORD PATH="$STUB_BIN:$PATH" DB_STATE='1|1' \
+  run env -u PGPASSWORD PATH="$STUB_BIN:$PATH" DB_STATE='1|1|1' \
     LOGIN_MARKER="$FAKE/login" bash "$FAKE/scripts/stack-up.sh" --timeout 1
   [ "$status" -eq 0 ] \
     || { fail "stack-up.sh endete mit $status statt 0: $output"; return 1; }
@@ -124,7 +128,7 @@ teardown() {
 @test "M6-T7: stack-up.sh bricht ab, wenn der Login der Monitor-Rolle fehlschlaegt" {
   # Die Rolle in der DB hat ein anderes Passwort als config/local-secrets.conf
   # (dummy): der Login scheitert an der Passwortpruefung, nicht an Argumenten.
-  run env -u PGPASSWORD PATH="$STUB_BIN:$PATH" DB_STATE='1|1' \
+  run env -u PGPASSWORD PATH="$STUB_BIN:$PATH" DB_STATE='1|1|1' \
     MONITOR_ROLE_PASSWORD=dummy-role bash "$FAKE/scripts/stack-up.sh" --timeout 1
   [ "$status" -ne 0 ] \
     || { fail "stack-up.sh lief trotz fehlgeschlagenem Login der Monitor-Rolle erfolgreich durch"; return 1; }
@@ -134,4 +138,20 @@ teardown() {
     || { fail "FEHLER-Meldung weist nicht auf scripts/stack-down.sh --volumes hin: $output"; return 1; }
   ! grep -qF 'Stack ist bereit' <<<"$output" \
     || { fail "stack-up.sh meldet den Stack trotz fehlgeschlagenem Monitor-Login als bereit"; return 1; }
+}
+
+@test "M6-T7: stack-up.sh bricht ab, wenn die pg_monitor-Mitgliedschaft fehlt" {
+  # pg_otel und Rolle sind da, die Mitgliedschaft in pg_monitor nicht: ohne
+  # sie sieht der Collector keine PostgreSQL-Metriken. Das dritte Feld der
+  # Zustandsabfrage muss deshalb allein schon abbrechen.
+  run env -u PGPASSWORD PATH="$STUB_BIN:$PATH" DB_STATE='1|1|0' \
+    bash "$FAKE/scripts/stack-up.sh" --timeout 1
+  [ "$status" -ne 0 ] \
+    || { fail "stack-up.sh lief trotz fehlender pg_monitor-Mitgliedschaft erfolgreich durch"; return 1; }
+  grep -qF 'pg_monitor-Mitgliedschaft' <<<"$output" \
+    || { fail "stack-up.sh nennt die fehlende pg_monitor-Mitgliedschaft nicht: $output"; return 1; }
+  grep -qF 'scripts/stack-down.sh --volumes' <<<"$output" \
+    || { fail "FEHLER-Meldung weist nicht auf scripts/stack-down.sh --volumes hin: $output"; return 1; }
+  ! grep -qF 'Stack ist bereit' <<<"$output" \
+    || { fail "stack-up.sh meldet den Stack trotz fehlender pg_monitor-Mitgliedschaft als bereit"; return 1; }
 }

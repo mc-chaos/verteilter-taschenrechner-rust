@@ -13,13 +13,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GIT_ROOT="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
-COMMON_DIR="$(git -C "${GIT_ROOT}" rev-parse --git-common-dir)"
-case "${COMMON_DIR}" in
-  /*) ;;
-  *) COMMON_DIR="${GIT_ROOT}/${COMMON_DIR}" ;;
-esac
-MAIN_ROOT="$(cd "${COMMON_DIR}/.." && pwd -P)"
-readonly SCRIPT_DIR GIT_ROOT MAIN_ROOT
+readonly SCRIPT_DIR GIT_ROOT
 readonly CONFIG="${GIT_ROOT}/services/otel/otel-collector-config.yaml"
 readonly OVERLAY_CONFIG="${GIT_ROOT}/services/otel/runtime/otel-collector-overlay.yaml"
 readonly RELOAD_SCRIPT="${GIT_ROOT}/scripts/reload-otel-collector.sh"
@@ -28,7 +22,7 @@ readonly ACTIVE_PATTERN="^[[:space:]]*- ${OTEL_MCP_LINE}[[:space:]]*\$"
 readonly COMMENTED_PATTERN="^[[:space:]]*# - ${OTEL_MCP_LINE}[[:space:]]*\$"
 
 # 100 % projektlokal: kein System-Temp, keine verstreuten Artefakte.
-export TMPDIR="${MAIN_ROOT}/tmp"
+export TMPDIR="${GIT_ROOT}/tmp"
 mkdir -p "${TMPDIR}"
 
 usage() {

@@ -29,9 +29,17 @@ Der Workflow in `.github/workflows/ci.yml` ist eine
 **inaktive Vorbereitung**, keine laufende CI: Das
 Projekt hat kein Remote-Repository, daher kann der
 Workflow hier weder bei Push noch bei Pull Request
-laufen. Er spiegelt die verbindlichen lokalen
-Prüfungen — maßgeblich bleiben die lokalen Gates
-oben, nicht ein späterer Workflow-Lauf. Auslöser
+laufen. Er spiegelt die Pflichtprüfungen oben
+(Pflichtbefehle vor dem Merge) — maßgeblich bleiben
+die lokalen Gates oben, nicht ein späterer Workflow-Lauf.
+Zusätzlich enthält nur der Job `lint` zwei Prüfungen,
+die **nicht** in der Pflichtbefehlsliste oben stehen
+(`scripts/check-markdownlint.sh` und
+`python3 scripts/check-relative-links.py`): Sie sind
+keine verbindlichen lokalen Pflichtbefehle vor dem
+Merge, sondern werden lokal nur manuell ausgeführt,
+wenn sie gebraucht werden (für die menschliche Abnahme
+siehe [abnahme.md](abnahme.md), Schritt 1). Auslöser
 wären `push`, `pull_request` und `workflow_dispatch`;
 die Berechtigung ist auf `contents: read` begrenzt,
 Actions sind per Commit-SHA gepinnt, und der Workflow
@@ -52,26 +60,27 @@ Zugangsdaten aus `config/local-secrets.conf`; beides
 gehört nicht in einen Workflow und wird nicht durch
 Platzhalter oder Secrets im Repository ersetzt.
 
-### Markdownlint-Baseline (22)
+### Markdownlint-Baseline (0 im Skript, Ist: 0)
 
 `scripts/check-markdownlint.sh` prüft alle
 versionierten Markdown-Dateien (`git ls-files` mit
 `*.md`, ausgenommen `backlog/` und `.agents/`) gegen
 `.markdownlint.yaml` und verlangt `markdownlint` im
-`PATH`. Die Baseline von **22 Befunden** ist eine
-Obergrenze: weniger ist erlaubt, mehr lässt den Lauf
-fehlschlagen. Die 22 setzen sich zusammen aus
-19× MD013 in `CHANGELOG.md`, 2× in `docs/SPECS.md`
-(MD009, MD031) und 1× MD013 in `AGENTS.md`.
+`PATH`. Die im Skript gesetzte Baseline beträgt
+**0 Befunde** (`BASELINE=0` in
+`scripts/check-markdownlint.sh:16`); der Ist-Befund
+ist ebenfalls 0. Jeder neue Befund lässt den Lauf
+fehlschlagen. Alle früheren Befunde sind behoben
+(19× MD013 in `CHANGELOG.md`, MD009/MD031 in
+`docs/SPECS.md`, 1× MD013 in `AGENTS.md`; siehe
+F-25 in [findings.md](findings.md)).
 
 Aktualisierung der Baseline: Befunde zuerst beheben.
-Sinkt die Zahl dauerhaft, `BASELINE` und die
-Aufschlüsselung im Kommentar des Skripts gemeinsam
-senken. Eine Anhebung ist nur für einen beabsichtigten,
-nicht behebbaren Befund zulässig — dann denselben
-Kommentar mit der neuen Aufschlüsselung mitführen.
-Die Baseline nie still anheben, um einen Lauf grün
-zu bekommen.
+Eine Anhebung ist nur für einen beabsichtigten,
+nicht behebbaren Befund zulässig — dann `BASELINE`
+und die Aufschlüsselung im Kommentar des Skripts
+gemeinsam mitführen. Die Baseline nie still
+anheben, um einen Lauf grün zu bekommen.
 
 ### Link-Check
 
@@ -80,13 +89,22 @@ die Python-Standardbibliothek. Geprüft werden alle
 versionierten Markdown-Dateien außer `.agents/`
 (`backlog/` ist eingeschlossen): Inline-Links,
 Bilder und Referenzdefinitionen, aufgelöst relativ
-zum Verzeichnis der Quelldatei. Absolute URLs,
-`mailto:`/`tel:` und reine Anker werden übersprungen;
-Codeblöcke werden nicht ausgewertet. An Fragment und
-Abfrage (`#…`, `?…`) wird abgeschnitten, geprüft wird
-also nur, ob die Zieldatei existiert — nicht, ob ein
-Anker darin existiert. Jeder gebrochene Link führt
-zu Exit `1`.
+zum Verzeichnis der Quelldatei — einschließlich
+`<…>`-Ziele und Link-Titel, die vor der Prüfung
+abgetrennt werden. Absolute URLs, `mailto:`/`tel:`
+und reine Anker (`#…`) werden übersprungen;
+Codeblöcke werden nicht ausgewertet. Eine Abfrage
+(`?…`) wird abgetrennt. Bei `datei#anker` mit
+Markdown-Ziel wird der Anker zusätzlich gegen die
+Überschriften-Slugs des Zieldokuments geprüft
+(GitHub-Schreibweise; duplizierte Überschriften
+erhalten eine angehängte Nummer). Ein fehlender
+Anker ist ebenso ein gebrochener Link wie eine
+fehlende Zieldatei und führt zu Exit `1`. Abgedeckt
+sind diese Fälle durch 10 Bats-Fälle in
+`tests/unit/check_relative_links.bats` — darunter
+die Gegenprobe, dass ein Anker auf `b.md#fehlt`
+scheitert, obwohl die Zieldatei existiert.
 
 ## Git-Hooks
 

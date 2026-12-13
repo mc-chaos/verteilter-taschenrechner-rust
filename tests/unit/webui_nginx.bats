@@ -100,6 +100,27 @@ setup() {
     || fail "/healthz darf nicht an das Frontend weitergeleitet werden" || return 1
 }
 
+@test "AC8: /nginx_status erlaubt nur das Metrik-Netz und verweigert sonst" {
+  local pattern='location[[:space:]]*=[[:space:]]*/nginx_status'
+  assert_location_matches "$pattern" 'stub_status' || return 1
+  assert_location_matches "$pattern" 'allow[[:space:]]+172\.30\.77\.0/24' || return 1
+  assert_location_matches "$pattern" 'deny[[:space:]]+all' || return 1
+  assert_location_matches "$pattern" 'access_log off' || return 1
+
+  local block allow_line deny_line
+  block="$(location_block "$pattern")"
+  [ -n "$block" ] || { fail "location /nginx_status fehlt"; return 1; }
+  # Reihenfolge zaehlt: allow muss vor deny all stehen, sonst wird das
+  # Metrik-Netz trotz allow verworfen.
+  allow_line="$(grep -nE 'allow[[:space:]]+172\.30\.77\.0/24' <<<"$block" | cut -d: -f1)"
+  deny_line="$(grep -nE 'deny[[:space:]]+all' <<<"$block" | cut -d: -f1)"
+  [ -n "$allow_line" ] && [ -n "$deny_line" ] && [ "$allow_line" -lt "$deny_line" ] \
+    || { fail "allow 172.30.77.0/24 muss vor deny all stehen"; return 1; }
+  # Keine pauschale Freigabe.
+  ! grep -qE 'allow[[:space:]]+(all|0\.0\.0\.0/0)' <<<"$block" \
+    || { fail "/nginx_status ist pauschal freigegeben"; return 1; }
+}
+
 @test "AC9: HTML ist no-store, Assets no-cache, etag und if_modified_since off" {
   assert_nginx_matches 'Cache-Control[[:space:]]+"?no-store' || return 1
   assert_nginx_matches 'Cache-Control[[:space:]]+"?no-cache' || return 1

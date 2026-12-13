@@ -15,7 +15,7 @@
 #   - services/db/01-init.sh: exakt das Schema aus docs/SPECS.md §5.
 #   - podman-compose.yml: db mountet calc_pgdata:/var/lib/postgresql/data
 #     und das Init-Skript nach /docker-entrypoint-initdb.d/; mq ist
-#     redis:7.4.1-alpine mit requirepass aus REDIS_PASSWORD.
+#     redis:7.4.1-alpine mit Digest-Pin und requirepass aus REDIS_PASSWORD.
 # Kommentare in der Konfiguration zaehlen nicht als Nachweis.
 
 setup() {
@@ -79,8 +79,9 @@ setup() {
     || { fail "Init-Schema weicht von docs/SPECS.md §5 ab"; return 1; }
 }
 
-@test "AC4: mq ist gepinntes Redis 7.4.1 mit Passwortschutz aus REDIS_PASSWORD" {
-  assert_compose_matches services.mq.image 'redis:7\.4\.1-alpine$' || return 1
+@test "AC4: mq ist gepinntes Redis 7.4.1 mit Digest und Passwortschutz aus REDIS_PASSWORD" {
+  assert_compose_matches services.mq.image \
+    '^docker\.io/library/redis:7\.4\.1-alpine@sha256:[0-9a-f]{64}$' || return 1
   local command
   command="$(compose_value services.mq.command)" \
     || { fail "services.mq.command fehlt"; return 1; }

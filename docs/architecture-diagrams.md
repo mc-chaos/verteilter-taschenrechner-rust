@@ -1,0 +1,105 @@
+# Architekturzeichnungen: Infrastruktur und Services
+
+[README.md](../README.md) → [docs/index.md](index.md) →
+**architecture-diagrams.md**
+
+Zwei getrennte Mermaid-Zeichnungen auf Basis von
+`podman-compose.yml`, [SPECS.md](SPECS.md#6-container-topologie-und-härtung)
+und [architecture.md](architecture.md). Der Ende-zu-Ende-Fluss
+steht in [data-flow.md](data-flow.md).
+
+## Infrastruktur (Container und Netze)
+
+Nur `webui` veröffentlicht einen Host-Port (Loopback,
+Standard `8080`). `frontend` ist die einzige Brücke zwischen
+`edge_net` und `core_net`. Zusätzlich teilen `webui` und
+`otel-collector` das interne `metrics_net`.
+
+```mermaid
+flowchart LR
+    subgraph HOST["Host (Loopback)"]
+        B["Browser"]
+    end
+    subgraph EDGE["edge_net (Bridge)"]
+        W["webui<br/>Nginx, 8080"]
+        F["frontend<br/>8000, Relay 4317"]
+    end
+    subgraph CORE["core_net (Bridge)"]
+        BE["backend<br/>8001"]
+        DB[("db<br/>PostgreSQL 5432")]
+        MQ[("mq<br/>Redis 6379")]
+        OC["otel-collector<br/>4317, 4318"]
+        OT["oteltui<br/>4317"]
+    end
+    subgraph METRICS["metrics_net (Bridge, intern)"]
+        W2["webui<br/>/nginx_status"]
+        OC2["otel-collector"]
+    end
+    B -->|"http://localhost:8080"| W
+    W -->|"/api/, /otel/v1/*"| F
+    F <-->|"SOAP 1.1"| BE
+    BE --> DB
+    BE --> MQ
+    F --> MQ
+    F --> DB
+    F -->|"OTLP"| OC
+    DB -->|"pg_otel"| OC
+    W2 -->|"stub_status-Scrape"| OC2
+    W -.-> W2
+    OC -.-> OC2
+    OC --> OT
+    DB --- V[("Volume<br/>calc_pgdata")]
+```
+
+Lesart: Backend, Datenbank, Redis, Collector und `oteltui`
+hängen in `core_net` und sind vom Host nicht direkt
+erreichbar; `webui` und Collector hängen zusätzlich im
+internen `metrics_net` (die gestrichelten Kanten verbinden
+die beiden Darstellungen derselben Container). Die Härtung je Dienst steht in
+[security.md](security.md#container-härtung).
+
+## Services (Komponenten im Dienst)
+
+Die Rust-Dienste teilen sich `crates/calc-core`; die WebUI ist
+statisch und wird von Nginx ausgeliefert.
+
+```mermaid
+flowchart TD
+    UI["WebUI statisch<br/>index.html, app.js"]
+    NG["Nginx<br/>Proxy + Rate-Limits"]
+    subgraph FE["services/frontend (Rust)"]
+        API["REST-API<br/>/api/calculate, history"]
+        SC["SOAP-Client"]
+        RR["Redis-Reader<br/>XREAD"]
+        DR["DB-Reader<br/>Verlauf"]
+        GW["OTLP-Gateway<br/>+ TCP-Relay 4317"]
+    end
+    subgraph BE2["services/backend (Rust)"]
+        SS["SOAP-Server<br/>/ws/calculator, WSDL"]
+        WK["Worker<br/>16 parallel, 128 pending"]
+        PS["Postgres-Store"]
+        RP["Redis-Publisher"]
+    end
+    CORE["crates/calc-core<br/>Dezimal, Validierung, SOAP"]
+    DB[("calculations")]
+    MQ[("calc:result:&lt;id&gt;")]
+    OC["otel-collector"]
+    UI --> NG --> API
+    API --> SC --> SS
+    SS --> WK --> PS --> DB
+    WK --> RP --> MQ
+    RR --> API
+    MQ --> RR
+    DR --> DB
+    API --> CORE
+    SS --> CORE
+    GW --> OC
+    NG -->|"OTLP"| GW
+```
+
+Die Modulnamen entsprechen den Dateien unter
+`services/frontend/src/` und `services/backend/src/`
+(zum Beispiel `soap_client.rs`, `redis_reader.rs`,
+`postgres_store.rs`, `redis_publisher.rs`). Die vollständige
+Komponentenbeschreibung steht in
+[process-components.md](process-components.md).

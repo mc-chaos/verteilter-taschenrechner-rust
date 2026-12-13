@@ -9,11 +9,11 @@
 # Obergrenze: neue Befunde lassen den Lauf fehlschlagen, behobene sind erlaubt.
 set -euo pipefail
 
-# Baseline des Projektbestands:
-#   19x MD013 in CHANGELOG.md, 2x (MD009, MD031) in docs/SPECS.md
-#   = dokumentierte Gate-Baseline von 21
-#   + 1x MD013 in AGENTS.md (vorbestehend, ausserhalb der Gate-Baseline)
-BASELINE=22
+# Baseline des Projektbestands: 0 Befunde.
+#   Alle vormaligen Befunde (MD013 in CHANGELOG.md/AGENTS.md,
+#   MD009/MD031 in docs/SPECS.md) sind behoben. Der Zaehler bleibt
+#   eine Obergrenze: Jeder neue Befund laesst den Lauf fehlschlagen.
+BASELINE=0
 
 GIT_ROOT="$(git rev-parse --show-toplevel)"
 cd "${GIT_ROOT}"
@@ -23,7 +23,10 @@ if ! command -v markdownlint >/dev/null 2>&1; then
   exit 1
 fi
 
-work="$(mktemp -d)"
+# Tempbasis ist die Git-Wurzel (SPECS: alle temporaeren Daten bleiben unter der
+# Git-Wurzel), nie das System-Temp.
+mkdir -p "${GIT_ROOT}/tmp"
+work="$(mktemp -d "${GIT_ROOT}/tmp/markdownlint.XXXXXX")"
 trap 'rm -rf "${work}"' EXIT
 list="${work}/files"
 log="${work}/markdownlint.log"

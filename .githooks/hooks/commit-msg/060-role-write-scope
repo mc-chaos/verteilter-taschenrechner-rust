@@ -11,7 +11,10 @@
 # Vorgaenger-Commit (HEAD): dessen Rolle ist fuer den aktuellen Commit
 # irrelevant und ein Sicherheitsloch.
 #
-# `Role: orchestrator` darf genau eine Datei schreiben: `AGENTS.md`.
+# `Role: orchestrator` darf `AGENTS.md` und die Codemap-Dateien schreiben
+# (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`; `*/codemap.md` ist
+# genau eine Verzeichnisebene, analog opencode.jsonc). Vom Menschen
+# freigegeben.
 #
 # Ohne `Role:`-Trailer wird der Commit abgelehnt, sobald das Projekt
 # `backlog/` besitzt. Davor gilt die Pre-Projekt-Ausnahme.
@@ -74,13 +77,16 @@ fi
 # (Cargo.toml, Cargo.lock, package.json, pyproject.toml, uv.lock,
 # tsconfig.json) werden separat behandelt und gehoeren dem Smith. Die
 # uebrigen Pfade entsprechen AGENTS.md Abschnitt 0 ("Die Rollen").
+# Glob-Eintraege ('*/codemap.md') werden unten gesondert geprueft: genau
+# eine Verzeichnisebene, gleiche Semantik wie in opencode.jsonc.
 role_paths=()
 case "$role" in
 orchestrator)
-  role_paths=(AGENTS.md)
+  role_paths=(AGENTS.md .slim/codemap.json codemap.md '*/codemap.md')
   ;;
 governance)
-  role_paths=(docs/ README.md CHANGELOG.md .agents/ CLAUDE.md)
+  # SECURITY.md wird von documenter und chronicler gepflegt (Mensch-Entscheid).
+  role_paths=(docs/ README.md CHANGELOG.md SECURITY.md .agents/ CLAUDE.md)
   ;;
 smith)
   role_paths=(src/ crates/ services/backend/ services/frontend/ services/webui/)
@@ -146,6 +152,13 @@ for file in "${staged[@]}"; do
       case "$file" in
       "$prefix"*) allowed=1 ;;
       esac
+      ;;
+    '*/codemap.md')
+      # Genau eine Verzeichnisebene: src/codemap.md ja, src/a/codemap.md
+      # nein. Gleiche Semantik wie in opencode.jsonc.
+      if [[ "$file" =~ ^[^/]+/codemap\.md$ ]]; then
+        allowed=1
+      fi
       ;;
     *)
       if [ "$file" = "$prefix" ]; then

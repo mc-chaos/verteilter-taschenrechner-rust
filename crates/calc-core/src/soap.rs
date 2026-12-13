@@ -210,7 +210,12 @@ pub fn parse_submit_request(input: &[u8]) -> Result<SubmitCalculationRequest, So
             Event::Empty(_) => return Err(SoapError::client(MSG_MALFORMED)),
             Event::End(_) => match depth {
                 4 => {
-                    let idx = current_field.expect("field is open at depth 4");
+                    // Ein Feldende ohne geöffnetes Feld ist strukturell
+                    // ungültig. Statt anzunehmen, dass das Feld offen ist,
+                    // wird der Fehler als Client-Fault gemeldet.
+                    let Some(idx) = current_field else {
+                        return Err(SoapError::client(MSG_UNEXPECTED));
+                    };
                     if text.trim().is_empty() {
                         return Err(SoapError::client(format!(
                             "Pflichtfeld '{}' fehlt im SOAP-Request.",
@@ -397,7 +402,11 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
             Event::Empty(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
             Event::End(_) => match depth {
                 4 => {
-                    let idx = current_field.expect("field is open at depth 4");
+                    // Wie beim Request: kein stilles Vertrauen darauf, dass
+                    // das Feld offen ist, sondern ein echter Fehlerpfad.
+                    let Some(idx) = current_field else {
+                        return Err(SoapError::client(MSG_RESPONSE_UNEXPECTED));
+                    };
                     if text.trim().is_empty() {
                         return Err(SoapError::client(format!(
                             "Pflichtfeld '{}' fehlt in der SOAP-Antwort.",

@@ -14,7 +14,7 @@ use tokio::net::TcpListener;
 use calc_frontend::api::{router, AppState};
 use calc_frontend::config::Config;
 use calc_frontend::db_reader::PostgresHistoryReader;
-use calc_frontend::otel::{run_grpc_relay, HttpOtelForwarder, OtelGateway};
+use calc_frontend::otel::{run_grpc_relay_with_restart, HttpOtelForwarder, OtelGateway};
 use calc_frontend::ports::HealthChecker;
 use calc_frontend::redis_reader::RedisStreamReader;
 use calc_frontend::soap_client::HttpSoapClient;
@@ -29,13 +29,25 @@ async fn main() {
         }
     };
 
-    // OTLP-TCP-Relay (Port 4317 → Collector-gRPC) starten.
+    // OTLP-Export für Traces, Metriken und Logs. Scheitert der Aufbau, läuft
+    // der Dienst mit der In-Process-Telemetrie weiter; der Fehler ist sichtbar.
+    let otlp = match calc_core::otlp::init(calc_core::otlp::ExportConfig::from_env(
+        "calculator-frontend",
+    )) {
+        Ok(export) => Some(export),
+        Err(err) => {
+            eprintln!("OTLP-Export nicht verfügbar: {err}");
+            None
+        }
+    };
+
+    // OTLP-TCP-Relay (Port 4317 → Collector-gRPC) starten. Ein Connect-Fehler
+    // beendet das Relay nicht dauerhaft: `run_grpc_relay_with_restart` startet
+    // es mit begrenztem Backoff neu und meldet jeden Fehlschlag.
     let relay_bind = config.otlp_grpc_addr.clone();
     let relay_target = config.collector_grpc_addr.clone();
     tokio::spawn(async move {
-        if let Err(err) = run_grpc_relay(&relay_bind, &relay_target).await {
-            eprintln!("OTLP-TCP-Relay beendet: {err}");
-        }
+        run_grpc_relay_with_restart(&relay_bind, &relay_target).await;
     });
 
     let soap_client = match HttpSoapClient::new(config.backend_soap_url.clone()) {
@@ -100,6 +112,10 @@ async fn main() {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("Server konnte nicht gestartet werden");
+
+    if let Some(otlp) = otlp {
+        otlp.shutdown();
+    }
 }
 
 /// Readiness-Prüfer für Datenbank, Redis und Collector.

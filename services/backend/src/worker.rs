@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 use tokio::sync::Semaphore;
 
+use calc_core::otel::TraceParent;
+
 use crate::domain::ValidatedCalculation;
 use crate::ports::{operator_symbol, CalculationStore, PublishedResult, ResultPublisher};
 use crate::telemetry::{self, CalculationStatus, ComputeSpan};
@@ -136,8 +138,10 @@ impl Worker {
             .map_err(|_| ProcessError::new("Der Worker wurde beendet."))?;
 
         let operator = operator_symbol(calc.operator()).to_string();
+        let trace_parent = traceparent.and_then(TraceParent::parse);
         let result = {
-            let _span = ComputeSpan::start(calc.calculation_id(), &operator);
+            let _span =
+                ComputeSpan::start_in_trace(calc.calculation_id(), &operator, trace_parent.clone());
             match calc.compute() {
                 Ok(result) => result,
                 Err(err) => {
@@ -151,7 +155,11 @@ impl Worker {
             }
         };
 
-        let stored = match self.store.insert(&calc, &result).await {
+        let stored = match self
+            .store
+            .insert_with_trace(&calc, &result, trace_parent.as_ref())
+            .await
+        {
             Ok(stored) => stored,
             Err(err) => {
                 telemetry::record_calculation(&operator, CalculationStatus::Error);

@@ -126,7 +126,16 @@ Wichtige Themen:
 [Workflow](docs/workflow.md) ·
 [Abnahme M10](docs/abnahme.md).
 
+Das Dokumentationspaket zur M10-Abnahme (AC4) liegt unter
+[docs/concept.md](docs/concept.md) mit ADR/PDR, Diagrammen,
+Security-Architektur und Threat-Model; Einstieg ist
+[docs/index.md](docs/index.md#dokumentationspaket-m10-ac4).
+
+Findings-Inventar (AC5): **[docs/findings.md](docs/findings.md)**.
+
 Changelog: **[CHANGELOG.md](CHANGELOG.md)**.
+
+Security Policy: **[SECURITY.md](SECURITY.md)**.
 
 ## Mitwirken
 
@@ -139,10 +148,14 @@ Nach grünem Review bringt der `chronicler` `CHANGELOG.md`, `README.md` und
 die betroffenen `docs/*.md` auf den Stand. Verbindliche Einzelheiten stehen
 in [AGENTS.md](AGENTS.md) und [docs/workflow.md](docs/workflow.md).
 
-Die CI-Vorbereitung spiegelt zusätzliche Prüfungen,
-die lokal ohne Remote laufen: Markdown-Lint gegen die
-Baseline von 22 Befunden und die Prüfung relativer
-Links. Details und Befehle stehen in
+Die CI-Vorbereitung spiegelt die Pflichtprüfungen
+vor dem Merge. Zusätzlich enthält nur ihr `lint`-Job
+Markdown-Lint (gegen die im Skript gesetzte
+Baseline von 0 Befunden; Ist-Befund 0) und die Prüfung
+relativer Links. Diese beiden Zusatzprüfungen stehen
+nicht in der Pflichtbefehlsliste und sind lokal keine
+Pflichtbefehle vor dem Merge, sondern nur manuell
+ausführbar. Details stehen in
 [docs/quality.md](docs/quality.md#github-ci); der
 Workflow selbst bleibt ohne Remote inaktiv.
 

@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -149,5 +150,37 @@ pub async fn run_grpc_relay(
         tokio::spawn(async move {
             let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
         });
+    }
+}
+
+/// Erste Wartezeit zwischen zwei Neustarts des Relays.
+const RELAY_INITIAL_BACKOFF: Duration = Duration::from_millis(250);
+/// Obergrenze der Wartezeit zwischen zwei Neustarts des Relays.
+const RELAY_MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+/// Startet [`run_grpc_relay`] nach einem Fehler mit begrenztem Backoff neu.
+///
+/// Ein Connect-Fehler beendet das Relay damit nicht mehr dauerhaft: es wird
+/// erneut gestartet, bis der Collector wieder erreichbar ist. Die Wartezeit
+/// wächst exponentiell und ist auf [`RELAY_MAX_BACKOFF`] begrenzt, sodass
+/// keine enge Wiederholungsschleife entsteht. Jeder Fehlschlag wird auf
+/// `stderr` gemeldet; es gibt keinen stillen Fallback.
+pub async fn run_grpc_relay_with_restart(bind_addr: &str, collector_grpc_addr: &str) {
+    let mut backoff = RELAY_INITIAL_BACKOFF;
+    let mut attempt: u64 = 1;
+    loop {
+        match run_grpc_relay(bind_addr, collector_grpc_addr).await {
+            Ok(()) => {
+                eprintln!("OTLP-TCP-Relay beendet; Neustart in {backoff:?}");
+            }
+            Err(err) => {
+                eprintln!(
+                    "OTLP-TCP-Relay beendet (Versuch {attempt}): {err}; Neustart in {backoff:?}"
+                );
+                attempt += 1;
+            }
+        }
+        tokio::time::sleep(backoff).await;
+        backoff = (backoff * 2).min(RELAY_MAX_BACKOFF);
     }
 }

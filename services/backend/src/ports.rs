@@ -101,6 +101,20 @@ pub trait CalculationStore: Send + Sync {
         calc: &ValidatedCalculation,
         result: &Decimal,
     ) -> Result<StoredCalculation, StoreError>;
+
+    /// Persistiert wie [`insert`](Self::insert) und reicht zusätzlich den
+    /// W3C-`traceparent` an die Datenbank weiter (SQLCommenter). Die
+    /// Standardimplementierung ignoriert ihn; ein Adapter mit
+    /// Trace-Propagation überschreibt sie.
+    async fn insert_with_trace(
+        &self,
+        calc: &ValidatedCalculation,
+        result: &Decimal,
+        traceparent: Option<&calc_core::otel::TraceParent>,
+    ) -> Result<StoredCalculation, StoreError> {
+        let _ = traceparent;
+        self.insert(calc, result).await
+    }
 }
 
 /// Veröffentlicht Ergebnisse und Fehlerereignisse (Redis-Abstraktion).

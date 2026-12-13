@@ -2,6 +2,8 @@ import "/validation.js";
 import {
   exportBrowserLog,
   readInitialPageTraceContext,
+  setCurrentTraceContext,
+  startNewTrace,
   tracedFetch,
   withInteractionSpan,
 } from "/otel-browser.js";
@@ -191,6 +193,7 @@ async function submitCalculation() {
 
   clearError();
   setLoading(true);
+  startNewTrace();
 
   try {
     await withInteractionSpan("ui.calculate", async (calcContext) => {
@@ -256,6 +259,7 @@ operandB.addEventListener("input", updateZeroDivisionGuard);
 operator.addEventListener("change", updateZeroDivisionGuard);
 
 document.addEventListener("DOMContentLoaded", () => {
+  setCurrentTraceContext(readInitialPageTraceContext());
   updateZeroDivisionGuard();
-  void loadRecentRecords(readInitialPageTraceContext());
+  void loadRecentRecords();
 });

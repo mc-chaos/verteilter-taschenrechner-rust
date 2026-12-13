@@ -46,6 +46,11 @@ gesetzt; maßgeblich bleibt der Status von `TASK-11` in
   `markdownlint` und `python3` im `PATH`, und die Git-Hooks
   sind installiert (`bash .githooks/autohook.sh install`);
   ohne installierte Hooks schlägt `scripts/doctor.sh` fehl.
+  Für die Bats-Tests ist zusätzlich PyYAML nötig
+  (Paket `python3-yaml`, Python-Import `yaml`): Mehrere
+  Tests unter `tests/unit/` werten YAML-Dateien damit aus
+  (etwa über `tests/unit/compose_helpers.bash`); ohne
+  PyYAML schlägt `bats tests/unit` fehl.
 - Für Schritt 4 stehen Node.js/`npm` auf dem Host bereit;
   `scripts/run-e2e.sh` installiert bei Bedarf die
   Playwright-Abhängigkeiten und lädt Chromium herunter
@@ -87,8 +92,9 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   ```
 
 - [ ] `scripts/check-markdownlint.sh` endet mit `0`
-  (Baseline 22 Befunde, Obergrenze) und
-  `python3 scripts/check-relative-links.py` mit `0`.
+  (Baseline `0` im Skript, Ist-Befund 0;
+  siehe [quality.md](quality.md#markdownlint-baseline-0-im-skript-ist-0))
+  und `python3 scripts/check-relative-links.py` mit `0`.
 
 ### 2. Stack starten und Health prüfen
 
@@ -120,8 +126,14 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   verlangt: Der Zähler steigt nur bei Exporten, die das
   HTTP-OTLP-Gateway des Frontend mit `2xx` annimmt.
   Nginx exportiert seine Spans per gRPC direkt an das
-  Frontend, der Browser sendet erst bei einer Interaktion
-  — der Zähler wird daher erst in Schritt 3 geprüft.
+  Frontend. Der Browser exportiert seine Spans
+  fire-and-forget im Anschluss an jeden seiner Requests
+  (also auch schon nach dem Laden des Verlaufs beim
+  Seitenaufbau) und spätestens nach der ersten
+  Berechnungsinteraktion in Schritt 3 — ein einmaliges
+  sofortiges Abfragen nach der Interaktion kann den
+  noch nicht exportierten Stand zeigen. Der Zähler wird
+  daher erst in Schritt 3 mit Wartezeit geprüft.
 
 ### 3. Fachliche Prüfung in der WebUI
 
@@ -146,6 +158,11 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   Health-Antwort aus Schritt 2 nun `accepted_spans > 0`
   bei `failed_spans == 0`, weil der Browser seine Spans
   per HTTP-OTLP an das Frontend-Gateway exportiert hat.
+  Dafür die Health-Antwort wiederholt abfragen
+  (Polling, etwa bis zu 15 s wie im E2E-Test gegen
+  `accepted_spans`-Zuwachs), bis der Zähler gestiegen
+  ist — nicht nur einmalig sofort nach der Interaktion
+  prüfen.
 - [ ] Division durch Null wird in der WebUI gesperrt und
   erzeugt keinen Verlaufseintrag.
 - [ ] Nur die WebUI veröffentlicht einen Host-Port

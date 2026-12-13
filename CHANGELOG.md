@@ -9,37 +9,115 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `SECURITY.md` at the repository root: supported
+  versions and instructions for reporting a vulnerability
+  through a private channel, not as a public issue.
+- Added the M10 AC4 documentation package (`TASK-11.4`):
+  ADR-0001 and PDR-0001, Mermaid architecture diagrams
+  for infrastructure and services, an end-to-end data-flow
+  diagram, the security architecture, a threat model for
+  all architecture components, a process and component
+  description, and a concept document under `docs/`.
 - Added the M10 human-acceptance preparation in
   `docs/abnahme.md`: checklist derived from the success
   criteria in `docs/PROJECT.md`, plus a decision template.
   No acceptance decision was taken; that step remains
   with a human. The milestone table now shows M8 and M9
   as completed and M10 as active.
-- Added the `calc-backend` SOAP/WSDL/health server and bounded asynchronous worker, with PostgreSQL persistence, Redis Streams publication, and graceful shutdown.
-- `calc-core::soap` adds SOAP 1.1 request parsing with strict namespace, field-order, required-field, UUID, and whitespace validation; it rejects DOCTYPE/DTD and external entities, limits requests to 64 KiB, and generates responses, faults, and WSDL.
-- `calc-core` validates operand types, enforces inclusive ±1e12 bounds and at most 10 fractional digits, rejects exact `NaN`/`Infinity` tokens, and accepts only `+`, `-`, `*`, and `/` operators, with the specified German error messages.
-- `calc-core` decimal arithmetic backed by `num-bigint`, with exact addition, subtraction, and multiplication; division rounds once to 10 decimal places using `ROUND_HALF_UP`. Canonical output uses fixed-point notation, strips trailing zeros, and normalizes negative zero to `0`.
+- Added the `calc-backend` SOAP/WSDL/health server and bounded asynchronous
+  worker, with PostgreSQL persistence, Redis Streams publication, and graceful
+  shutdown.
+- `calc-core::soap` adds SOAP 1.1 request parsing with strict namespace,
+  field-order, required-field, UUID, and whitespace validation; it rejects
+  DOCTYPE/DTD and external entities, limits requests to 64 KiB, and generates
+  responses, faults, and WSDL.
+- `calc-core` validates operand types, enforces inclusive ±1e12 bounds and at
+  most 10 fractional digits, rejects exact `NaN`/`Infinity` tokens, and accepts
+  only `+`, `-`, `*`, and `/` operators, with the specified German error
+  messages.
+- `calc-core` decimal arithmetic backed by `num-bigint`, with exact addition,
+  subtraction, and multiplication; division rounds once to 10 decimal places
+  using `ROUND_HALF_UP`. Canonical output uses fixed-point notation, strips
+  trailing zeros, and normalizes negative zero to `0`.
 - `calc-core::otel` adds W3C `traceparent` parsing and rendering
   (`TraceParent::parse`/`Display`) and `SpanLink` derivation from a stored
   backend `traceparent`. Parsing requires lowercase hex, rejects version
   `ff` and all-zero trace/span IDs; version `00` rejects trailing fields,
   while future versions (`> 00`) parse the first four fields and ignore
   trailing fields for forward compatibility.
-- Rust workspace skeleton with a root crate and member crates `crates/calc-core`, `services/backend`, and `services/frontend`.
+- Rust workspace skeleton with a root crate and member crates
+  `crates/calc-core`, `services/backend`, and `services/frontend`.
 - Standalone test workspace in `tests/` with path dependencies and a smoke test.
-- Added the `calc-frontend` service implementing the REST API (`POST /api/calculate`, `GET /api/history`, `GET /api/health`, `GET /healthz`), a SOAP 1.1 client with bounded 64 KiB error-body reads and a testable `ChunkSource` seam, a Redis reader (`XREAD COUNT 1 BLOCK 5000`), a PostgreSQL history reader, and an OTLP HTTP gateway (256 KiB limit) with a TCP relay on port 4317.
-- Added the static WebUI under `services/webui/` (`index.html`, `styles.css`, `app.js`, `validation.js`, `otel-browser.js`): calculation form with client-side decimal validation (comma normalization, at most 10 fractional digits, inclusive ±1e12 bound, zero-divisor guard disabling the submit button), current-result display, and rendering of the ten most recent calculations from `GET /api/history` after `POST /api/calculate`; browser OpenTelemetry spans, logs, and the `webui.interaction.duration_ms` gauge are POSTed to the OTLP paths.
-- Added the WebUI Nginx configuration (`services/webui/nginx.conf` and `security-headers.conf`, pinned `nginxinc/nginx-unprivileged:1.27.5-alpine-otel` image, listening on port 8080): security headers including the Content-Security-Policy, `no-store` for HTML with a sub-filtered W3C `traceparent` meta element and `no-cache` for static assets, `/api/` proxy to `frontend:8000` with a 30 r/s, burst 60 `nodelay` rate limit (`429` on excess), the exact POST-only OTLP routes (`/otel/v1/traces`, `/otel/v1/metrics`, `/otel/v1/logs`) capped at 256 KiB with the same limit and tracing disabled, `404` for other `/otel/` paths, and a direct `200 ok` `/healthz`.
-- Added the remaining Compose infrastructure referenced by `podman-compose.yml` — the database and Collector services — so the seven-service stack (`webui`, `frontend`, `backend`, `db`, `mq`, `otel-collector`, `oteltui`) on `edge_net`/`core_net` can build and run, with only `webui` publishing a host port (loopback 8080).
-- Added the PostgreSQL database service under `services/db/`: a pinned `postgres:16.6-bookworm` image with `pg_otel` built from a pinned commit via pgrx 0.19.3 and Rust 1.96.0 (the `rustup` installer is pinned to 1.27.1 and verified against its official SHA256 checksum per architecture before execution), `shared_preload_libraries=pg_otel` exporting traces and logs to `otel-collector:4318` with SQLCommenter enabled, and the `calc_pgdata` named volume.
-- Added `services/db/01-init.sh` (mounted read-only into `/docker-entrypoint-initdb.d/`): it creates the `calculations` table with its operator and divisor checks and the `idx_calculations_created_at_desc` index exactly as specified, plus the least-privilege collector monitoring role granted `pg_monitor`. The monitor password reaches `psql` via `PGPASSWORD` and is read in SQL with `\getenv`, not passed as a `--set` process argument.
+- Added the `calc-frontend` service implementing the REST API (`POST
+  /api/calculate`, `GET /api/history`, `GET /api/health`, `GET /healthz`), a
+  SOAP 1.1 client with bounded 64 KiB error-body reads and a testable
+  `ChunkSource` seam, a Redis reader (`XREAD COUNT 1 BLOCK 5000`), a PostgreSQL
+  history reader, and an OTLP HTTP gateway (256 KiB limit) with a TCP relay on
+  port 4317.
+- Added the static WebUI under `services/webui/` (`index.html`, `styles.css`,
+  `app.js`, `validation.js`, `otel-browser.js`): calculation form with
+  client-side decimal validation (comma normalization, at most 10 fractional
+  digits, inclusive ±1e12 bound, zero-divisor guard disabling the submit
+  button), current-result display, and rendering of the ten most recent
+  calculations from `GET /api/history` after `POST /api/calculate`; browser
+  OpenTelemetry spans, logs, and the `webui.interaction.duration_ms` gauge are
+  POSTed to the OTLP paths.
+- Added the WebUI Nginx configuration (`services/webui/nginx.conf` and
+  `security-headers.conf`, pinned
+  `nginxinc/nginx-unprivileged:1.27.5-alpine-otel` image, listening on port
+  8080): security headers including the Content-Security-Policy, `no-store` for
+  HTML with a sub-filtered W3C `traceparent` meta element and `no-cache` for
+  static assets, `/api/` proxy to `frontend:8000` with a 30 r/s, burst 60
+  `nodelay` rate limit (`429` on excess), the exact POST-only OTLP routes
+  (`/otel/v1/traces`, `/otel/v1/metrics`, `/otel/v1/logs`) capped at 256 KiB
+  with the same limit and tracing disabled, `404` for other `/otel/` paths, and
+  a direct `200 ok` `/healthz`.
+- Added the remaining Compose infrastructure referenced by `podman-compose.yml`
+  — the database and Collector services — so the seven-service stack (`webui`,
+  `frontend`, `backend`, `db`, `mq`, `otel-collector`, `oteltui`) on
+  `edge_net`/`core_net` can build and run, with only `webui` publishing a host
+  port (loopback 8080).
+- Added the PostgreSQL database service under `services/db/`: a pinned
+  `postgres:16.6-bookworm` image with `pg_otel` built from a pinned commit via
+  pgrx 0.19.3 and Rust 1.96.0 (the `rustup` installer is pinned to 1.27.1 and
+  verified against its official SHA256 checksum per architecture before
+  execution), `shared_preload_libraries=pg_otel` exporting traces and logs to
+  `otel-collector:4318` with SQLCommenter enabled, and the `calc_pgdata` named
+  volume.
+- Added `services/db/01-init.sh` (mounted read-only into
+  `/docker-entrypoint-initdb.d/`): it creates the `calculations` table with its
+  operator and divisor checks and the `idx_calculations_created_at_desc` index
+  exactly as specified, plus the least-privilege collector monitoring role
+  granted `pg_monitor`. The monitor password reaches `psql` via `PGPASSWORD` and
+  is read in SQL with `\getenv`, not passed as a `--set` process argument.
 - `services/db/01-init.sh` now also activates the extension with
   `CREATE EXTENSION IF NOT EXISTS pg_otel;` and rewrites the monitor
   password with an idempotent `ALTER ROLE`, so a changed
   `OTEL_MONITOR_PASSWORD` reaches an already existing role.
-- Added the OpenTelemetry Collector configuration under `services/otel/` (`otel-collector-config.yaml` plus the versioned runtime overlay `runtime/otel-collector-overlay.yaml`, loaded as the second `--config` and containing only `${env:…}` placeholders): OTLP gRPC/HTTP receivers on 4317/4318, PostgreSQL and Redis receivers collecting every 30 s, `memory_limiter` (1 s check interval, 128 MiB limit, 32 MiB spike limit), `batch` (5 s timeout, 512 batch size), a trace-only `filter/drop_healthz`, the health-check extension on 13133, Prometheus telemetry on 8888, and OTLP export to `oteltui:4317` with `tls.insecure: true` inside the internal network; the `otlphttp/otel_mcp` debug exporter remains defined but is not part of any pipeline.
-- Completed the Compose container hardening: explicit non-root users for `webui` (`101:101`) and `frontend`/`backend` (`10001:10001`); read-only root filesystems on `webui`, `frontend`, `backend`, `mq`, `otel-collector`, and `oteltui`, with `/tmp` as tmpfs on all of those except the Collector; `cap_drop: [ALL]` on all services except `db` and `no-new-privileges` everywhere. `db` keeps its named volume and no `cap_drop`, because the postgres entrypoint needs CHOWN/SETUID/SETGID to hand over the data directory. Redis stays password-protected via `--requirepass` with persistence disabled.
-- Added bats coverage for the stack (`tests/unit/compose_stack.bats`, `compose_services.bats`, `collector_config.bats`, with helpers in `compose_helpers.bash`): topology and exposure, database and Redis services, Collector receivers/processors/exporter, hardening and pinned images, secret interpolation, and healthchecks and dependencies.
+- Added the OpenTelemetry Collector configuration under `services/otel/`
+  (`otel-collector-config.yaml` plus the versioned runtime overlay
+  `runtime/otel-collector-overlay.yaml`, loaded as the second `--config` and
+  containing only `${env:…}` placeholders): OTLP gRPC/HTTP receivers on
+  4317/4318, PostgreSQL and Redis receivers collecting every 30 s,
+  `memory_limiter` (1 s check interval, 128 MiB limit, 32 MiB spike limit),
+  `batch` (5 s timeout, 512 batch size), a trace-only `filter/drop_healthz`, the
+  health-check extension on 13133, Prometheus telemetry on 8888, and OTLP export
+  to `oteltui:4317` with `tls.insecure: true` inside the internal network; the
+  `otlphttp/otel_mcp` debug exporter remains defined but is not part of any
+  pipeline.
+- Completed the Compose container hardening: explicit non-root users for `webui`
+  (`101:101`) and `frontend`/`backend` (`10001:10001`); read-only root
+  filesystems on `webui`, `frontend`, `backend`, `mq`, `otel-collector`, and
+  `oteltui`, with `/tmp` as tmpfs on all of those except the Collector;
+  `cap_drop: [ALL]` on all services except `db` and `no-new-privileges`
+  everywhere. `db` keeps its named volume and no `cap_drop`, because the
+  postgres entrypoint needs CHOWN/SETUID/SETGID to hand over the data directory.
+  Redis stays password-protected via `--requirepass` with persistence disabled.
+- Added bats coverage for the stack (`tests/unit/compose_stack.bats`,
+  `compose_services.bats`, `collector_config.bats`, with helpers in
+  `compose_helpers.bash`): topology and exposure, database and Redis services,
+  Collector receivers/processors/exporter, hardening and pinned images, secret
+  interpolation, and healthchecks and dependencies.
 - Added TASK-7 bats coverage (`tests/unit/db_otel.bats`,
   `tests/unit/stack_up.bats`, `tests/unit/db_init_runtime.bats`):
   `pg_otel` extension, monitor role and password rewrite, stale-volume
@@ -56,9 +134,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `services/backend/src/telemetry.rs` and
   `services/frontend/src/telemetry.rs` (backend counter/histogram and
   `calculator.compute` span; frontend counter/histogram and
-  `frontend.result.consume` span with span link), exposed via `snapshot()`;
-  this telemetry is not exported to the Collector via OTLP (see
-  `docs/observability.md`).
+  `frontend.result.consume` span with span link), exposed via `snapshot()`.
+  At introduction this telemetry was not exported via OTLP; the export
+  added below supersedes that state (see `docs/observability.md`).
+- Added the Rust OTLP export in `crates/calc-core/src/otlp.rs`
+  (`calc_core::otlp::init`): traces, metrics, and logs are exported via
+  OTLP/gRPC to the Collector endpoint from
+  `OTEL_EXPORTER_OTLP_ENDPOINT` (Compose default
+  `http://otel-collector:4317`); both services start it in `main.rs`
+  and forward their in-process telemetry to it.
 - Bounded both telemetry span buffers to `SPAN_BUFFER_CAPACITY = 1024`;
   spans dropped at full capacity are counted in `dropped_spans`.
 - Added the inactive GitHub Actions preparation in
@@ -77,10 +161,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corrected the stale milestone table, M0 closing note, and project
   status in `docs/PROJECT.md`, and removed `docs/index.md` links to
   files that do not exist in this repository.
-- Assigned the root file `CLAUDE.md` to the `governance` role's write scope, and `skills-lock.json`, `.markdownlint.yaml`, and the example environment file to the `warden` role's write scope.
-- Extended the `warden` role's write scope to `.github/workflows/` in the `060-role-write-scope` hook, `AGENTS.md`, and `docs/workflow.md`, so CI workflow files are maintained by `warden`.
-- Changed secret delivery in `podman-compose.yml`: removed `env_file: config/local-secrets.conf` from all services. Required values are now interpolated as `${VAR:?…}` from the startup environment (populated from `config/local-secrets.conf` by `scripts/stack-up.sh`), with each service receiving only the keys it needs (`db` and `otel-collector` get their credentials directly, `mq` only `REDIS_PASSWORD`); `frontend` and `backend` build `database_url` and `redis_url` by interpolation instead of receiving the raw keys. `scripts/stack-up.sh` no longer generates a plaintext-password Collector overlay at runtime, and `.gitignore` now ignores other files under `services/otel/runtime/` while keeping the versioned overlay.
-- Narrowed the `pre-commit` secret-scan fallback in `.githooks/hooks/pre-commit/010-quality-checks`: for the assignment heuristic, `${…}` expansions are stripped from the scanned line and only values starting with `$` count as references — YAML anchors and aliases (`&`, `*`) are no longer exempt, because they can carry literals. The known-secret patterns still scan the unchanged line.
+- Assigned the root file `CLAUDE.md` to the `governance` role's write scope, and
+  `skills-lock.json`, `.markdownlint.yaml`, and the example environment file to
+  the `warden` role's write scope.
+- Extended the `warden` role's write scope to `.github/workflows/` in the
+  `060-role-write-scope` hook, `AGENTS.md`, and `docs/workflow.md`, so CI
+  workflow files are maintained by `warden`.
+- Changed secret delivery in `podman-compose.yml`: removed `env_file:
+  config/local-secrets.conf` from all services. Required values are now
+  interpolated as `${VAR:?…}` from the startup environment (populated from
+  `config/local-secrets.conf` by `scripts/stack-up.sh`), with each service
+  receiving only the keys it needs (`db` and `otel-collector` get their
+  credentials directly, `mq` only `REDIS_PASSWORD`); `frontend` and `backend`
+  build `database_url` and `redis_url` by interpolation instead of receiving the
+  raw keys. `scripts/stack-up.sh` no longer generates a plaintext-password
+  Collector overlay at runtime, and `.gitignore` now ignores other files under
+  `services/otel/runtime/` while keeping the versioned overlay.
+- Narrowed the `pre-commit` secret-scan fallback in
+  `.githooks/hooks/pre-commit/010-quality-checks`: for the assignment heuristic,
+  `${…}` expansions are stripped from the scanned line and only values starting
+  with `$` count as references — YAML anchors and aliases (`&`, `*`) are no
+  longer exempt, because they can carry literals. The known-secret patterns
+  still scan the unchanged line.
 - `scripts/run-e2e.sh` now reads `WEBUI_PORT` from
   `config/local-secrets.conf` (fallback `8080`) for the `/api/health`
   wait and for `E2E_BASE_URL`, instead of a fixed port `8080`.
@@ -123,7 +225,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reported gRPC relay connect failures instead of dropping them
   silently: `run_grpc_relay` returns the error to its caller, where
   `main.rs` logs it; the relay task then ends and is not restarted.
-- Capped SOAP error-body reads at 64 KiB and terminated reading at the first empty chunk, so keep-alive streams cannot cause unbounded reads or OOM.
+- Capped SOAP error-body reads at 64 KiB and terminated reading at the first
+  empty chunk, so keep-alive streams cannot cause unbounded reads or OOM.
 - Fixed the pre-push hook message for protected branches: it now asks
   for a feature branch merged locally after green gates instead of
   referencing a pull request, matching the local-only workflow.

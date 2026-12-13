@@ -23,10 +23,16 @@ setup() {
   setup_compose_paths
 }
 
-@test "AC1: edge_net enthaelt nur webui und frontend" {
+@test "AC1: edge_net enthaelt nur webui und frontend, metrics_net nur webui und Collector" {
   assert_compose_value networks.edge_net.driver bridge || return 1
-  assert_compose_value services.webui.networks "edge_net" || return 1
+  assert_compose_value services.webui.networks "$(printf 'edge_net\nmetrics_net')" || return 1
   assert_compose_value services.frontend.networks "$(printf 'edge_net\ncore_net')" || return 1
+  # F-34: eigener interner Metrik-Pfad fuer den stub_status-Scrape, ohne
+  # Host-Port und ohne Zugang zu DB/MQ/Backend.
+  assert_compose_value networks.metrics_net.internal "true" || return 1
+  assert_compose_value networks.metrics_net.ipam.config.0.subnet "172.30.77.0/24" || return 1
+  assert_compose_value services.otel-collector.networks "$(printf 'core_net\nmetrics_net')" \
+    || return 1
 }
 
 @test "AC1: core_net enthaelt frontend, backend, db, mq, otel-collector und oteltui" {
@@ -144,7 +150,10 @@ setup() {
 
   # Jeder Dienst erhaelt nur die benoetigten Schluessel, exakt.
   assert_compose_keys services.db.environment \
-    "$(printf 'OTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nPOSTGRES_DB\nPOSTGRES_PASSWORD\nPOSTGRES_USER')" \
+    "$(printf 'OTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nPOSTGRES_DB\nPOSTGRES_HOST_AUTH_METHOD\nPOSTGRES_PASSWORD\nPOSTGRES_USER')" \
+    || return 1
+  # F-35: Host-Auth ist explizit gepinnt, kein Verlass auf den Image-Standard.
+  assert_compose_value services.db.environment.POSTGRES_HOST_AUTH_METHOD "scram-sha-256" \
     || return 1
   assert_compose_keys services.mq.environment "REDIS_PASSWORD" || return 1
   assert_compose_keys services.otel-collector.environment \
