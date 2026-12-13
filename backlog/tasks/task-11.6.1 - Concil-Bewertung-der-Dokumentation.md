@@ -1,10 +1,10 @@
 ---
 id: TASK-11.6.1
 title: Concil-Bewertung der Dokumentation
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:54'
-updated_date: '2026-12-13 18:23'
+updated_date: '2026-12-13 22:17'
 labels: []
 dependencies: []
 references:
@@ -22,7 +22,7 @@ Blockiert: Definition von Concil offen.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Concil bewertet die Dokumentation
+- [x] #1 Concil bewertet die Dokumentation
 <!-- AC:END -->
 
 ## Comments
@@ -77,5 +77,11 @@ author: orchestrator
 created: 2026-12-13 18:23
 ---
 Der Council ist in dieser Sitzung nicht verfuegbar; die Bewertung erfolgte durch ein Ersatz-Panel (judge, oracle, paladin, chronicler) mit denselben vier Kriterien. Die Freigabe durch den Menschen steht aus (TASK-11.6.1 ist dem Menschen zugewiesen).
+---
+
+author: orchestrator
+created: 2026-12-13 22:17
+---
+Menschliche Freigabe im Chat (T11.6.11: Freigabe) fuer die Doku-Bewertung des Ersatz-Panels.
 ---
 <!-- COMMENTS:END -->
