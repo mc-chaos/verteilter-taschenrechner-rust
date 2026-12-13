@@ -105,9 +105,9 @@ Anzeige mit deutscher Locale (`de-DE`, kurzes Datum, mittlere Uhrzeit).
 ## 3. HTTP-Verträge
 
 Die JSON-Feldreihenfolge ist verbindlich, weil sie Teil des übertragenen
-Vertrags ist. HTTP-Fehler verwenden das JSON-Objekt `{"detail": "…"}`, soweit
-nicht die automatische Eingabevalidierung eine strukturierte `detail`-Liste
-liefert.
+Vertrags ist. HTTP-Fehler verwenden das JSON-Objekt `{"detail": "…"}`
+mit Textmeldung — auch die Eingabevalidierung liefert keinen strukturierten
+`detail`-Wert, sondern eine Textmeldung (siehe Abschnitt 2).
 
 ### `POST /api/calculate`
 
