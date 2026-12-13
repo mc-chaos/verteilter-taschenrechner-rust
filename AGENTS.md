@@ -127,7 +127,7 @@ unverändert: Worktree und Branch gehören zur Rolle, die die Datei schreibt.
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`, Manifeste | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
-| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, `.markdownlint.yaml`, Beispiel-Umgebungsdatei | `warden` |
+| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.tools/`, `opencode.jsonc`, `.opencode/`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, `.markdownlint.yaml`, Beispiel-Umgebungsdatei | `warden` |
 | `backlog` | `backlog/` | `fast-generic` |
 
 Zu den Manifesten zählen `Cargo.toml`, `Cargo.lock`, `package.json`,
@@ -349,7 +349,8 @@ Details: [docs/security.md](docs/security.md).
 
 - **Sprache:** Deutsch (Antworten, Erklärungen).
 - **Sprache:** Englisch (Dokumentation, Fehlermeldungen, Commit-Texte, Code-Kommentare).
-  dürfen Englisch sein, aber konsistent. Vorhandene Deutsch-Sprachige Dokumentation muss ins Englische Übersetzt werden.
+  Bezeichner dürfen Englisch sein, aber konsistent. Vorhandene deutschsprachige
+  Dokumentation wird ins Englische übersetzt.
 - `README.md` bei relevanten Code- oder Konfigurationsänderungen aktualisieren.
 - Doku als kurze, fokussierte Markdown-Dateien (ein Thema pro Datei).
 - Dokumentation beschreibt den bestätigten Ist-Zustand, nicht eine Absicht.
