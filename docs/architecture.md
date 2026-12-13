@@ -105,3 +105,12 @@ Pipeline stehen in [observability.md](observability.md).
 
 Details zu Modulaufteilung und Startup-Verhalten sind unter
 [SPECS.md](SPECS.md#13-nicht-festgelegte-details) eingeordnet.
+
+## Vertiefung (M10, AC4)
+
+- [architecture-diagrams.md](architecture-diagrams.md) —
+  getrennte Zeichnungen für Infrastruktur und Services.
+- [data-flow.md](data-flow.md) — Ende-zu-Ende-Fluss als
+  Sequenzdiagramm mit Fehlerfällen.
+- [process-components.md](process-components.md) — Prozesse,
+  Komponenten und Lebenszyklus im Betrieb.

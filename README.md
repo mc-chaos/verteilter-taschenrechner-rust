@@ -126,6 +126,11 @@ Wichtige Themen:
 [Workflow](docs/workflow.md) ·
 [Abnahme M10](docs/abnahme.md).
 
+Das Dokumentationspaket zur M10-Abnahme (AC4) liegt unter
+[docs/concept.md](docs/concept.md) mit ADR/PDR, Diagrammen,
+Security-Architektur und Threat-Model; Einstieg ist
+[docs/index.md](docs/index.md#dokumentationspaket-m10-ac4).
+
 Changelog: **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Mitwirken

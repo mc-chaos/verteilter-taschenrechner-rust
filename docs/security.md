@@ -80,6 +80,13 @@ UIDs: WebUI `101`, Backend und Frontend `10001`, Collector `10001:10001`,
 - Der Collector ist ausschließlich im internen Netz erreichbar. Der optionale
   Debug-Exporter ist standardmäßig deaktiviert.
 
+## Vertiefung (M10, AC4)
+
+- [security-architecture.md](security-architecture.md) —
+  Vertrauensgrenzen und Schutzmechanismen je Schicht.
+- [threat-model.md](threat-model.md) — Bedrohungen für alle
+  Architektur-Bestandteile inklusive Restgrenzen.
+
 ## Sicherheitsbefunde
 
 Sicherheitsbefunde werden im Task dokumentiert und vor dem Merge behoben. Bei

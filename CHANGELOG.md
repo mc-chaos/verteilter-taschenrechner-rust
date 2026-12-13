@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the M10 AC4 documentation package (`TASK-11.4`):
+  ADR-0001 and PDR-0001, Mermaid architecture diagrams
+  for infrastructure and services, an end-to-end data-flow
+  diagram, the security architecture, a threat model for
+  all architecture components, a process and component
+  description, and a concept document under `docs/`.
 - Added the M10 human-acceptance preparation in
   `docs/abnahme.md`: checklist derived from the success
   criteria in `docs/PROJECT.md`, plus a decision template.

@@ -18,6 +18,25 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [abnahme.md](abnahme.md) — M10-Abnahme: Checkliste und
   Entscheidungsvorlage für einen Menschen.
 
+## Dokumentationspaket M10 (AC4)
+
+- [concept.md](concept.md) — Konzeptdokument zu TASK-11.4.7:
+  Zielbild, Umsetzung und Grenzen.
+- [adr-0001-rest-soap-rust-stack.md](adr-0001-rest-soap-rust-stack.md)
+  und [pdr-0001-anonymer-dezimalrechner.md](pdr-0001-anonymer-dezimalrechner.md)
+  — ADR und PDR zu TASK-11.4.1.
+- [architecture-diagrams.md](architecture-diagrams.md) —
+  Architekturzeichnungen zu TASK-11.4.4: Infrastruktur und
+  Services getrennt als Mermaid.
+- [data-flow.md](data-flow.md) — Datenflussdiagramm zu
+  TASK-11.4.3.
+- [security-architecture.md](security-architecture.md) —
+  Security-Architektur zu TASK-11.4.5.
+- [threat-model.md](threat-model.md) — Threat-Model zu
+  TASK-11.4.2 für alle Architektur-Bestandteile.
+- [process-components.md](process-components.md) — Prozess-
+  und Komponentenbeschreibung zu TASK-11.4.6.
+
 ## Zusammenarbeit und Qualität
 
 - [workflow.md](workflow.md) — Branches, Worktrees, Commits, Merge und
@@ -43,6 +62,7 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [templates/refactor.md](templates/refactor.md)
 - [templates/review.md](templates/review.md)
 - [templates/adr.md](templates/adr.md)
+- [templates/pdr.md](templates/pdr.md)
 - [templates/spec-delta.md](templates/spec-delta.md)
 - [templates/spec.md](templates/spec.md)
 
