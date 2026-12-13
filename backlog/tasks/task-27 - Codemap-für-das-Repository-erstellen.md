@@ -1,9 +1,10 @@
 ---
 id: TASK-27
 title: Codemap für das Repository erstellen
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 16:09'
+updated_date: '2026-12-13 16:15'
 labels: []
 dependencies: []
 ordinal: 59000
@@ -22,3 +23,12 @@ Hierarchische Codemap des Repositories (codemap.md je Ordner, Wurzel-Atlas, .sli
 - [ ] #3 AGENTS.md enthält den Abschnitt Repository Map
 - [ ] #4 codemap.mjs changes meldet keine Abweichung
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-13 16:15
+---
+Codemap erstellt und verifiziert (16 codemap.md, Repository Map in AGENTS.md, codemap.mjs changes ohne Abweichung).
+---
+<!-- COMMENTS:END -->
