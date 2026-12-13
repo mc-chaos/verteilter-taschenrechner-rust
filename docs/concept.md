@@ -24,7 +24,8 @@ Multi-Agent-Orchestrierung mit Rollen und Gate-Kette
   höchstens zehn Nachkommastellen, Division durch Null
   abgelehnt, Verlauf der letzten zehn Einträge.
 - **Verteilt:** Sieben Container (WebUI, Frontend, Backend,
-  PostgreSQL, Redis, Collector, `oteltui`) in zwei Netzen;
+  PostgreSQL, Redis, Collector, `oteltui`) in drei Netzen
+  (`edge_net`, `core_net`, `metrics_net`);
   nur die WebUI ist per Loopback erreichbar.
 - **Ablauf:** REST außen, SOAP 1.1 innen, DB-Commit vor
   Redis-Publikation, Ergebnis per `XREAD` zurück
@@ -57,7 +58,8 @@ GitHub-Actions-Vorbereitung bleibt ohne Remote inaktiv.
 Bekannte technische Grenzen des Ist-Zustands:
 Rust-Anwendungstelemetrie wird erfasst und per OTLP/gRPC an den
 Collector exportiert (`crates/calc-core/src/otlp.rs`); die DB-Host-Auth
-wird nicht gepinnt; interne Collector-Strecken nutzen `tls.insecure`
+ist per `POSTGRES_HOST_AUTH_METHOD=scram-sha-256` in `podman-compose.yml`
+gepinnt; interne Collector-Strecken nutzen `tls.insecure`
 ([observability.md](observability.md),
 [security-architecture.md](security-architecture.md)).
 

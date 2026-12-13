@@ -13,6 +13,8 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 - `edge_net` enthält ausschließlich `webui` und `frontend`.
 - `core_net` enthält `frontend`, `backend`, `db`, `mq`, `otel-collector` und
   `oteltui`.
+- `metrics_net` (intern, `172.30.77.0/24`) enthält nur `webui` und
+  `otel-collector` für den `stub_status`-Scrape; es hat keinen Host-Port.
 - Frontend, Backend, Datenbank, Redis und Collector sind nicht direkt vom Host
   erreichbar.
 - Nginx gibt nur API- und exakt definierte OTLP-Routen frei. Nicht erlaubte
@@ -55,10 +57,11 @@ Namespaces, Pflichtfelder, UUID und fachliche Werte werden geprüft.
   `no-new-privileges` und kein `cap_drop: [ALL]`, weil der Root-Einstiegspunkt
   des `postgres`-Images `CHOWN`/`SETUID`/`SETGID` benötigt, um das
   Datenverzeichnis zu übernehmen und auf den `postgres`-Benutzer zu wechseln.
-- Die Host-Auth-Methode des `db`-Dienstes wird im Compose-Stack nicht
-  explizit gepinnt (kein `POSTGRES_HOST_AUTH_METHOD`); die TCP-Login-Prüfung
-  in `scripts/stack-up.sh` verlässt sich auf die `pg_hba`-Konfiguration des
-  PostgreSQL-Images. Nur der Laufzeit-Test `db_init_runtime.bats` pinnt
+- Die Host-Auth-Methode des `db`-Dienstes ist im Compose-Stack explizit
+  gepinnt: `POSTGRES_HOST_AUTH_METHOD=scram-sha-256` in
+  `podman-compose.yml` schreibt `host all all all scram-sha-256` in die
+  `pg_hba.conf`. Die TCP-Login-Prüfung in `scripts/stack-up.sh` verlässt
+  sich darauf. Der Laufzeit-Test `db_init_runtime.bats` pinnt zusätzlich
   `--auth-host=scram-sha-256` für seinen ephemeren Container.
 - SELinux-Bind-Mounts tragen `:Z`; derselbe Host-Pfad wird nicht gleichzeitig
   mit `:Z` in mehrere Container eingebunden.

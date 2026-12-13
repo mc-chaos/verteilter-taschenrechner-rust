@@ -54,9 +54,27 @@ Trace-Pipeline gefiltert.
 |---|---|---|---|
 | `calculator.backend.calculations` | Counter | `1` | `operator`, `status` |
 | `calculator.backend.compute.duration` | Histogram | `ms` | `operator` |
+| `calculator.backend.compute.duration.p50` | Gauge | `ms` | `operator` |
+| `calculator.backend.compute.duration.p95` | Gauge | `ms` | `operator` |
+| `calculator.backend.compute.duration.p99` | Gauge | `ms` | `operator` |
 | `calculator.frontend.requests` | Counter | `1` | `operator`, `outcome` |
 | `calculator.frontend.mq_wait.duration` | Histogram | `ms` | `operator` |
+| `calculator.frontend.mq_wait.duration.p50` | Gauge | `ms` | `operator` |
+| `calculator.frontend.mq_wait.duration.p95` | Gauge | `ms` | `operator` |
+| `calculator.frontend.mq_wait.duration.p99` | Gauge | `ms` | `operator` |
 | `webui.interaction.duration_ms` | Gauge | `ms` | `interaction.name` |
+
+Die `.p50`/`.p95`/`.p99`-Gauges werden nicht gemessen, sondern aus
+den Buckets der beiden Dauer-Histogramme geschätzt
+(`crates/calc-core/src/percentile.rs`): lineare Interpolation
+innerhalb des getroffenen Buckets. Ein exaktes Perzentil ist aus
+Bucket-Zählungen nicht rekonstruierbar. Ohne beobachtete Werte
+(leere Verteilung) gibt es keinen Datenpunkt; der Exporter lässt
+die Gauge dann aus (`percentile(...) -> Option`, `None` = kein
+Wert). Erzeugt werden die Gauges je Operator in
+`services/backend/src/telemetry.rs` (`COMPUTE_DURATION_PERCENTILES`)
+beziehungsweise `services/frontend/src/telemetry.rs`
+(`MQ_WAIT_DURATION_PERCENTILES`).
 
 Backend-Statuswerte sind `ok`, `error` und `rejected`; Frontend-Outcomes
 umfassen `ok`, `error`, `rejected` und `timeout`. Collector-Metriken zählen
@@ -117,13 +135,17 @@ Daten sind ausgeschlossen.
 
 ## Collector-Pipeline
 
-- Receiver: OTLP/gRPC, OTLP/HTTP, PostgreSQL und Redis.
+- Receiver: OTLP/gRPC, OTLP/HTTP, PostgreSQL, Redis und Nginx
+  (`stub_status` über `metrics_net`, Endpunkt
+  `http://webui:8080/nginx_status`); in der Metrik-Pipeline
+  zusätzlich `spanmetrics` aus den Traces.
 - Prozessoren in den Signalpipelines: `memory_limiter` und `batch`.
 - Nur Traces durchlaufen zusätzlich `filter/drop_healthz`.
 - `memory_limiter`: Prüfintervall 1 s, Speicherlimit 128 MiB,
   Spike-Limit 32 MiB.
 - `batch`: Timeout 5 s, Batchgröße 512.
-- PostgreSQL-/Redis-Metriken werden alle 30 s gesammelt.
+- PostgreSQL-/Redis-/Nginx-Metriken werden alle 30 s gesammelt
+  (Nginx: Verbindungs- und Request-Zähler aus `stub_status`).
 - OTLP-Exporter sendet Traces, Metriken und Logs an `oteltui:4317` mit
   `tls.insecure: true` innerhalb des internen Netzes.
 - PostgreSQL-Monitoring verwendet die Rolle mit `pg_monitor`; Redis-Passwort
@@ -132,11 +154,14 @@ Daten sind ausgeschlossen.
   deaktiviert. Er sendet unkomprimiertes JSON und wiederholt fehlgeschlagene
   Exporte nicht.
 
-Die Laufzeitprüfung in `scripts/stack-up.sh` kontrolliert nur die
-Existenz der Monitoring-Rolle und ihren Login über TCP, nicht ihre
-`pg_monitor`-Zugehörigkeit. Die Berechtigung wird ausschließlich im
-Init-Hook beim ersten Start auf leerem Volume vergeben (siehe
-[architecture.md](architecture.md#container-und-betrieb)).
+Die Laufzeitprüfung in `scripts/stack-up.sh` kontrolliert Existenz
+und TCP-Login der Monitoring-Rolle und zusätzlich ihre
+`pg_monitor`-Mitgliedschaft: Die Query zählt `pg_otel`-Extension,
+Rolle und Mitgliedschaft und erwartet `1|1|1`
+(`scripts/stack-up.sh:244`); sonst bricht der Start mit Hinweis
+auf `scripts/stack-down.sh --volumes` ab. Die Berechtigung selbst
+wird im Init-Hook beim ersten Start auf leerem Volume vergeben
+(siehe [architecture.md](architecture.md#container-und-betrieb)).
 
 Der Filter verwirft Healthcheck-Spans nach URL-Attribut (`url.path`,
 `http.target`, `http.route`) oder Span-Namen, PostgreSQL-Probe-Spans,
@@ -155,12 +180,16 @@ Das Gateway liest Health- und Prometheus-Status parallel. Payloads über
 
 Das Frontend betreibt zusätzlich ein TCP-Relay von Port `4317` zum
 Collector-gRPC-Endpunkt. Schlägt der Verbindungsaufbau zum Collector fehl,
-meldet `run_grpc_relay` den Fehler an seinen Aufrufer, statt die Verbindung
-schweigend zu verwerfen. `main.rs` startet den Relay-Task nur einmal und
-protokolliert einen Fehler lediglich (`OTLP-TCP-Relay beendet: …`); er
-startet ihn nicht neu. Ein Connect-Fehler beendet das Relay daher
-dauerhaft, bis der Prozess neu gestartet wird — die übrigen Frontend-Dienste
-laufen weiter.
+meldet `run_grpc_relay` (`services/frontend/src/otel.rs`) den Fehler an
+seinen Aufrufer, statt die Verbindung schweigend zu verwerfen.
+`main.rs` startet nicht `run_grpc_relay` direkt, sondern
+`run_grpc_relay_with_restart` (`services/frontend/src/main.rs:50`):
+Diese Schleife startet das Relay nach jedem Fehler mit begrenztem
+Backoff neu (Start 250 ms, exponentiell wachsend bis 30 s) und meldet
+jeden Fehlschlag mit Versuchszahl auf `stderr`. Ein Connect-Fehler
+beendet das Relay daher nicht mehr dauerhaft; es läuft weiter, sobald
+der Collector wieder erreichbar ist — die übrigen Frontend-Dienste
+laufen ohnehin weiter.
 
 `GET /api/health` weist `collector_healthy`,
 `accepted_spans`, `failed_spans`, `accepted_metric_points` und

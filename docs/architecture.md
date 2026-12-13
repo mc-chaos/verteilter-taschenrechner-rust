@@ -6,12 +6,12 @@
 
 | Dienst | Verantwortung | Ports | Netz |
 |---|---|---|---|
-| `webui` | Statische HTML-, CSS- und JavaScript-Oberfläche mit Nginx; einziger Host-Port | `8080` | `edge_net` |
+| `webui` | Statische HTML-, CSS- und JavaScript-Oberfläche mit Nginx; einziger Host-Port | `8080` | `edge_net`, `metrics_net` |
 | `frontend` | REST-API, SOAP-Client, Redis-`XREAD`, PostgreSQL-Verlauf und OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net` |
 | `backend` | SOAP-1.1-Server, WSDL, asynchroner Worker und Redis-Publisher | `8001` | `core_net` |
 | `db` | PostgreSQL-Speicher der Berechnungen und Monitoring-Zugriff | `5432` | `core_net` |
 | `mq` | Redis Streams für Ergebnisse und Fehler | `6379` | `core_net` |
-| `otel-collector` | OTLP-Receiver, PostgreSQL-/Redis-Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | `core_net` |
+| `otel-collector` | OTLP-Receiver, PostgreSQL-/Redis-/Nginx-Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | `core_net`, `metrics_net` |
 | `oteltui` | Terminal-Ansicht für Traces, Metriken und Logs | `4317` | `core_net` |
 
 Der Rust-Komponentenvertrag und die Crate-Aufteilung stehen in
@@ -69,9 +69,12 @@ Das vollständige Schema steht unter [SPECS.md](SPECS.md#postgresql-schema).
 
 ## Container und Betrieb
 
-Der Compose-Stack hat zwei Netze: `edge_net` enthält ausschließlich WebUI und
+Der Compose-Stack hat drei Netze: `edge_net` enthält ausschließlich WebUI und
 Frontend; `core_net` enthält Frontend, Backend, Datenbank, Redis, Collector und
-`oteltui`. Nur Nginx bindet einen Loopback-Host-Port an den Host
+`oteltui`; das interne `metrics_net` (`172.30.77.0/24`) enthält nur WebUI und
+Collector für den `stub_status`-Scrape (`/nginx_status`, nur aus diesem Netz
+erlaubt) und hat keinen Host-Port. Nur Nginx bindet einen
+Loopback-Host-Port an den Host
 (`WEBUI_PORT` aus `config/local-secrets.conf`, standardmäßig `8080`;
 intern `8080`). Healthchecks,
 Abhängigkeiten und Härtung: [SPECS.md](SPECS.md#6-container-topologie-und-härtung).
@@ -79,7 +82,8 @@ Abhängigkeiten und Härtung: [SPECS.md](SPECS.md#6-container-topologie-und-här
 Der Init-Hook `services/db/01-init.sh` läuft nur beim ersten Start auf
 einem leeren Datenverzeichnis des Named Volume `calc_pgdata`; auf
 einem bestehenden Volume wird er nicht erneut ausgeführt. Fehlt dort
-die `pg_otel`-Extension oder die Monitoring-Rolle, bricht
+die `pg_otel`-Extension, die Monitoring-Rolle oder ihre
+`pg_monitor`-Mitgliedschaft, bricht
 `scripts/stack-up.sh` mit Verweis auf `scripts/stack-down.sh
 --volumes` ab; dasselbe gilt, wenn der Login der Monitoring-Rolle
 über TCP fehlschlägt. `--volumes` löscht unter anderem `calc_pgdata`,

@@ -32,7 +32,12 @@ flowchart LR
     BE --> MQ
     F --> OC
     DB --> OC
+    W -.->|"metrics_net: /nginx_status-Scrape"| OC
 ```
+
+Zusätzlich teilen `webui` und `otel-collector` das interne
+`metrics_net` (`172.30.77.0/24`, kein Host-Port); darüber läuft
+nur der `stub_status`-Scrape des Collectors.
 
 Grenzregeln: Nur der Loopback-Port der WebUI erreicht den
 Host. Alles in `core_net` ist nur über `frontend`
@@ -45,7 +50,7 @@ der Schutz zielt auf Eingaben, Daten und interne Dienste.
 
 | Schicht | Mechanismus (Ist-Zustand) |
 |---|---|
-| Netz | Zwei Bridge-Netze, nur WebUI-Host-Port auf Loopback |
+| Netz | Drei Bridge-Netze (`edge_net`, `core_net`, internes `metrics_net` nur WebUI/Collector), nur WebUI-Host-Port auf Loopback |
 | Gateway | Nginx: `/api/` und exakte OTLP-Pfade, Rest `404` |
 | Rate-Limit | `30r/s`, Burst 60, `nodelay`; OTLP je Route, POST-only |
 | Größenlimits | SOAP 64 KiB, OTLP 256 KiB (Frontend `413`) |
@@ -64,9 +69,10 @@ Ausnahmen und benannte Grenzen:
   PostgreSQL-Einstiegspunkt `CHOWN`/`SETUID`/`SETGID`
   braucht; `no-new-privileges` gilt auch dort
   ([security.md](security.md#container-härtung)).
-- Die Host-Auth-Methode der Datenbank wird im Compose-Stack
-  nicht gepinnt; Schutz hängt an der `pg_hba`-Konfiguration
-  des Images.
+- Die Host-Auth-Methode der Datenbank ist im Compose-Stack
+  gepinnt (`POSTGRES_HOST_AUTH_METHOD=scram-sha-256` in
+  `podman-compose.yml`); sie schreibt die `pg_hba`-Host-Zeile
+  explizit, statt sich auf den Image-Standard zu verlassen.
 - Collector-Export und PostgreSQL-Receiver nutzen intern
   `tls.insecure: true`; das Netz `core_net` ist die Grenze,
   nicht TLS auf diesen Strecken.

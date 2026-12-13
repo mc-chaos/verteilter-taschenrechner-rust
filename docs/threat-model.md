@@ -35,7 +35,7 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   128 pending, sonst `503`. Rest: keine Fairness je Nutzer.
 - **`db`:** Unbefugter Zugriff und Injection. Passwörter
   zur Laufzeit, `NUMERIC`, Constraints, UUID. Rest: kein
-  `cap_drop`; `pg_hba` ungepinnt.
+  `cap_drop`.
 - **`mq` (Redis):** Fremdlesen der Streams.
   `--requirepass`, nur `core_net`, TTL 60 s.
   Rest: Klartext im internen Netz.
@@ -51,7 +51,10 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   `chmod 600` bei Init, `${VAR:?…}`, Fail-fast.
   Rest: `local-secrets.conf` lokal nötig.
 - **Images:** `latest` und Supply-Chain. Gepinnte Tags in
-  allen Containerfiles. Rest: kein Signatur-Check.
+  allen Containerfiles; `db`-Containerfile und die Compose-Images
+  (Redis, Collector, `oteltui`) zusätzlich per `@sha256:`-Digest.
+  Rest: Basisimages der übrigen Containerfiles ohne Digest;
+  kein Signatur-Check.
 - **Verlauf global:** Mitnutzer sehen Einträge. Keine
   Gegenmaßnahme (Produktentscheidung). Rest: kein
   Datenschutz je Nutzer.
@@ -72,6 +75,6 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   selbst sind anonym, aber für Mitnutzer im Verlauf sichtbar.
 
 Offene Punkte sind als Restgrenzen benannt, nicht behoben:
-DB-`cap_drop`-Ausnahme, ungepinnte `pg_hba`-Host-Auth und
-internes `tls.insecure`. Neue Befunde werden im Task vor
+DB-`cap_drop`-Ausnahme und internes `tls.insecure`. Neue
+Befunde werden im Task vor
 dem Merge dokumentiert ([security.md](security.md#sicherheitsbefunde)).

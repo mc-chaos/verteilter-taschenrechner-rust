@@ -120,8 +120,9 @@ die Rolle den Diff auf Schreibhoheit. Tasks mit mehreren Schreibbereichen
 werden zerlegt. Zu `.opencode/` bei `warden` gehören nur die
 versionierten portablen Dateien (`plugins/` und `commands/`); die lokale
 OpenCode-Konfiguration bleibt ignoriert (siehe `AGENTS.md` Abschnitt 3).
-Die Tabelle in `AGENTS.md` führt `.opencode/` noch nicht; sie wird vom
-Orchestrator nachgeführt (F-41 in [findings.md](findings.md)).
+Die Tabelle in `AGENTS.md` führt `.opencode/` ebenfalls; beide
+Tabellen und der Hook stimmen überein (F-41 in
+[findings.md](findings.md)).
 
 ## 8. Selbstgeschlossenheit
 

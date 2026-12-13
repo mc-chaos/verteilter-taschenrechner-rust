@@ -12,7 +12,8 @@ steht in [data-flow.md](data-flow.md).
 
 Nur `webui` veröffentlicht einen Host-Port (Loopback,
 Standard `8080`). `frontend` ist die einzige Brücke zwischen
-`edge_net` und `core_net`.
+`edge_net` und `core_net`. Zusätzlich teilen `webui` und
+`otel-collector` das interne `metrics_net`.
 
 ```mermaid
 flowchart LR
@@ -30,6 +31,10 @@ flowchart LR
         OC["otel-collector<br/>4317, 4318"]
         OT["oteltui<br/>4317"]
     end
+    subgraph METRICS["metrics_net (Bridge, intern)"]
+        W2["webui<br/>/nginx_status"]
+        OC2["otel-collector"]
+    end
     B -->|"http://localhost:8080"| W
     W -->|"/api/, /otel/v1/*"| F
     F <-->|"SOAP 1.1"| BE
@@ -39,13 +44,18 @@ flowchart LR
     F --> DB
     F -->|"OTLP"| OC
     DB -->|"pg_otel"| OC
+    W2 -->|"stub_status-Scrape"| OC2
+    W -.-> W2
+    OC -.-> OC2
     OC --> OT
     DB --- V[("Volume<br/>calc_pgdata")]
 ```
 
 Lesart: Backend, Datenbank, Redis, Collector und `oteltui`
-hängen nur in `core_net` und sind vom Host nicht direkt
-erreichbar. Die Härtung je Dienst steht in
+hängen in `core_net` und sind vom Host nicht direkt
+erreichbar; `webui` und Collector hängen zusätzlich im
+internen `metrics_net` (die gestrichelten Kanten verbinden
+die beiden Darstellungen derselben Container). Die Härtung je Dienst steht in
 [security.md](security.md#container-härtung).
 
 ## Services (Komponenten im Dienst)

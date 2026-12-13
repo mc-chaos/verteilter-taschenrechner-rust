@@ -69,10 +69,10 @@ versionierten Markdown-Dateien (`git ls-files` mit
 `PATH`. Die im Skript gesetzte Baseline von **22
 Befunden** ist eine Obergrenze: weniger ist erlaubt,
 mehr lässt den Lauf fehlschlagen. Nach der Behebung
-in `CHANGELOG.md` (19× MD013) und `docs/SPECS.md`
-(MD009, MD031) verbleibt als Ist-Befund nur noch
-1× MD013 in `AGENTS.md`; die Senkung der
-Skript-Baseline auf diesen Wert steht noch aus
+in `CHANGELOG.md` (19× MD013), `docs/SPECS.md`
+(MD009, MD031) und `AGENTS.md` (1× MD013) meldet der
+Baseline-Lauf 0 Befunde; die Senkung der
+Skript-Baseline auf 0 ist der offene Rest
 (`scripts/` gehört der Rolle `warden`, siehe F-25 in
 [findings.md](findings.md)).
 
