@@ -8,6 +8,7 @@ pub mod otel;
 pub mod ports;
 pub mod redis_reader;
 pub mod soap_client;
+pub mod telemetry;
 
 /// Kürzt `text` UTF-8-sicher auf höchstens `limit` Bytes, ohne eine
 /// Zeichengrenze zu zerteilen.

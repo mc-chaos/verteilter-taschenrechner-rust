@@ -9,7 +9,14 @@
 # kein `npx` bereitstellt und Playwright projektlokal unter
 # tests/e2e/node_modules installiert ist; ein Start im cargo-Container wuerde
 # daher an fehlendem `npx` scheitern. Der Stack wird ueber stack-up.sh/
-# stack-down.sh verwaltet; es werden keine Volumes geloescht.
+# stack-down.sh verwaltet: Vor dem Start und nach dem Lauf wird er inklusive
+# Volumes abgeraeumt (EXIT-Trap). Mit --keep-up bleibt er nach dem Lauf
+# stehen (z. B. zur Fehlersuche).
+#
+# Parallele Laeufe aus mehreren Worktrees teilen sich Projektname und das
+# Volume calc_pgdata; ein flock auf einer Datei im Haupt-Checkout-tmp
+# serialisiert sie. Vor der Playwright-Suite wird zusaetzlich gewartet, bis
+# der Collector laut /api/health bereit ist.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,26 +35,35 @@ readonly HEALTH_TIMEOUT=60
 # 100 % projektlokal und kurz genug fuer AF_UNIX-Sockets (Haupt-Checkout/tmp).
 export TMPDIR="${MAIN_ROOT}/tmp"
 mkdir -p "${TMPDIR}"
+# Gemeinsame Sperre aller Worktrees desselben Repositories.
+readonly LOCK_FILE="${TMPDIR}/run-e2e.lock"
 
 usage() {
   cat <<'USAGE'
-Verwendung: scripts/run-e2e.sh [--help]
+Verwendung: scripts/run-e2e.sh [--keep-up] [--help]
 
-  Baut den Compose-Stack auf, wartet auf /api/health der WebUI (Port aus
-  config/local-secrets.conf, Standard 8080), fuehrt die Playwright-E2E-Suite
-  auf dem Host aus und baut den Stack anschliessend wieder ab. Der Exit-Code
-  der Suite wird weitergegeben.
+  Raeumt den Compose-Stack inklusive Volumes ab, baut ihn auf, wartet auf
+  /api/health der WebUI (Port aus config/local-secrets.conf, Standard 8080)
+  und auf die Collector-Bereitschaft, fuehrt die Playwright-E2E-Suite auf dem
+  Host aus und baut den Stack anschliessend wieder inklusive Volumes ab. Der
+  Exit-Code der Suite wird weitergegeben. Gleichzeitige Laeufe werden ueber
+  eine Sperre unter tmp/ verhindert.
 
   Optionen:
+    --keep-up     Laesst Stack und Volumes nach dem Lauf stehen.
     -h, --help    Zeigt diese Hilfe.
 USAGE
 }
 
+keep_up=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h | --help)
       usage
       exit 0
+      ;;
+    --keep-up)
+      keep_up=true
       ;;
     *)
       printf 'FEHLER: Unbekannte Option: %s\n' "$1" >&2
@@ -55,7 +71,23 @@ while [[ $# -gt 0 ]]; do
       exit 2
       ;;
   esac
+  shift
 done
+
+# Vor dem Aufbau sperren: Projektname und Volume calc_pgdata sind fuer alle
+# Worktrees gleich, zwei gleichzeitige Laeufe wuerden sich gegenseitig
+# abraeumen. Die Sperre wird beim Prozessende automatisch freigegeben.
+if ! command -v flock >/dev/null 2>&1; then
+  printf 'FEHLER: flock fehlt; parallele E2E-Laeufe koennen nicht sicher getrennt werden.\n' >&2
+  exit 1
+fi
+exec 9>"${LOCK_FILE}"
+if ! flock --nonblock 9; then
+  printf 'FEHLER: Es laeuft bereits ein E2E-Lauf (Sperre: %s).\n' "${LOCK_FILE}" >&2
+  printf 'Parallele Laeufe teilen Stack und Volume calc_pgdata und wuerden sich zerstoeren.\n' >&2
+  printf 'Bitte warten, bis der andere Lauf beendet ist.\n' >&2
+  exit 1
+fi
 
 TEARDOWN_DONE=false
 teardown() {
@@ -65,13 +97,28 @@ teardown() {
   fi
   TEARDOWN_DONE=true
   trap - EXIT INT TERM
+  if [[ "${keep_up}" == true ]]; then
+    printf 'Stack bleibt stehen (--keep-up, Projekt %s).\n' "${PROJECT_NAME}"
+    exit "${rc}"
+  fi
   printf 'Baue Stack ab (Projekt %s) ...\n' "${PROJECT_NAME}"
-  "${GIT_ROOT}/scripts/stack-down.sh" || true
+  local down_rc=0
+  "${GIT_ROOT}/scripts/stack-down.sh" --volumes || down_rc=$?
+  if ((down_rc != 0)); then
+    printf 'WARNUNG: Abbau des Stacks fehlgeschlagen (Exit %s); Stack ggf. manuell abraeumen mit scripts/stack-down.sh --volumes.\n' \
+      "${down_rc}" >&2
+  fi
   exit "${rc}"
 }
 trap teardown EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Vor dem Start altes Stack-Material inklusive Volumes abraeumen, damit der
+# Lauf reproduzierbar mit einer frischen Datenbank beginnt. Ein leeres System
+# ist kein Fehler.
+printf 'Raeume alten Stack ab (Projekt %s) ...\n' "${PROJECT_NAME}"
+"${GIT_ROOT}/scripts/stack-down.sh" --volumes || true
 
 # Stack aufbauen: lokale Konfiguration nur erzeugen, wenn sie fehlt.
 if [[ -f "${SECRETS_FILE}" ]]; then
@@ -87,17 +134,29 @@ webui_port="$(sed -n 's/^WEBUI_PORT=//p' "${SECRETS_FILE}" 2>/dev/null | tail -n
 webui_port="${webui_port:-8080}"
 HEALTH_URL="http://localhost:${webui_port}/api/health"
 
-# Explizit auf Erreichbarkeit von ${HEALTH_URL} warten.
+# Auf Erreichbarkeit von ${HEALTH_URL} UND Collector-Bereitschaft warten: ein
+# erreichbarer Stack mit collector_healthy=false wuerde die E2E-Suite ohne
+# Telemetriesignale starten. Der Endpunkt liefert das JSON auch bei degraded
+# (HTTP 200, solange DB und MQ stehen), deshalb wird der Rumpf ausgewertet.
 deadline=$((SECONDS + HEALTH_TIMEOUT))
-until curl --fail --silent --show-error --max-time 2 \
-  "${HEALTH_URL}" >/dev/null 2>&1; do
-  if ((SECONDS >= deadline)); then
-    printf 'FEHLER: %s nicht erreichbar.\n' "${HEALTH_URL}" >&2
-    exit 1
+collector_ready=false
+health_body=""
+while ((SECONDS < deadline)); do
+  if health_body="$(curl --fail --silent --show-error --max-time 2 \
+    "${HEALTH_URL}" 2>/dev/null)" \
+    && [[ "${health_body}" == *'"collector_healthy":true'* ]]; then
+    collector_ready=true
+    break
   fi
   sleep 2
 done
-printf 'Stack bereit: %s\n' "${HEALTH_URL}"
+if [[ "${collector_ready}" != true ]]; then
+  printf 'FEHLER: Collector innerhalb von %s s nicht bereit (%s).\n' \
+    "${HEALTH_TIMEOUT}" "${HEALTH_URL}" >&2
+  printf 'Letzte Health-Antwort: %s\n' "${health_body:-keine}" >&2
+  exit 1
+fi
+printf 'Stack bereit: %s (Collector gesund)\n' "${HEALTH_URL}"
 
 # Host-Tooling pruefen: Playwright laeuft auf dem Host, nicht im Container.
 if ! command -v npm >/dev/null 2>&1; then

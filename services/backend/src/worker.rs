@@ -15,6 +15,7 @@ use tokio::sync::Semaphore;
 
 use crate::domain::ValidatedCalculation;
 use crate::ports::{operator_symbol, CalculationStore, PublishedResult, ResultPublisher};
+use crate::telemetry::{self, CalculationStatus, ComputeSpan};
 
 /// Grenzen für Worker-Parallelität und Pending-Limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,20 +135,26 @@ impl Worker {
             .await
             .map_err(|_| ProcessError::new("Der Worker wurde beendet."))?;
 
-        let result = match calc.compute() {
-            Ok(result) => result,
-            Err(err) => {
-                let _ = self
-                    .publisher
-                    .publish_error(calc.calculation_id(), traceparent)
-                    .await;
-                return Err(ProcessError::new(err.to_string()));
+        let operator = operator_symbol(calc.operator()).to_string();
+        let result = {
+            let _span = ComputeSpan::start(calc.calculation_id(), &operator);
+            match calc.compute() {
+                Ok(result) => result,
+                Err(err) => {
+                    telemetry::record_calculation(&operator, CalculationStatus::Rejected);
+                    let _ = self
+                        .publisher
+                        .publish_error(calc.calculation_id(), traceparent)
+                        .await;
+                    return Err(ProcessError::new(err.to_string()));
+                }
             }
         };
 
         let stored = match self.store.insert(&calc, &result).await {
             Ok(stored) => stored,
             Err(err) => {
+                telemetry::record_calculation(&operator, CalculationStatus::Error);
                 let _ = self
                     .publisher
                     .publish_error(calc.calculation_id(), traceparent)
@@ -166,10 +173,16 @@ impl Worker {
             traceparent: traceparent.map(str::to_string),
         };
 
-        self.publisher
-            .publish_result(&entry)
-            .await
-            .map_err(|err| ProcessError::new(err.to_string()))
+        match self.publisher.publish_result(&entry).await {
+            Ok(()) => {
+                telemetry::record_calculation(&operator, CalculationStatus::Ok);
+                Ok(())
+            }
+            Err(err) => {
+                telemetry::record_calculation(&operator, CalculationStatus::Error);
+                Err(ProcessError::new(err.to_string()))
+            }
+        }
     }
 
     /// Wartet, bis alle laufenden Tasks abgeschlossen sind.

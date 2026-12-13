@@ -12,4 +12,5 @@ pub mod config;
 pub mod domain;
 pub mod ports;
 pub mod server;
+pub mod telemetry;
 pub mod worker;

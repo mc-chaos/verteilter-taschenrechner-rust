@@ -63,6 +63,30 @@ angenommene Spans, fehlgeschlagene Exporte, angenommene Metrikpunkte und
 LogRecords. Die vollständigen Namen, Typen, Einheiten und Attribute aller
 PostgreSQL- und Redis-Metriken sind nicht festgelegt.
 
+## Rust-Anwendungstelemetrie (Ist-Zustand)
+
+Die Anwendungsmetriken und -spans der Rust-Dienste werden in
+`services/backend/src/telemetry.rs` beziehungsweise
+`services/frontend/src/telemetry.rs` im Prozess erfasst und über
+`snapshot()` als `TelemetrySnapshot` bereitgestellt:
+
+- Backend: Zähler `calculator.backend.calculations`, Histogramm
+  `calculator.backend.compute.duration`, Span `calculator.compute`.
+- Frontend: Zähler `calculator.frontend.requests`, Histogramm
+  `calculator.frontend.mq_wait.duration`, Span `frontend.result.consume`
+  mit Span-Link.
+
+Ein OTLP-Export dieser Rust-Telemetrie an den Collector (`otel-collector:4317`
+beziehungsweise `:4318`) existiert derzeit nicht. Die erfassten Signale
+gelangen daher nicht über diesen Weg in den Collector beziehungsweise nach
+`oteltui`. Die vorhandenen OTLP-Wege betreffen die PostgreSQL-Signale über
+`pg_otel` und das Frontend-Log-/Trace-Relay beziehungsweise -Gateway für
+weitergeleitete Signale; sie übertragen die Rust-Anwendungstelemetrie nicht.
+
+Die Span-Puffer beider Dienste sind mit `SPAN_BUFFER_CAPACITY = 1024`
+begrenzt. Bei voller Kapazität wird der älteste Span verworfen; verworfene
+Spans werden in `dropped_spans` des Snapshots gezählt.
+
 ## Logs
 
 OTel-LogRecords enthalten Zeitstempel, Severity-Text und -Nummer, Body und

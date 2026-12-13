@@ -2,6 +2,7 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{FromRequest, Request, State};
@@ -12,6 +13,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use calc_core::otel::{SpanLink, TraceParent};
 use calc_core::soap::SubmitCalculationRequest;
 use calc_core::{CalcError, Decimal, Operand};
 
@@ -20,6 +22,7 @@ use crate::ports::{
     HealthChecker, HistoryEntry, HistoryReader, ResultReader, Signal, SoapClient, SoapError,
     StreamOutcome,
 };
+use crate::telemetry::{self, RequestOutcome};
 
 // Wörtliche Meldungen aus docs/SPECS.md §3.
 const SOAP_UNBOUND_DETAIL: &str = "SOAP-Client ist noch nicht bereit.";
@@ -115,6 +118,37 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// Zeichnet den Zähler `calculator.frontend.requests` beim Verlassen des
+/// Handlers auf. Standard ist `rejected`; Erfolgs- und Infrastrukturpfade
+/// setzen ihr Ergebnis explizit.
+struct RequestGuard {
+    operator: String,
+    outcome: RequestOutcome,
+}
+
+impl RequestGuard {
+    fn new() -> Self {
+        Self {
+            operator: telemetry::OPERATOR_UNKNOWN.to_string(),
+            outcome: RequestOutcome::Rejected,
+        }
+    }
+
+    fn set_operator(&mut self, operator: &str) {
+        self.operator = operator.to_string();
+    }
+
+    fn set_outcome(&mut self, outcome: RequestOutcome) {
+        self.outcome = outcome;
+    }
+}
+
+impl Drop for RequestGuard {
+    fn drop(&mut self) {
+        telemetry::record_request(&self.operator, self.outcome);
+    }
+}
+
 /// Behandelt `POST /api/calculate`.
 async fn calculate_handler(
     State(state): State<AppState>,
@@ -125,6 +159,7 @@ async fn calculate_handler(
         .get("traceparent")
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
+    let mut request_metrics = RequestGuard::new();
 
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
@@ -170,6 +205,7 @@ async fn calculate_handler(
             );
         }
     };
+    request_metrics.set_operator(&operator);
 
     let operand_a = match parse_operand(operand_a_value) {
         Ok(value) => value,
@@ -189,9 +225,11 @@ async fn calculate_handler(
     }
 
     let Some(soap_client) = &state.soap_client else {
+        request_metrics.set_outcome(RequestOutcome::Error);
         return detail_response(StatusCode::SERVICE_UNAVAILABLE, SOAP_UNBOUND_DETAIL);
     };
     let Some(result_reader) = &state.result_reader else {
+        request_metrics.set_outcome(RequestOutcome::Error);
         return detail_response(StatusCode::SERVICE_UNAVAILABLE, READER_UNBOUND_DETAIL);
     };
 
@@ -199,7 +237,7 @@ async fn calculate_handler(
     let request = SubmitCalculationRequest {
         calculation_id: calculation_id.clone(),
         operand_a: operand_a.to_canonical_string(),
-        operator,
+        operator: operator.clone(),
         operand_b: operand_b.to_canonical_string(),
     };
 
@@ -212,6 +250,7 @@ async fn calculate_handler(
             );
         }
         Err(SoapError::Transport(text)) => {
+            request_metrics.set_outcome(RequestOutcome::Error);
             return detail_response(
                 StatusCode::BAD_GATEWAY,
                 &format!("{SOAP_TRANSPORT_PREFIX}{}", capped_soap_text(&text)),
@@ -219,8 +258,22 @@ async fn calculate_handler(
         }
     }
 
-    match result_reader.read_result(&calculation_id).await {
+    let wait_started = Instant::now();
+    let read_result = result_reader.read_result(&calculation_id).await;
+    let mq_wait_ms = wait_started.elapsed().as_secs_f64() * 1000.0;
+    telemetry::record_mq_wait(&operator, mq_wait_ms);
+
+    match read_result {
         Ok(StreamOutcome::Result(stream)) => {
+            request_metrics.set_outcome(RequestOutcome::Ok);
+            let link = TraceParent::parse(&stream.traceparent)
+                .map(|trace| SpanLink::from_traceparent(&trace));
+            telemetry::record_result_consume(
+                &stream.calculation_id,
+                &stream.result,
+                mq_wait_ms,
+                link,
+            );
             let body = format!(
                 "{{\"calculation_id\":{},\"operand_a\":{},\"operator\":{},\"operand_b\":{},\"result\":{},\"created_at\":{}}}",
                 json_string(&stream.calculation_id),
@@ -233,12 +286,17 @@ async fn calculate_handler(
             json_response(StatusCode::OK, body)
         }
         Ok(StreamOutcome::ErrorEvent) => {
+            request_metrics.set_outcome(RequestOutcome::Error);
             detail_response(StatusCode::BAD_GATEWAY, BACKEND_ERROR_DETAIL)
         }
         Ok(StreamOutcome::Timeout) => {
+            request_metrics.set_outcome(RequestOutcome::Timeout);
             detail_response(StatusCode::GATEWAY_TIMEOUT, WAIT_TIMEOUT_DETAIL)
         }
-        Err(_) => detail_response(StatusCode::BAD_GATEWAY, REDIS_DOWN_DETAIL),
+        Err(_) => {
+            request_metrics.set_outcome(RequestOutcome::Error);
+            detail_response(StatusCode::BAD_GATEWAY, REDIS_DOWN_DETAIL)
+        }
     }
 }
 
