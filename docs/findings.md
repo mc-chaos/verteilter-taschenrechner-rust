@@ -39,18 +39,21 @@ Die Abarbeitung der offenen Einträge ist `TASK-11.5.2`.
 | Kategorie | Einträge | IDs |
 |---|---|---|
 | BEHOBEN | 25 | F-01 bis F-10, F-25 bis F-28, F-31 bis F-36, F-38 bis F-41, F-45 |
-| ENTSCHEIDUNG | 15 | F-11 bis F-24, F-44 |
-| OFFEN | 6 | F-29, F-30, F-37, F-42, F-43, F-46 |
+| ENTSCHEIDUNG | 16 | F-11 bis F-24, F-37, F-44 |
+| OFFEN | 5 | F-29, F-30, F-42, F-43, F-46 |
 | Gesamt | 46 | F-01 bis F-46 |
 
 Stand nach der Dokumentations-Abarbeitung in
 `TASK-11.5.2`: F-25 ist behoben (`BASELINE=0` im
 Skript, Ist-Befund 0). F-28 ist behoben (die
 Skripte arbeiten unter der Git-Wurzel; siehe
-die Zeile unten). F-37 bleibt offen mit dem in
-der Zeile benannten Rest: Alle `FROM`-Zeilen
-der Containerfiles tragen `@sha256:`-Digests;
-offen ist nur der Signatur-Check. F-41 ist
+die Zeile unten). F-37 ist seit `TASK-24` eine
+begründete Entscheidung (Mensch): kein
+Signatur-Check; das `@sha256:`-Digest-Pinning
+aller Images ist die durchgesetzte
+Integritätskontrolle, und das verbleibende
+Restrisiko ist für den Referenzbetrieb
+benannt und akzeptiert (siehe unten). F-41 ist
 behoben: `AGENTS.md` führt `.opencode/` in der
 Rolle-Tabelle. F-27 ist behoben: Ankerprüfung im
 Link-Check samt 10 Bats-Fällen (siehe unten).
@@ -109,6 +112,7 @@ Eine spätere Änderung braucht einen neuen Task.
 | F-22 | `docs/lsp.md:259`; `:226`; `:264` | LSP-Diagnosen sind nur Hinweis; Marksman Einzeldateimodus | Gates und Hooks vor Merge bleiben der Nachweis (`docs/lsp.md:264`). Grenze akzeptiert | governance |
 | F-23 | `docs/abnahme.md:194` | Kein Tag `v0.1.0` gesetzt | Tag entscheidet allein der Mensch nach Abnahme; autonom kein Tag. Akzeptiert bis zu dieser Entscheidung | orchestrator |
 | F-24 | `docs/threat-model.md:15`; `:25`; `:35`; `:41`; `:46`; `:49` | Übrige Restgrenzen (Loopback-Port, Klartext intern, keine Worker-Fairness, TTY-Sichtbarkeit) | Host und Loopback sind vertraute Annahme des Modells; übrige Reste sind benannt und für den Referenzbetrieb akzeptiert | warden / governance |
+| F-37 | `docs/threat-model.md:68`; `services/{db,backend,frontend,webui}/Containerfile`; `podman-compose.yml:191`, `:219`, `:249`; `TASK-18` Review | Kein Signatur-Check für die Images | Entscheidung (`TASK-24`, Mensch): Kein Signatur-Check einführen. Alle Container-Images sind per `@sha256:`-Digest gepinnt (alle `FROM`-Zeilen der Containerfiles `services/db`, `services/backend`, `services/frontend`, `services/webui` sowie die Compose-Images für Redis, Collector und `oteltui` in `podman-compose.yml`); das Digest-Pinning ist die durchgesetzte Integritätskontrolle. Ein Signatur-Check würde eine Signatur-Infrastruktur (Trust Root, `cosign`/policy-controller, Netz für Rekor) voraussetzen, die dieses Referenzprojekt ohne Remote und CI nicht betreibt; für den Referenzbetrieb ist das Restrisiko benannt und akzeptiert | warden |
 | F-44 | `TASK-9:80` | W1–W6-Zuordnung nicht durch Repository belegbar | Nicht belegbar (Recherche in `docs/`, `backlog/tasks/`, `README.md`, `CHANGELOG.md` und Git-Historie): Die Bezeichnungen W1–W6 kommen nur im historischen Review-Kommentar in `TASK-9:80` vor, dort ist allein W5 glossiert (Nicht-Ziel Remote/CI vs. M9); eine Definition der Zuordnung existiert im Repository nicht. Keine Dokumentationsaussage stützt sich auf W1–W6, und das Review bestätigt die Zuordnung ausdrücklich nicht. Akzeptiert wird nur dieser dokumentierte Nicht-Nachweis; eine Bestätigung der Zuordnung wird nicht behauptet | governance |
 
 ## OFFEN
@@ -121,7 +125,6 @@ die empfohlene Verteilreihenfolge.
 |---|---|---|---|---|
 | F-29 | `.github/workflows/ci.yml:43`; `:72`; `:89`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Versionen pinnen oder Runner-Ausnahme in `docs/quality.md` begründen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet, ein Mensch-Task wird angelegt | warden |
 | F-30 | `.github/workflows/ci.yml:2`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Header um „inaktive Vorbereitung; ohne Remote nie laufend" ergänzen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet, ein Mensch-Task wird angelegt | warden |
-| F-37 | `docs/threat-model.md:53`; `services/{db,backend,frontend,webui}/Containerfile`; `podman-compose.yml:191`; `TASK-18` Review | Kein Signatur-Check für die Images | Digest-Pinning behoben: Alle `FROM`-Zeilen der Containerfiles (`services/db`, `services/backend`, `services/frontend`, `services/webui`) tragen `@sha256:`-Digests, ebenso die Compose-Images für Redis, Collector und `oteltui` (`podman-compose.yml:191`). Offen bleibt nur der Signatur-Check: Im Repository wurde kein Signatur-Check gefunden. Signatur-Check ergänzen oder begründete Entscheidung dokumentieren | warden |
 | F-42 | `backlog task list --plain`; Done-Eltern `TASK-11.1`, `TASK-11.1.1`, `TASK-11.1.1.1`, `TASK-11.2`, `TASK-11.2.1`, `TASK-11.3`, `TASK-11.3.1`, `TASK-11.3.2` | AC-Häkchen in Done-Eltern-Tasks ungeprüft | Verbleibender Teil: AC-Häkchen der genannten Done-Eltern mit der `backlog`-CLI nachführen (die Blatt-Tasks sind Done, und ihre AC sind abgehakt); keine Statussetzung durch andere Rollen | backlog (`fast-generic`) |
 | F-43 | `TASK-11.6.1:19` | „Concil" nicht definiert; Bewertung blockiert | Definition und Verfahren durch Mensch/Orchestrator festlegen, dann `TASK-11.6` ausführen | orchestrator (Entscheidung Mensch) |
 | F-46 | `TASK-11:26` (AC5–AC7); `TASK-11.7`; `docs/abnahme.md:178` | Menschliche Abnahme (AC7 inkl. TraceID-Prüfung in Otel-TUI) und Tag-Entscheid offen | Menschlicher Testlauf nach `docs/abnahme.md`; Entscheidung in `TASK-11` vermerken; danach `M10` schließen | Mensch / orchestrator |
