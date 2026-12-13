@@ -93,6 +93,12 @@ Daten sind ausgeschlossen.
   deaktiviert. Er sendet unkomprimiertes JSON und wiederholt fehlgeschlagene
   Exporte nicht.
 
+Die Laufzeitprüfung in `scripts/stack-up.sh` kontrolliert nur die
+Existenz der Monitoring-Rolle und ihren Login über TCP, nicht ihre
+`pg_monitor`-Zugehörigkeit. Die Berechtigung wird ausschließlich im
+Init-Hook beim ersten Start auf leerem Volume vergeben (siehe
+[architecture.md](architecture.md#container-und-betrieb)).
+
 Der Filter verwirft Healthcheck-Spans nach URL-Attribut (`url.path`,
 `http.target`, `http.route`) oder Span-Namen, PostgreSQL-Probe-Spans,
 `otel_monitor`-Abfragen sowie SQL `SELECT 1`. Metriken und Logs durchlaufen

@@ -76,6 +76,15 @@ Frontend; `core_net` enthält Frontend, Backend, Datenbank, Redis, Collector und
 intern `8080`). Healthchecks,
 Abhängigkeiten und Härtung: [SPECS.md](SPECS.md#6-container-topologie-und-härtung).
 
+Der Init-Hook `services/db/01-init.sh` läuft nur beim ersten Start auf
+einem leeren Datenverzeichnis des Named Volume `calc_pgdata`; auf
+einem bestehenden Volume wird er nicht erneut ausgeführt. Fehlt dort
+die `pg_otel`-Extension oder die Monitoring-Rolle, bricht
+`scripts/stack-up.sh` mit Verweis auf `scripts/stack-down.sh
+--volumes` ab; dasselbe gilt, wenn der Login der Monitoring-Rolle
+über TCP fehlschlägt. `--volumes` löscht unter anderem `calc_pgdata`,
+danach startet der Stack mit frischer Datenbank neu.
+
 Die WebUI bleibt unverändert statisch. Nginx reicht nur API- und festgelegte
 OTLP-Pfade an das Frontend weiter; übrige `/otel/`-Pfade erhalten `404`.
 

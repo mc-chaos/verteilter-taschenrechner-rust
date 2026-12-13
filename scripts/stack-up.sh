@@ -216,17 +216,61 @@ podman-compose "${compose_args[@]}" up -d --build
 printf 'Warte bis zu %s s auf http://localhost:%s/api/health ...\n' \
   "${health_timeout}" "${WEBUI_PORT}"
 deadline=$((SECONDS + health_timeout))
+health_ok=false
 while ((SECONDS < deadline)); do
   if curl --fail --silent --show-error --max-time 2 \
     "http://localhost:${WEBUI_PORT}/api/health" >/dev/null 2>&1; then
-    printf 'Stack ist bereit: http://localhost:%s\n' "${WEBUI_PORT}"
-    podman-compose "${compose_args[@]}" ps
-    exit 0
+    health_ok=true
+    break
   fi
   sleep 2
 done
 
-printf 'FEHLER: Stack wurde innerhalb von %s s nicht bereit.\n' "${health_timeout}" >&2
-podman-compose "${compose_args[@]}" ps >&2 || true
-podman-compose "${compose_args[@]}" logs --tail=60 >&2 || true
-exit 1
+if [[ "${health_ok}" != true ]]; then
+  printf 'FEHLER: Stack wurde innerhalb von %s s nicht bereit.\n' "${health_timeout}" >&2
+  podman-compose "${compose_args[@]}" ps >&2 || true
+  podman-compose "${compose_args[@]}" logs --tail=60 >&2 || true
+  exit 1
+fi
+
+# Ein bestehendes Named Volume calc_pgdata durchlaeuft den Init-Hook nie
+# erneut. Fehlen dort pg_otel oder die Monitor-Rolle, waere der Stack stumm
+# kaputt (Collector ohne Metriken, Traces ohne Datenbank-Spans). Deshalb
+# fail-fast vor der Erfolgsmeldung statt eines falschen "bereit".
+db_state="$(podman-compose "${compose_args[@]}" exec -T db \
+  psql --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" \
+  --no-psqlrc --tuples-only --no-align \
+  --command "SELECT (SELECT count(*) FROM pg_extension WHERE extname = 'pg_otel') || '|' || (SELECT count(*) FROM pg_roles WHERE rolname = '${OTEL_MONITOR_USER}');" \
+  2>/dev/null)" || db_state=""
+if [[ "${db_state}" != "1|1" ]]; then
+  printf 'FEHLER: pg_otel-Extension oder Monitor-Rolle %s fehlt in der Datenbank (Status: %s).\n' \
+    "${OTEL_MONITOR_USER}" "${db_state:-leer}" >&2
+  printf 'Der Init-Hook services/db/01-init.sh laeuft auf einem bestehenden Volume nicht erneut.\n' >&2
+  printf 'Abhilfe: scripts/stack-down.sh --volumes ausfuehren und den Stack neu starten.\n' >&2
+  exit 1
+fi
+
+# Die Rolle allein genuegt nicht: stimmt ihr Passwort nicht, scheitert der
+# Collector still. Der Login laeuft bewusst ueber TCP (127.0.0.1) statt ueber
+# den Unix-Socket: dort steht in pg_hba `trust`, ein falsches Passwort bliebe
+# unerkannt. Ueber TCP erzwingt pg_hba die Passwort-Authentifizierung.
+# PGPASSWORD wird per `-e PGPASSWORD` aus der Umgebung durchgereicht (ohne
+# Wert), damit das Passwort weder in der Prozessliste noch in einer Ausgabe
+# steht.
+login_ok=true
+PGPASSWORD="${OTEL_MONITOR_PASSWORD}" podman-compose "${compose_args[@]}" \
+  exec -T -e PGPASSWORD db \
+  psql --host 127.0.0.1 --username "${OTEL_MONITOR_USER}" --dbname "${POSTGRES_DB}" \
+  --no-psqlrc --tuples-only --no-align --command 'SELECT 1;' \
+  >/dev/null 2>&1 || login_ok=false
+if [[ "${login_ok}" != true ]]; then
+  printf 'FEHLER: Login der Monitor-Rolle %s mit OTEL_MONITOR_PASSWORD fehlgeschlagen.\n' \
+    "${OTEL_MONITOR_USER}" >&2
+  printf 'Das Passwort in config/local-secrets.conf passt nicht zur Rolle in der Datenbank.\n' >&2
+  printf 'Abhilfe: scripts/stack-down.sh --volumes ausfuehren und den Stack neu starten.\n' >&2
+  exit 1
+fi
+
+printf 'Stack ist bereit: http://localhost:%s\n' "${WEBUI_PORT}"
+podman-compose "${compose_args[@]}" ps
+exit 0

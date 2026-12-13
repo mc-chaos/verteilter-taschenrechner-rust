@@ -27,9 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added the remaining Compose infrastructure referenced by `podman-compose.yml` — the database and Collector services — so the seven-service stack (`webui`, `frontend`, `backend`, `db`, `mq`, `otel-collector`, `oteltui`) on `edge_net`/`core_net` can build and run, with only `webui` publishing a host port (loopback 8080).
 - Added the PostgreSQL database service under `services/db/`: a pinned `postgres:16.6-bookworm` image with `pg_otel` built from a pinned commit via pgrx 0.19.3 and Rust 1.96.0 (the `rustup` installer is pinned to 1.27.1 and verified against its official SHA256 checksum per architecture before execution), `shared_preload_libraries=pg_otel` exporting traces and logs to `otel-collector:4318` with SQLCommenter enabled, and the `calc_pgdata` named volume.
 - Added `services/db/01-init.sh` (mounted read-only into `/docker-entrypoint-initdb.d/`): it creates the `calculations` table with its operator and divisor checks and the `idx_calculations_created_at_desc` index exactly as specified, plus the least-privilege collector monitoring role granted `pg_monitor`. The monitor password reaches `psql` via `PGPASSWORD` and is read in SQL with `\getenv`, not passed as a `--set` process argument.
+- `services/db/01-init.sh` now also activates the extension with
+  `CREATE EXTENSION IF NOT EXISTS pg_otel;` and rewrites the monitor
+  password with an idempotent `ALTER ROLE`, so a changed
+  `OTEL_MONITOR_PASSWORD` reaches an already existing role.
 - Added the OpenTelemetry Collector configuration under `services/otel/` (`otel-collector-config.yaml` plus the versioned runtime overlay `runtime/otel-collector-overlay.yaml`, loaded as the second `--config` and containing only `${env:…}` placeholders): OTLP gRPC/HTTP receivers on 4317/4318, PostgreSQL and Redis receivers collecting every 30 s, `memory_limiter` (1 s check interval, 128 MiB limit, 32 MiB spike limit), `batch` (5 s timeout, 512 batch size), a trace-only `filter/drop_healthz`, the health-check extension on 13133, Prometheus telemetry on 8888, and OTLP export to `oteltui:4317` with `tls.insecure: true` inside the internal network; the `otlphttp/otel_mcp` debug exporter remains defined but is not part of any pipeline.
 - Completed the Compose container hardening: explicit non-root users for `webui` (`101:101`) and `frontend`/`backend` (`10001:10001`); read-only root filesystems on `webui`, `frontend`, `backend`, `mq`, `otel-collector`, and `oteltui`, with `/tmp` as tmpfs on all of those except the Collector; `cap_drop: [ALL]` on all services except `db` and `no-new-privileges` everywhere. `db` keeps its named volume and no `cap_drop`, because the postgres entrypoint needs CHOWN/SETUID/SETGID to hand over the data directory. Redis stays password-protected via `--requirepass` with persistence disabled.
 - Added bats coverage for the stack (`tests/unit/compose_stack.bats`, `compose_services.bats`, `collector_config.bats`, with helpers in `compose_helpers.bash`): topology and exposure, database and Redis services, Collector receivers/processors/exporter, hardening and pinned images, secret interpolation, and healthchecks and dependencies.
+- Added TASK-7 bats coverage (`tests/unit/db_otel.bats`,
+  `tests/unit/stack_up.bats`, `tests/unit/db_init_runtime.bats`):
+  `pg_otel` extension, monitor role and password rewrite, stale-volume
+  fail-fast including the TCP login check, and a real container run of
+  the init hook.
 - Added multi-stage `Containerfile`s for `services/backend/` and
   `services/frontend/`: pinned `rust:1.100.1` builder and
   `debian:13.8-slim` runtime images, non-root user `10001:10001`,
@@ -55,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/stack-up.sh` validates the Compose file with
   `podman-compose config -q` before `up` and aborts without starting
   the stack if it is invalid or cannot be fully interpolated.
+- `scripts/stack-up.sh` now fails fast after the health wait if an
+  existing `calc_pgdata` volume lacks the `pg_otel` extension or the
+  monitor role, or if the monitor login over TCP (`127.0.0.1`) fails;
+  the error messages point to `scripts/stack-down.sh --volumes`.
 
 ### Fixed
 

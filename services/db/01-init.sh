@@ -23,6 +23,13 @@ PGPASSWORD="${OTEL_MONITOR_PASSWORD}" psql --set ON_ERROR_STOP=1 \
     --set monitor_user="${OTEL_MONITOR_USER}" <<'SQL'
 \getenv monitor_password PGPASSWORD
 
+-- pg_otel wird im Containerfile nach /usr/lib/postgresql/16/lib und
+-- /usr/share/postgresql/16/extension installiert. Die Extension braucht kein
+-- eigenes Schema; sie landet wie ueblich in public. Der Init-Lauf verbindet
+-- sich als POSTGRES_USER (Superuser des postgres-Images), damit CREATE
+-- EXTENSION die Kontrolldatei laden darf.
+CREATE EXTENSION IF NOT EXISTS pg_otel;
+
 CREATE TABLE IF NOT EXISTS calculations (
     id BIGSERIAL PRIMARY KEY,
     calculation_id UUID NOT NULL UNIQUE,
@@ -50,5 +57,13 @@ WHERE NOT EXISTS (
     JOIN pg_roles u ON u.oid = m.member
     WHERE r.rolname = 'pg_monitor' AND u.rolname = :'monitor_user'
 )
+\gexec
+
+-- Das Passwort wird auch fuer eine bereits bestehende Rolle gesetzt: CREATE
+-- ROLE ueberspringt vorhandene Rollen, ein geaendertes
+-- OTEL_MONITOR_PASSWORD erreichte sie sonst nie. ALTER ROLE ist idempotent
+-- und laeuft deshalb ohne Existenzpruefung. Schlaegt es fehl, bricht
+-- ON_ERROR_STOP den Init-Lauf ab, statt still weiterzulaufen.
+SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'monitor_user', :'monitor_password')
 \gexec
 SQL
