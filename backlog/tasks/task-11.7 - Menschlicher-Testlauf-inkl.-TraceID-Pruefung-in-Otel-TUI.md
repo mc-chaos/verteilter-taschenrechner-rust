@@ -2,8 +2,10 @@
 id: TASK-11.7
 title: Menschlicher Testlauf inkl. TraceID-Pruefung in Otel-TUI
 status: To Do
-assignee: []
+assignee:
+  - Mensch
 created_date: '2026-12-13 11:55'
+updated_date: '2026-12-13 14:34'
 labels: []
 dependencies: []
 references:

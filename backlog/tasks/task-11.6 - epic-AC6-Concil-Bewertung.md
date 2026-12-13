@@ -2,8 +2,10 @@
 id: TASK-11.6
 title: '[epic] AC6 Concil-Bewertung'
 status: To Do
-assignee: []
+assignee:
+  - Mensch
 created_date: '2026-12-13 11:54'
+updated_date: '2026-12-13 14:34'
 labels: []
 dependencies: []
 references:
