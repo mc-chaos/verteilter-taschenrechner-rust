@@ -4,7 +4,8 @@
 #
 # Collector-Konfiguration des verteilten Taschenrechners. Empfaengt OTLP von
 # Frontend, Backend, WebUI und pg_otel, erfasst PostgreSQL- und
-# Redis-Servermetriken und exportiert alles an oteltui.
+# Redis-Servermetriken, leitet aus den Spans Dauer-Histogramme ab und
+# exportiert alles an oteltui.
 #
 # Secrets stehen ausschliesslich in der Umgebung (env_file
 # config/local-secrets.conf) und werden hier nur per ${env:...} referenziert.
@@ -33,6 +34,27 @@ receivers:
     password: ${env:REDIS_PASSWORD}
     collection_interval: 30s
 
+# Nginx-Performance-Metriken: Das Nginx-OTel-Modul exportiert nur Traces,
+# keine Metriken. Request-Rate, Fehlerrate und Latenz-Perzentile der
+# Nginx-Spans liefert bereits spanmetrics (namespace
+# `traces.span.metrics`, Dimension service.name=calculator-webui-nginx).
+# Verbindungs- und Request-Zaehler liefert nur stub_status (das Image hat
+# --with-http_stub_status_module). Der `nginx`-Receiver dafuer ist nicht
+# aktiv, weil zwei Voraussetzungen ausserhalb dieser Datei fehlen:
+#   1. services/webui/nginx.conf (Schreibhoheit Smith):
+#        location = /nginx_status {
+#            stub_status;
+#            access_log off;
+#            allow <Collector-Adresse>; deny all;
+#        }
+#   2. Collector-Erreichbarkeit der WebUI: die WebUI haengt nur in
+#      edge_net, der Collector nur in core_net (podman-compose.yml).
+# Sobald beides vorhanden ist, den Receiver ergaenzen und in die
+# Metrik-Pipeline aufnehmen:
+# nginx:
+#   endpoint: http://webui:8080/nginx_status
+#   collection_interval: 30s
+
 processors:
   memory_limiter:
     check_interval: 1s
@@ -56,6 +78,28 @@ processors:
         - 'IsMatch(name, "otel_monitor")'
         - 'IsMatch(attributes["db.statement"], "SELECT 1")'
         - 'attributes["db.system"] == "postgresql" and IsMatch(attributes["db.user"], "otel_monitor")'
+
+# Connector: liest die gefilterten Spans und erzeugt daraus die Metriken
+# `traces.span.metrics.calls` (Counter) und `traces.span.metrics.duration`
+# (Histogramm in ms). Die expliziten Buckets sind die Grundlage fuer
+# Perzentile (p50/p90/p95/p99): Der Collector erzeugt keine
+# Quantil-Datenpunkte, ein Perzentil wird aus den kumulierten Bucket-Zaehlern
+# interpoliert (Standardverfahren wie histogram_quantile in Prometheus).
+# Dimensionen sind bewusst kardinalitaetsarm: `span.name` fehlt, weil
+# SQL-Spans den Statement-Text als Namen tragen koennen. HTTP-Spans werden
+# ueber Methode und Route unterschieden.
+connectors:
+  spanmetrics:
+    namespace: traces.span.metrics
+    metrics_flush_interval: 15s
+    histogram:
+      explicit:
+        buckets: [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
+    exclude_dimensions:
+      - span.name
+    dimensions:
+      - name: http.request.method
+      - name: http.route
 
 exporters:
   otlp/oteltui:
@@ -91,12 +135,14 @@ service:
         - batch
       exporters:
         - otlp/oteltui
+        - spanmetrics
         # - otlphttp/otel_mcp  #Debugging otel-traces
     metrics:
       receivers:
         - otlp
         - postgresql
         - redis
+        - spanmetrics
       processors:
         - memory_limiter
         - batch
