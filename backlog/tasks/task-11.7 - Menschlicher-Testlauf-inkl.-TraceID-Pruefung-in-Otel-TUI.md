@@ -1,11 +1,11 @@
 ---
 id: TASK-11.7
 title: Menschlicher Testlauf inkl. TraceID-Pruefung in Otel-TUI
-status: To Do
+status: Done
 assignee:
   - Mensch
 created_date: '2026-12-13 11:55'
-updated_date: '2026-12-13 14:34'
+updated_date: '2026-12-13 22:10'
 labels: []
 dependencies: []
 references:
@@ -25,5 +25,15 @@ Blockiert: menschlicher Schritt.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Ein Mensch prueft den Testlauf und die TraceID in Otel-TUI
+- [x] #1 Ein Mensch prueft den Testlauf und die TraceID in Otel-TUI
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: orchestrator
+created: 2026-12-13 22:10
+---
+Mensch bestätigte im Chat: Testlauf in Otel-TUI inkl. TraceID-Prüfung mit Screenshots abgeschlossen (T11.7: DONE).
+---
+<!-- COMMENTS:END -->

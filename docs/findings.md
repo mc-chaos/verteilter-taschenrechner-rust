@@ -38,9 +38,9 @@ Die Abarbeitung der offenen Einträge ist `TASK-11.5.2`.
 
 | Kategorie | Einträge | IDs |
 |---|---|---|
-| BEHOBEN | 26 | F-01 bis F-10, F-25 bis F-28, F-31 bis F-36, F-38 bis F-42, F-45 |
+| BEHOBEN | 27 | F-01 bis F-10, F-25 bis F-28, F-31 bis F-36, F-38 bis F-42, F-45, F-46 |
 | ENTSCHEIDUNG | 19 | F-11 bis F-24, F-29, F-30, F-37, F-43, F-44 |
-| OFFEN | 1 | F-46 |
+| OFFEN | 0 | – |
 | Gesamt | 46 | F-01 bis F-46 |
 
 Stand nach der Dokumentations-Abarbeitung in
@@ -72,9 +72,16 @@ F-27-Behebung, Commit `0f723d8` mit
 Backlog-Commit). F-43 ist als Entscheidung
 geführt: „Concil" ist als Council aus
 oh-my-opencode-slim definiert (Kommentar in
-`TASK-11.6.1`). F-46 bleibt offen: Die
-menschliche Abnahme (`TASK-11.7`) steht aus;
-der Tag `v0.1.0` ist inzwischen gesetzt.
+`TASK-11.6.1`). F-46 ist behoben: Der
+menschliche Testlauf (`TASK-11.7`, Otel-TUI
+inkl. TraceID-Prüfung und Screenshots) ist
+laut Mensch abgeschlossen („T11.7 : DONE“),
+und der Tag `v0.1.0` ist als Entscheidung
+(`TASK-25`) gesetzt. Die Council-Freigabe
+(AC6) und die abschließende Gesamtabnahme
+(`docs/abnahme.md`, Abschnitt „Entscheidung
+festhalten“) stehen davon unabhängig weiter
+aus.
 
 ## BEHOBEN
 
@@ -106,6 +113,7 @@ der Tag `v0.1.0` ist inzwischen gesetzt.
 | F-41 | `TASK-22` Review; `docs/workflow.md` (Abschnitt 7, `warden`-Zeile); `AGENTS.md` (Abschnitt 0, `warden`-Zeile); Hook `060-role-write-scope:98` | `.opencode/` fehlte in der Rolle-Tabelle in `AGENTS.md` | Behoben: `AGENTS.md` führt `.opencode/` in der `warden`-Zeile (Zeile 132), übereinstimmend mit `docs/workflow.md` (Abschnitt 7) und Hook `.githooks/hooks/commit-msg/060-role-write-scope:98` | orchestrator (`AGENTS.md`) / governance |
 | F-42 | `backlog task list --plain`; Done-Eltern `TASK-11.1`, `TASK-11.1.1`, `TASK-11.1.1.1`, `TASK-11.2`, `TASK-11.2.1`, `TASK-11.3`, `TASK-11.3.1`, `TASK-11.3.2` | AC-Häkchen in Done-Eltern-Tasks ungeprüft | Behoben: AC-Häkchen der genannten Done-Eltern mit der `backlog`-CLI nachgeführt (Runde zur F-27-Behebung, Commit `0f723d8` mit Backlog-Commit); alle acht Eltern-Tasks stehen auf Done mit abgehaktem AC, je begründet durch die Done-Blatt-Tasks | backlog (`fast-generic`) |
 | F-45 | `docs/SPECS.md` (§13 und §9); `scripts/cargo.sh:23` | §13 nennt Toolchain-Image und Startbefehl „nicht festgelegt", obwohl beides fixiert ist | Behoben: Beide §13-Einträge gestrichen; Ist-Zustand in `docs/SPECS.md` §9 (Abschlussabsatz, Zeilen 635–641) festgehalten (Image `localhost/calc-rust-toolchain:1.100.1` per Default in `scripts/cargo.sh:23`, Startbefehl `scripts/stack-up.sh`) | governance |
+| F-46 | `TASK-11` (AC5–AC7); `TASK-11.7`; `docs/abnahme.md` (Schritt 3, TraceID-Station) | Menschliche Abnahme (AC7 inkl. TraceID-Prüfung in Otel-TUI) offen; Tag `v0.1.0` inzwischen gesetzt (`git tag -l 'v*'` ergibt `v0.1.0`; Entscheidung `TASK-25`) | Behoben: Menschlicher Testlauf (`TASK-11.7`, Otel-TUI inkl. TraceID-Prüfung und Screenshots) laut Mensch abgeschlossen („T11.7 : DONE“); Tag-Entscheid `v0.1.0` gesetzt (`TASK-25`). Die Council-Freigabe (AC6) und die abschließende Gesamtabnahme stehen in `docs/abnahme.md` weiter aus | Mensch / orchestrator |
 
 ## ENTSCHEIDUNG
 
@@ -126,7 +134,7 @@ Eine spätere Änderung braucht einen neuen Task.
 | F-20 | `docs/quality.md:80`; `scripts/check-relative-links.py:6` | Link-Check schließt `.agents/` aus; `backlog/` ist eingeschlossen | Vendored Fremddateien sind nicht projekteigen; Backlog-Links sollen mitgeprüft werden. Akzeptiert (Ankerprüfung: F-27, inzwischen behoben) | warden |
 | F-21 | `docs/SPECS.md` (Abschnitt 13, „Nicht festgelegte Details“); `docs/testing.md:86`; `docs/observability.md:83` | §13-Details nicht festgelegt (Farben, Modulschnitt, Coverage-Schwelle, Metrik-Namen u. a.) | Spezifikation lässt diese Punkte bewusst als freien Gestaltungsraum stehen. Akzeptiert; veraltete Einzelpunkte: F-45 | governance |
 | F-22 | `docs/lsp.md:259`; `:226`; `:264` | LSP-Diagnosen sind nur Hinweis; Marksman Einzeldateimodus | Gates und Hooks vor Merge bleiben der Nachweis (`docs/lsp.md:264`). Grenze akzeptiert | governance |
-| F-23 | `docs/abnahme.md` (Abschnitt „Nach der Abnahme“) | Kein Tag `v0.1.0` gesetzt (Stand des Inventars) | Tag entscheidet allein der Mensch; autonom kein Tag. Inzwischen entschieden und umgesetzt: Der Tag `v0.1.0` ist gesetzt (`TASK-25`, in `main` enthalten). Die menschliche Abnahme selbst bleibt davon unberührt offen (F-46) | orchestrator |
+| F-23 | `docs/abnahme.md` (Abschnitt „Nach der Abnahme“) | Kein Tag `v0.1.0` gesetzt (Stand des Inventars) | Tag entscheidet allein der Mensch; autonom kein Tag. Inzwischen entschieden und umgesetzt: Der Tag `v0.1.0` ist gesetzt (`TASK-25`, in `main` enthalten). Der menschliche Testlauf (`TASK-11.7`) ist inzwischen abgeschlossen (F-46, jetzt BEHOBEN); die abschließende Gesamtabnahme steht weiter aus | orchestrator |
 | F-24 | `docs/threat-model.md:15`; `:25`; `:35`; `:41`; `:46`; `:49` | Übrige Restgrenzen (Loopback-Port, Klartext intern, keine Worker-Fairness, TTY-Sichtbarkeit) | Host und Loopback sind vertraute Annahme des Modells; übrige Reste sind benannt und für den Referenzbetrieb akzeptiert | warden / governance |
 | F-29 | `.github/workflows/ci.yml:20`; `:59`; `:88`; `:104`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Entscheidung (`TASK-26`): Runner-Ausnahme statt Versions-Pin — die per `apt-get` installierten Pakete folgen dem gepinnten Runner-Image `ubuntu-24.04`, dessen Paketstand sich mit jedem Image-Update ändert; ein Pin auf eine konkrete apt-Version wäre nicht prüfbar und würde bei der nächsten Runner-Aktualisierung brechen. Begründet im Header-Kommentar in `.github/workflows/ci.yml` und in `docs/quality.md` (Abschnitt GitHub CI) dokumentiert | warden |
 | F-30 | `.github/workflows/ci.yml:15`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Entscheidung (`TASK-26`): Der Workflow-Header markiert `ci.yml` als inaktive Vorbereitung — das Projekt hat kein Remote-Repository, ohne Remote läuft der Workflow nie; die lokalen Gates bleiben die verbindliche Prüfung (siehe auch `docs/quality.md`, Abschnitt GitHub CI) | warden |
@@ -136,13 +144,9 @@ Eine spätere Änderung braucht einen neuen Task.
 
 ## OFFEN
 
-Diese Einträge sind nicht geschlossen. `TASK-11.5.2`
-arbeitet sie je Rolle ab; die Reihenfolge unten ist
-die empfohlene Verteilreihenfolge.
-
-| ID | Fundstelle | Befund (kurz) | Maßnahme | Rolle |
-|---|---|---|---|---|
-| F-46 | `TASK-11` (AC5–AC7); `TASK-11.7`; `docs/abnahme.md` (Schritt 3, TraceID-Station) | Menschliche Abnahme (AC7 inkl. TraceID-Prüfung in Otel-TUI) offen; Tag `v0.1.0` inzwischen gesetzt (`git tag -l 'v*'` ergibt `v0.1.0`; Entscheidung `TASK-25`) | Menschlicher Testlauf nach `docs/abnahme.md` (`TASK-11.7`); Entscheidung in `TASK-11` vermerken; danach `M10` schließen. Der Tag-Teil ist erledigt und wird nicht erneut entschieden | Mensch / orchestrator |
+Keine Einträge. Alle 46 Einträge sind als
+`BEHOBEN` (27) oder begründet als
+`ENTSCHEIDUNG` (19) geschlossen.
 
 ## Hinweise zur Abnahme
 

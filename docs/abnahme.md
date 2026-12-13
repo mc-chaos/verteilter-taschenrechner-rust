@@ -166,7 +166,7 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   `accepted_spans`-Zuwachs), bis der Zähler gestiegen
   ist — nicht nur einmalig sofort nach der Interaktion
   prüfen.
-- [ ] TraceID in der Otel-TUI prüfen (AC7 aus `TASK-11`,
+- [x] TraceID in der Otel-TUI prüfen (AC7 aus `TASK-11`,
   Aufgabe in `TASK-11.7`): In der Otel-TUI erscheint je
   Berechnung aus Schritt 3 genau ein Trace; die TraceID
   desselben Laufs ist über Browser, Nginx, Frontend,
