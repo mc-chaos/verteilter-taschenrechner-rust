@@ -9,7 +9,9 @@
 # kein `npx` bereitstellt und Playwright projektlokal unter
 # tests/e2e/node_modules installiert ist; ein Start im cargo-Container wuerde
 # daher an fehlendem `npx` scheitern. Der Stack wird ueber stack-up.sh/
-# stack-down.sh verwaltet; es werden keine Volumes geloescht.
+# stack-down.sh verwaltet: Vor dem Start und nach dem Lauf wird er inklusive
+# Volumes abgeraeumt (EXIT-Trap). Mit --keep-up bleibt er nach dem Lauf
+# stehen (z. B. zur Fehlersuche).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,23 +33,29 @@ mkdir -p "${TMPDIR}"
 
 usage() {
   cat <<'USAGE'
-Verwendung: scripts/run-e2e.sh [--help]
+Verwendung: scripts/run-e2e.sh [--keep-up] [--help]
 
-  Baut den Compose-Stack auf, wartet auf /api/health der WebUI (Port aus
-  config/local-secrets.conf, Standard 8080), fuehrt die Playwright-E2E-Suite
-  auf dem Host aus und baut den Stack anschliessend wieder ab. Der Exit-Code
-  der Suite wird weitergegeben.
+  Raeumt den Compose-Stack inklusive Volumes ab, baut ihn auf, wartet auf
+  /api/health der WebUI (Port aus config/local-secrets.conf, Standard 8080),
+  fuehrt die Playwright-E2E-Suite auf dem Host aus und baut den Stack
+  anschliessend wieder inklusive Volumes ab. Der Exit-Code der Suite wird
+  weitergegeben.
 
   Optionen:
+    --keep-up     Laesst Stack und Volumes nach dem Lauf stehen.
     -h, --help    Zeigt diese Hilfe.
 USAGE
 }
 
+keep_up=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h | --help)
       usage
       exit 0
+      ;;
+    --keep-up)
+      keep_up=true
       ;;
     *)
       printf 'FEHLER: Unbekannte Option: %s\n' "$1" >&2
@@ -55,6 +63,7 @@ while [[ $# -gt 0 ]]; do
       exit 2
       ;;
   esac
+  shift
 done
 
 TEARDOWN_DONE=false
@@ -65,13 +74,23 @@ teardown() {
   fi
   TEARDOWN_DONE=true
   trap - EXIT INT TERM
+  if [[ "${keep_up}" == true ]]; then
+    printf 'Stack bleibt stehen (--keep-up, Projekt %s).\n' "${PROJECT_NAME}"
+    exit "${rc}"
+  fi
   printf 'Baue Stack ab (Projekt %s) ...\n' "${PROJECT_NAME}"
-  "${GIT_ROOT}/scripts/stack-down.sh" || true
+  "${GIT_ROOT}/scripts/stack-down.sh" --volumes || true
   exit "${rc}"
 }
 trap teardown EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Vor dem Start altes Stack-Material inklusive Volumes abraeumen, damit der
+# Lauf reproduzierbar mit einer frischen Datenbank beginnt. Ein leeres System
+# ist kein Fehler.
+printf 'Raeume alten Stack ab (Projekt %s) ...\n' "${PROJECT_NAME}"
+"${GIT_ROOT}/scripts/stack-down.sh" --volumes || true
 
 # Stack aufbauen: lokale Konfiguration nur erzeugen, wenn sie fehlt.
 if [[ -f "${SECRETS_FILE}" ]]; then
