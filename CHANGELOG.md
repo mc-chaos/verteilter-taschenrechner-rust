@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image `HEALTHCHECK` mirroring them (`/healthz` on ports `8001` and
   `8000`, 2 s request timeout). The build context is the repository
   root, as referenced by `podman-compose.yml`.
+- Added in-process Rust application telemetry in
+  `services/backend/src/telemetry.rs` and
+  `services/frontend/src/telemetry.rs` (backend counter/histogram and
+  `calculator.compute` span; frontend counter/histogram and
+  `frontend.result.consume` span with span link), exposed via `snapshot()`;
+  this telemetry is not exported to the Collector via OTLP (see
+  `docs/observability.md`).
+- Bounded both telemetry span buffers to `SPAN_BUFFER_CAPACITY = 1024`;
+  spans dropped at full capacity are counted in `dropped_spans`.
 
 ### Changed
 
@@ -68,6 +77,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   existing `calc_pgdata` volume lacks the `pg_otel` extension or the
   monitor role, or if the monitor login over TCP (`127.0.0.1`) fails;
   the error messages point to `scripts/stack-down.sh --volumes`.
+- Hardened `scripts/run-e2e.sh`: it now waits for
+  `"collector_healthy":true` before running the suite, serializes
+  concurrent runs with an `flock` (shared Compose project and
+  `calc_pgdata` volume), cleans up volumes before and after the run
+  unless `--keep-up` is given, and warns when teardown fails.
 
 ### Fixed
 
@@ -92,3 +106,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed the pre-push hook message for protected branches: it now asks
   for a feature branch merged locally after green gates instead of
   referencing a pull request, matching the local-only workflow.
+- Counted only 2xx Collector responses as accepted in the frontend OTLP
+  gateway; non-2xx responses and transport failures now increment
+  `failed_spans` instead of the accepted counters.
