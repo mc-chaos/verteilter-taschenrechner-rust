@@ -22,6 +22,13 @@ für anonyme Nutzer, dessen Komponenten in getrennten Containern laufen.
 Nicht-Ziele: Benutzerkonten, mandantenfähige Verläufe, freie Formelausdrücke,
 Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
 
+Der GitHub-Actions-Workflow in `.github/workflows/ci.yml`
+hebt dieses Nicht-Ziel nicht auf: Er ist eine
+**inaktive Vorbereitung**, die die verbindlichen lokalen
+Prüfungen spiegelt. Ohne Remote-Repository läuft er
+nie; maßgeblich bleiben die lokalen Gates. Details
+stehen in [quality.md](quality.md#github-ci).
+
 ## Erfolgskriterien
 
 - Ein Integrationstest weist den vollständigen Rechenweg nach: `0.1 + 0.2`
@@ -56,7 +63,7 @@ Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
 | `M6` | DB + MQ + otel-collector | nicht festgelegt | abgeschlossen | TASK-7 |
 | `M7` | abnahme-Tests inkl. E2E-Observability Testing | nicht festgelegt | abgeschlossen | TASK-8 |
 | `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | aktiv | TASK-9 |
-| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | geplant | TASK-10 |
+| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | aktiv | TASK-10 |
 | `M10` | Abnahme durch einen Menschen | nicht festgelegt | geplant | TASK-11 |
 
 Statuswerte sind `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen`;

@@ -46,6 +46,18 @@ zulässig (siehe [AGENTS.md](../AGENTS.md), Abschnitt 5).
 | `rust-analyzer`, `jdtls`, `clangd` | Language Server ohne Paketmanager | Binary nach `.tools/` legen | Pfad in `opencode.jsonc` |
 | `gitleaks` | Secret-Scan im `pre-commit`-Hook | lokal oder als Podman-Image | vom Hook aufgerufen |
 | `yamllint` | YAML-Prüfung im `pre-commit`-Hook | `uv add --dev yamllint` | `uv run yamllint` |
+| `markdownlint-cli` | Markdown-Prüfung durch `scripts/check-markdownlint.sh` | Quelle npm; im CI-Workflow in ein temporäres Prefix installiert, Version dort gepinnt | `markdownlint` im `PATH`, dann `scripts/check-markdownlint.sh` |
+| `python3` (stdlib) | Relativer-Link-Check durch `scripts/check-relative-links.py` | keine Beschaffung; nur Standardbibliothek, Interpreter aus Host oder CI-Image | `python3 scripts/check-relative-links.py` |
+
+`markdownlint-cli` steht nicht in `package.json`:
+Die Version ist im Workflow
+(`MARKDOWNLINT_VERSION` in `.github/workflows/ci.yml`)
+gepinnt und wird dort mit
+`npm install --no-save --prefix …` projektlokal in
+ein temporäres Verzeichnis installiert. Lokal muss
+`markdownlint` im `PATH` liegen, sonst bricht
+`scripts/check-markdownlint.sh` mit Exit `1` ab.
+Zum Link-Check siehe [quality.md](quality.md#github-ci).
 
 ### Lockfile und Reproduzierbarkeit
 
