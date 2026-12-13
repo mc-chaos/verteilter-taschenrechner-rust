@@ -112,3 +112,19 @@ write_msg() {
   [[ "$output" == *"darf diese Pfade nicht schreiben"* ]]
   [[ "$output" == *"src/main.rs"* ]]
 }
+
+@test "F-40: governance darf SECURITY.md im Wurzelverzeichnis schreiben" {
+  stage_file SECURITY.md
+  write_msg "Role: governance"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+}
+
+@test "F-40: smith darf SECURITY.md nicht schreiben" {
+  stage_file SECURITY.md
+  write_msg "Role: smith"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"darf diese Pfade nicht schreiben"* ]]
+  [[ "$output" == *"SECURITY.md"* ]]
+}
