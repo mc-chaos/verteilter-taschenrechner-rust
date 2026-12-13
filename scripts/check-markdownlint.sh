@@ -23,7 +23,10 @@ if ! command -v markdownlint >/dev/null 2>&1; then
   exit 1
 fi
 
-work="$(mktemp -d)"
+# Tempbasis ist die Git-Wurzel (SPECS: alle temporaeren Daten bleiben unter der
+# Git-Wurzel), nie das System-Temp.
+mkdir -p "${GIT_ROOT}/tmp"
+work="$(mktemp -d "${GIT_ROOT}/tmp/markdownlint.XXXXXX")"
 trap 'rm -rf "${work}"' EXIT
 list="${work}/files"
 log="${work}/markdownlint.log"

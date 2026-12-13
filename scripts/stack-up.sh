@@ -234,16 +234,17 @@ if [[ "${health_ok}" != true ]]; then
 fi
 
 # Ein bestehendes Named Volume calc_pgdata durchlaeuft den Init-Hook nie
-# erneut. Fehlen dort pg_otel oder die Monitor-Rolle, waere der Stack stumm
-# kaputt (Collector ohne Metriken, Traces ohne Datenbank-Spans). Deshalb
-# fail-fast vor der Erfolgsmeldung statt eines falschen "bereit".
+# erneut. Fehlen dort pg_otel, die Monitor-Rolle oder ihre pg_monitor-
+# Mitgliedschaft, waere der Stack stumm kaputt (Collector ohne Metriken, Traces
+# ohne Datenbank-Spans). Deshalb fail-fast vor der Erfolgsmeldung statt eines
+# falschen "bereit".
 db_state="$(podman-compose "${compose_args[@]}" exec -T db \
   psql --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" \
   --no-psqlrc --tuples-only --no-align \
-  --command "SELECT (SELECT count(*) FROM pg_extension WHERE extname = 'pg_otel') || '|' || (SELECT count(*) FROM pg_roles WHERE rolname = '${OTEL_MONITOR_USER}');" \
+  --command "SELECT (SELECT count(*) FROM pg_extension WHERE extname = 'pg_otel') || '|' || (SELECT count(*) FROM pg_roles WHERE rolname = '${OTEL_MONITOR_USER}') || '|' || (SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid JOIN pg_roles u ON u.oid = m.member WHERE r.rolname = 'pg_monitor' AND u.rolname = '${OTEL_MONITOR_USER}');" \
   2>/dev/null)" || db_state=""
-if [[ "${db_state}" != "1|1" ]]; then
-  printf 'FEHLER: pg_otel-Extension oder Monitor-Rolle %s fehlt in der Datenbank (Status: %s).\n' \
+if [[ "${db_state}" != "1|1|1" ]]; then
+  printf 'FEHLER: pg_otel-Extension, Monitor-Rolle %s oder ihre pg_monitor-Mitgliedschaft fehlt in der Datenbank (Status: %s).\n' \
     "${OTEL_MONITOR_USER}" "${db_state:-leer}" >&2
   printf 'Der Init-Hook services/db/01-init.sh laeuft auf einem bestehenden Volume nicht erneut.\n' >&2
   printf 'Abhilfe: scripts/stack-down.sh --volumes ausfuehren und den Stack neu starten.\n' >&2

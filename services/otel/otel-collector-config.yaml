@@ -34,26 +34,17 @@ receivers:
     password: ${env:REDIS_PASSWORD}
     collection_interval: 30s
 
-# Nginx-Performance-Metriken: Das Nginx-OTel-Modul exportiert nur Traces,
-# keine Metriken. Request-Rate, Fehlerrate und Latenz-Perzentile der
-# Nginx-Spans liefert bereits spanmetrics (namespace
-# `traces.span.metrics`, Dimension service.name=calculator-webui-nginx).
-# Verbindungs- und Request-Zaehler liefert nur stub_status (das Image hat
-# --with-http_stub_status_module). Der `nginx`-Receiver dafuer ist nicht
-# aktiv, weil zwei Voraussetzungen ausserhalb dieser Datei fehlen:
-#   1. services/webui/nginx.conf (Schreibhoheit Smith):
-#        location = /nginx_status {
-#            stub_status;
-#            access_log off;
-#            allow <Collector-Adresse>; deny all;
-#        }
-#   2. Collector-Erreichbarkeit der WebUI: die WebUI haengt nur in
-#      edge_net, der Collector nur in core_net (podman-compose.yml).
-# Sobald beides vorhanden ist, den Receiver ergaenzen und in die
-# Metrik-Pipeline aufnehmen:
-# nginx:
-#   endpoint: http://webui:8080/nginx_status
-#   collection_interval: 30s
+  # Nginx-Verbindungs- und Request-Zaehler aus stub_status (das Image hat
+  # --with-http_stub_status_module). Request-Rate, Fehlerrate und Latenz-
+  # Perzentile der Nginx-Spans liefert zusaetzlich spanmetrics (namespace
+  # `traces.span.metrics`, Dimension service.name=calculator-webui-nginx).
+  # Netzweg: WebUI und Collector teilen das interne metrics_net
+  # (podman-compose.yml); der Scrape nutzt den WebUI-DNS-Namen. Offen bleibt
+  # die Verengung der Allow-Liste in services/webui/nginx.conf auf das
+  # metrics_net-Subnetz (Schreibhoheit Smith).
+  nginx:
+    endpoint: http://webui:8080/nginx_status
+    collection_interval: 30s
 
 processors:
   memory_limiter:
@@ -142,6 +133,7 @@ service:
         - otlp
         - postgresql
         - redis
+        - nginx
         - spanmetrics
       processors:
         - memory_limiter

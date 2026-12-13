@@ -6,7 +6,7 @@
 # gebaut (pgrx); das Laufzeit-Image enthaelt nur die installierte Extension,
 # keine Rust- oder Build-Toolchain.
 
-FROM docker.io/library/postgres:16.6-bookworm AS builder
+FROM docker.io/library/postgres:16.6-bookworm@sha256:557fea37a744d5f4c8faab304b0a90858b53ab119735a88c131fd19dab802f36 AS builder
 
 # Gepinnte Quellen: Commit von cbandy/pg_otel, pgrx-Version, Rust-Toolchain und
 # rustup-Installer samt offizieller SHA256-Pruefsummen.
@@ -60,7 +60,7 @@ WORKDIR /tmp/pg_otel
 RUN cargo pgrx init --pg16 "$(command -v pg_config)" \
     && cargo pgrx package --package pg_otel --pg-config "$(command -v pg_config)"
 
-FROM docker.io/library/postgres:16.6-bookworm
+FROM docker.io/library/postgres:16.6-bookworm@sha256:557fea37a744d5f4c8faab304b0a90858b53ab119735a88c131fd19dab802f36
 
 # Nur die Extension-Artefakte aus dem Builder uebernehmen.
 COPY --from=builder /tmp/pg_otel/target/release/pg_otel-pg16/usr/lib/postgresql/16/lib/pg_otel.so \
