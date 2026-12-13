@@ -4,7 +4,7 @@ title: '[Milestone] M10 Abnahme durch einen Menschen'
 status: In Progress
 assignee: []
 created_date: '2026-12-12 12:41'
-updated_date: '2026-12-13 11:08'
+updated_date: '2026-12-13 13:04'
 labels: []
 dependencies: []
 type: task
@@ -68,5 +68,11 @@ Kein blockierender Rest. Redaktionell optional: :123 "der Browser sendet erst be
 created: 2026-12-13 11:08
 ---
 Abnahmekriterien AC1-AC7 durch den Menschen am 2026-12-13 festgelegt (siehe ACs). AC6 'Concil' und AC7 'Otel-TUI' sind noch zu präzisieren.
+---
+
+author: validator
+created: 2026-12-13 13:04
+---
+[Test] PASS — konsolidiertes Gate über 956df8d..ef22116 (10 Commits, alle mit Role+Task-Trailer; Dateiscope je Rolle geprüft: backlog/smith/prover/warden/governance passend). Checks (cwd=worktrees/M10/task-11, HEAD=ef22116, Basis=956df8d, sequentiell für cargo): scripts/cargo.sh fmt --all -- --check exit 0; scripts/cargo.sh clippy --workspace --all-targets -- -D warnings exit 0; scripts/cargo.sh test --workspace exit 0 (3 passed, 0 failed); scripts/cargo.sh test --manifest-path tests/Cargo.toml exit 0 (137 passed, 0 failed). shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/* exit 0; yamllint . exit 0; bats tests/unit exit 0 (77/77 ok). actionlint (.github/workflows/ci.yml, podman image docker.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667) exit 0. scripts/check-markdownlint.sh exit 0 (0 Befunde, Baseline 22); python3 scripts/check-relative-links.py exit 0 (281 Links, 0 gebrochen); git diff --check 956df8d..HEAD exit 0. Arbeitsbaum-Caveat: untracked docs/findings.md (parallele Lane) unverändert belassen. Logs: /tmp/opencode/validator-task11-full-20261213/
 ---
 <!-- COMMENTS:END -->
