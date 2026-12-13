@@ -86,18 +86,31 @@
           "*": "deny",
           "AGENTS.md": "allow",
           "**/AGENTS.md": "allow",
-          ".bus/**": "allow"
+          ".bus/**": "allow",
+          // Codemap-Skill: Codemap-Dateien darf der Orchestrator pflegen.
+          // Vom Menschen ausdrücklich freigegeben.
+          ".slim/codemap.json": "allow",
+          "codemap.md": "allow",
+          "*/codemap.md": "allow"
         },
         "write": {
           "*": "deny",
           "AGENTS.md": "allow",
           "**/AGENTS.md": "allow",
-          ".bus/**": "allow"
+          ".bus/**": "allow",
+          // Codemap-Skill: siehe edit; vom Menschen freigegeben.
+          ".slim/codemap.json": "allow",
+          "codemap.md": "allow",
+          "*/codemap.md": "allow"
         },
         "apply_patch": {
           "*": "deny",
           "AGENTS.md": "allow",
-          ".bus/**": "allow"
+          ".bus/**": "allow",
+          // Codemap-Skill: siehe edit; vom Menschen freigegeben.
+          ".slim/codemap.json": "allow",
+          "codemap.md": "allow",
+          "*/codemap.md": "allow"
         },
         "bash": {
           "*": "deny",
