@@ -85,7 +85,8 @@ orchestrator)
   role_paths=(AGENTS.md .slim/codemap.json codemap.md '*/codemap.md')
   ;;
 governance)
-  role_paths=(docs/ README.md CHANGELOG.md .agents/ CLAUDE.md)
+  # SECURITY.md wird von documenter und chronicler gepflegt (Mensch-Entscheid).
+  role_paths=(docs/ README.md CHANGELOG.md SECURITY.md .agents/ CLAUDE.md)
   ;;
 smith)
   role_paths=(src/ crates/ services/backend/ services/frontend/ services/webui/)
