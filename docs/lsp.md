@@ -14,6 +14,16 @@ OpenCode können dieses Dokument ignorieren.
 
 ## 2. Was `lsp` tut — und was nicht
 
+> Hinweis zur Herkunft: Die Aussagen in diesem Abschnitt
+> zu OpenCode V2 (Konfigurationsfeld, Berechtigungsschlüssel
+> und deren Wirkung) sind ein Erfahrungsbericht aus der
+> Umgebung, in der dieses Template entstanden ist. Eine
+> lokal im Repository belegbare Quelle (etwa eine gepinnte
+> OpenCode-Dokumentation oder Konfiguration) nennt dieses
+> Dokument nicht; vor einer verbindlichen Verwendung prüft
+> ein Projekt die Aussagen mit einem Testaufruf in seiner
+> eigenen OpenCode-Version.
+
 Zwei Dinge werden oft verwechselt:
 
 - **Das Konfigurationsfeld `lsp`** startet die eingebauten Language Server für
@@ -243,7 +253,8 @@ Zu den Einträgen:
 
 ## 8. Agentenseitiger Weg
 
-Für Agenten gibt es zwei Wege; keiner davon ist Teil dieses Templates:
+Für Agenten gibt es zwei Wege; keiner davon ist Teil dieses Templates
+(Erfahrungsbericht, siehe Hinweis in Abschnitt 2):
 
 - **Nativ über Berechtigungen:** Der Berechtigungsschlüssel `lsp` ist im
   V2-Berechtigungsobjekt vorhanden. Ob er einem Agenten LSP-Daten verschafft,

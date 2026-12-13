@@ -166,6 +166,15 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   `accepted_spans`-Zuwachs), bis der Zähler gestiegen
   ist — nicht nur einmalig sofort nach der Interaktion
   prüfen.
+- [ ] TraceID in der Otel-TUI prüfen (AC7 aus `TASK-11`,
+  Aufgabe in `TASK-11.7`): In der Otel-TUI erscheint je
+  Berechnung aus Schritt 3 genau ein Trace; die TraceID
+  desselben Laufs ist über Browser, Nginx, Frontend,
+  Backend, DB und MQ durchgängig dieselbe (siehe
+  [observability.md](observability.md)). Von der geprüften
+  Trace-Ansicht einen Screenshot als Nachweis in
+  `TASK-11.7` festhalten; eine neue Berechnung beginnt mit
+  einer neuen, global ausgetauschten TraceID.
 - [ ] Division durch Null wird in der WebUI gesperrt und
   erzeugt keinen Verlaufseintrag.
 - [ ] Nur die WebUI veröffentlicht einen Host-Port
@@ -224,7 +233,9 @@ weiter aus.
 - [ ] `M10` in [PROJECT.md](PROJECT.md#milestones) ist auf
   `abgeschlossen` gesetzt, und die Entscheidung ist
   dokumentiert.
-- [x] Der Release-Tag `v0.1.0` ist nach dem Merge der
-  Abnahme-Welle auf `main` gesetzt.
+- [x] Der Release-Tag `v0.1.0` ist bereits auf `main`
+  gesetzt (Commit `b153b25`, Entscheidung `TASK-25`). Die
+  menschliche Abnahme steht damit weiter aus und wird durch
+  den gesetzten Tag nicht ersetzt.
 - [ ] Der Stack ist bei Bedarf mit `scripts/stack-down.sh`
   heruntergefahren.

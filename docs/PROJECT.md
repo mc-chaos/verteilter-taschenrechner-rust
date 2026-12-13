@@ -52,7 +52,7 @@ stehen in [quality.md](quality.md#github-ci).
 
 **Dieses Dokument wird fortlaufend geführt.**
 
-| Kennung | Meilenstein | Zieltermin | Status | backlog.md taskID |
+| Kennung | Meilenstein | Zieltermin | Status | Backlog-Task-ID |
 |---|---|---|---|---|
 | `M0` | create Skeleton | nicht festgelegt | abgeschlossen | TASK-1 |
 | `M1` | Walking Skeleton | nicht festgelegt | abgeschlossen | TASK-2 |
@@ -63,8 +63,15 @@ stehen in [quality.md](quality.md#github-ci).
 | `M6` | DB + MQ + otel-collector | nicht festgelegt | abgeschlossen | TASK-7 |
 | `M7` | abnahme-Tests inkl. E2E-Observability Testing | nicht festgelegt | abgeschlossen | TASK-8 |
 | `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | abgeschlossen | TASK-9 |
-| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | abgeschlossen | TASK-10 |
+| `M9` | Github CI funktioniert fehlerfrei¹ | nicht festgelegt | abgeschlossen | TASK-10 |
 | `M10` | Abnahme durch einen Menschen | nicht festgelegt | aktiv | TASK-11 |
+
+¹ `M9` bezeichnet die abgeschlossene Vorbereitung des
+GitHub-Actions-Workflows in `.github/workflows/ci.yml`:
+Der Workflow ist inaktiv, ist nie gelaufen (das Projekt hat
+kein Remote-Repository) und spiegelt nur die lokalen
+Pflichtprüfungen — „fehlerfrei“ ist daher nicht als laufende
+CI zu lesen (Details: [quality.md](quality.md#github-ci)).
 
 Statuswerte sind `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen`;
 maßgeblich ist der Status des jeweiligen Milestone-Tasks in `backlog/`.

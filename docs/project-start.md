@@ -63,8 +63,9 @@ Reihenfolge: **Test → Judge → Devil → Review → Dokumentation → Merge.*
 
 Alle Prüfvoten müssen vor Merge vorliegen und grün sein. Voten werden von der
 Prüfrolle selbst als Backlog-Kommentar abgelegt; der Orchestrator transkribiert
-sie nicht. Lange Nachweise liegen versioniert unter
-`docs/nachweise/<task-id>.md`.
+sie nicht. Lange Nachweise stehen im Backlog-Task
+(Kommentare); ein Verzeichnis `docs/nachweise/` existiert
+im Repository nicht.
 
 ## Parallele Lanes und gemeinsame Gate-Ketten
 

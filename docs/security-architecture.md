@@ -32,12 +32,12 @@ flowchart LR
     BE --> MQ
     F --> OC
     DB --> OC
-    W -.->|"metrics_net: /nginx_status-Scrape"| OC
+    OC -.->|"metrics_net: /nginx_status-Scrape"| W
 ```
 
 Zusätzlich teilen `webui` und `otel-collector` das interne
-`metrics_net` (`172.30.77.0/24`, kein Host-Port); darüber läuft
-nur der `stub_status`-Scrape des Collectors.
+`metrics_net` (`172.30.77.0/24`, kein Host-Port); darüber
+läuft der `stub_status`-Scrape des Collectors von `webui`.
 
 Grenzregeln: Nur der Loopback-Port der WebUI erreicht den
 Host. Alles in `core_net` ist nur über `frontend`
@@ -58,7 +58,7 @@ der Schutz zielt auf Eingaben, Daten und interne Dienste.
 | Fachlich | Dezimal-Validierung, ±10¹², max. 10 Stellen, kein `/0` |
 | Worker | 16 parallel, 128 pending; voll ⇒ `503` statt Annahme |
 | Secrets | Nur Laufzeit aus `local-secrets.conf`, kein `env_file` |
-| Container | Gepinnte Tags, non-root, `read_only`, `cap_drop ALL` |
+| Container | Gepinnte Tags; non-root, `read_only` und `cap_drop: [ALL]` bei WebUI, Frontend, Backend, Collector und `oteltui`; Ausnahmen: `db` (kein `cap_drop`, kein `read_only`/`tmpfs`, Root-Einstiegspunkt) und `mq` (kein expliziter non-root-`user` in Compose, aber `read_only`, `/tmp` als `tmpfs`, `cap_drop: [ALL]`) — Details in [security.md](security.md#container-härtung) |
 | DB | Passwort-Auth, `pg_monitor`-Rolle nur lesend, Volume |
 | Redis | `--requirepass`, keine Persistenz, Stream-TTL 60 s |
 | Collector | Nur intern, `memory_limiter` 128 MiB, Debug aus |

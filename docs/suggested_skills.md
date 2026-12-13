@@ -1,5 +1,8 @@
 # Suggested Skills
 
+[README.md](../README.md) → [docs/index.md](index.md) →
+**suggested_skills.md**
+
 Installierte Agent-Skills in diesem Projekt und ihre Herkunft. Der installierte
 Stand ist in `skills-lock.json` gepinnt.
 

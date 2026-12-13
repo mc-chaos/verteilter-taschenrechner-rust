@@ -151,8 +151,10 @@ Daten sind ausgeschlossen.
 - PostgreSQL-Monitoring verwendet die Rolle mit `pg_monitor`; Redis-Passwort
   wird aus der Prozessumgebung bezogen.
 - Optionaler `otlphttp/otel_mcp`-Debug-Exporter für Traces ist standardmäßig
-  deaktiviert. Er sendet unkomprimiertes JSON und wiederholt fehlgeschlagene
-  Exporte nicht.
+  deaktiviert. Die Konfiguration setzt nur `compression: none`, kein
+  `encoding: json`; ohne Encoding-Angabe gilt der Protobuf-Standard.
+  Fehlgeschlagene Exporte werden nicht wiederholt
+  (`retry_on_failure: enabled: false`).
 
 Die Laufzeitprüfung in `scripts/stack-up.sh` kontrolliert Existenz
 und TCP-Login der Monitoring-Rolle und zusätzlich ihre

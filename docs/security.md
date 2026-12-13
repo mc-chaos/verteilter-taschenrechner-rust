@@ -14,7 +14,11 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 - `core_net` enthält `frontend`, `backend`, `db`, `mq`, `otel-collector` und
   `oteltui`.
 - `metrics_net` (intern, `172.30.77.0/24`) enthält nur `webui` und
-  `otel-collector` für den `stub_status`-Scrape; es hat keinen Host-Port.
+  `otel-collector`; es hat keinen Host-Port. Vorgesehen ist darüber der
+  `stub_status`-Scrape des Collectors, erzwungen ist diese exklusive
+  Nutzung nicht: Der Collector bindet OTLP (4317/4318), den Healthcheck
+  (13133) und die Prometheus-Metriken (8888) auf `0.0.0.0`, und Nginx
+  schützt `/nginx_status` nur per `allow`/`deny` auf das Subnetz.
 - Frontend, Backend, Datenbank, Redis und Collector sind nicht direkt vom Host
   erreichbar.
 - Nginx gibt nur API- und exakt definierte OTLP-Routen frei. Nicht erlaubte

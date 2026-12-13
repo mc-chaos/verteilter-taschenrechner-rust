@@ -59,9 +59,10 @@ Redis-Publisher (`src/adapters/`) getrennt.
 - **Stopp:** `scripts/stack-down.sh` fährt den Stack ab;
   `--volumes` löscht zusätzlich `calc_pgdata`.
 - **Shutdown:** Backend wartet bei `SIGINT`/`SIGTERM` auf
-  laufende Worker-Tasks. Das Frontend-OTLP-Relay wird nach
-  einem Verbindungsfehler nur protokolliert, nicht
-  neu gestartet ([observability.md](observability.md)).
+  laufende Worker-Tasks. Das Frontend-OTLP-Relay startet
+  nach einem Fehler mit begrenztem Backoff (250 ms bis
+  30 s) neu und meldet jeden Fehlschlag mit Versuchszahl
+  ([observability.md](observability.md)).
 - **Testbetrieb:** `scripts/run-e2e.sh` baut auf, prüft über
   die WebUI und baut danach wieder ab (`--keep-up` hält den
   Stack für Fehlersuche). Cargo läuft nur per

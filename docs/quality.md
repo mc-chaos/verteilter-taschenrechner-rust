@@ -159,5 +159,7 @@ Ausführbarkeit von `.githooks/autohook.sh`. `core.hooksPath` wird angezeigt,
 wenn gesetzt. Fehlende optionale Werkzeuge sind Warnungen; echte Fehler
 führen zu Exit `1`, ansonsten Exit `0`.
 
-Tests, relevante Befehle, Exit-Codes und Ausgabe werden im Task dokumentiert.
-Lange Nachweise liegen versioniert unter `docs/nachweise/<task-id>.md`.
+Tests, relevante Befehle, Exit-Codes und Ausgabe werden im
+Backlog-Task als Kommentar dokumentiert; die Gate-Voten
+stehen im Task. Ein Verzeichnis `docs/nachweise/` existiert
+im Repository nicht.
