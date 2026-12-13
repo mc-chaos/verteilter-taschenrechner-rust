@@ -42,6 +42,16 @@ gesetzt; maßgeblich bleibt der Status von `TASK-11` in
 - Rootless Podman mit `podman-compose`, Bash 4+, Git und die
   `backlog`-CLI stehen bereit
   (siehe [README.md](../README.md#voraussetzungen)).
+- Für Schritt 1 liegen `shellcheck`, `yamllint`, `bats`,
+  `markdownlint` und `python3` im `PATH`, und die Git-Hooks
+  sind installiert (`bash .githooks/autohook.sh install`);
+  ohne installierte Hooks schlägt `scripts/doctor.sh` fehl.
+- Für Schritt 4 stehen Node.js/`npm` auf dem Host bereit;
+  `scripts/run-e2e.sh` installiert bei Bedarf die
+  Playwright-Abhängigkeiten und lädt Chromium herunter
+  (Netzzugang nötig) und braucht `flock` und `curl`.
+  `scripts/stack-up.sh` braucht ebenfalls `curl` für die
+  Health-Wartezeit.
 - Die lokale Konfiguration liegt als
   `config/local-secrets.conf` vor (abgeleitet aus
   `config/env-template`, nie versioniert) oder wird beim
@@ -58,8 +68,10 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
 
 ### 1. Basis und Pflichtprüfungen
 
-- [ ] `git rev-parse HEAD` zeigt den aktuellen `main`-Stand
-  einschließlich `bc7d218` und der M10-Vorbereitung.
+- [ ] `git merge-base --is-ancestor bc7d218 HEAD` endet
+  mit `0`: `HEAD` stammt von `bc7d218` ab und enthält die
+  M10-Vorbereitung. (`git log --oneline` zeigt dieselbe
+  Abstammung.)
 - [ ] Alle Pflichtbefehle aus [quality.md](quality.md)
   enden mit Exit-Code `0`:
 
@@ -84,17 +96,32 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   mit `0`. Fehlt `config/local-secrets.conf`, erzeugt
   `scripts/stack-up.sh --init-local-secrets` zufällige
   lokale Werte mit `chmod 600`.
-- [ ] Der Aufruf der Health-Antwort der WebUI (Port
-  `WEBUI_PORT` aus `config/local-secrets.conf`, Standard
-  `8080`, siehe [README.md](../README.md#nutzung)) zeigt:
+- [ ] Port und Health-Antwort werden so ermittelt, wie es
+  `scripts/run-e2e.sh` tut: Der `WEBUI_PORT` steht in
+  `config/local-secrets.conf` (Standard `8080`, siehe
+  [README.md](../README.md#nutzung)):
 
   ```bash
-  curl -s http://localhost:8080/api/health
+  webui_port="$(sed -n 's/^WEBUI_PORT=//p' \
+    config/local-secrets.conf | tail -n 1)"
+  webui_port="${webui_port:-8080}"
+  curl -s "http://localhost:${webui_port}/api/health"
   ```
 
-  Erwartet werden u. a. `status` mit Wert `ok`,
-  `collector_healthy` mit Wert `true`,
-  `accepted_spans > 0` und `failed_spans == 0`.
+  Direkt nach dem Start ist nur die Readiness der
+  Basisdienste zu erwarten: HTTP `200` mit `db` und `mq`
+  jeweils `ok`. `scripts/stack-up.sh` wartet nur auf
+  HTTP `200`, nicht auf den Collector; `status` kann
+  noch `degraded` lauten.
+- [ ] Anschließend wie in `scripts/run-e2e.sh` explizit
+  warten, bis dieselbe Health-Antwort
+  `"collector_healthy":true` und `status` mit Wert `ok`
+  zeigt. `accepted_spans > 0` wird hier noch **nicht**
+  verlangt: Der Zähler steigt nur bei Exporten, die das
+  HTTP-OTLP-Gateway des Frontend mit `2xx` annimmt.
+  Nginx exportiert seine Spans per gRPC direkt an das
+  Frontend, der Browser sendet erst bei einer Interaktion
+  — der Zähler wird daher erst in Schritt 3 geprüft.
 
 ### 3. Fachliche Prüfung in der WebUI
 
@@ -106,9 +133,19 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   Nachkommastellen.
 - [ ] Nach mehr als zehn Berechnungen zeigt die Verlauf-
   Liste genau die zehn neuesten Einträge.
-- [ ] Für denselben Eintrag stimmen Operanden, Operator,
-  Ergebnis und Zeitstempel in Ergebnisantwort und Verlauf
-  überein.
+- [ ] Für denselben Eintrag ist die Übereinstimmung
+  geprüft. Die Ergebnisfläche der WebUI zeigt nur das
+  Ergebnis; die Verlaufszeile zeigt Zeitstempel,
+  Ausdruck (Operanden und Operator) und Ergebnis. Zum
+  Abgleich der vollständigen Felder (`operand_a`,
+  `operator`, `operand_b`, `result`, `created_at`) die
+  Antwort von `POST /api/calculate` (Browser-Devtools,
+  Tab „Netzwerk“) mit dem Eintrag derselben
+  `calculation_id` aus `GET /api/history` vergleichen.
+- [ ] Nach der ersten Berechnung in der WebUI zeigt die
+  Health-Antwort aus Schritt 2 nun `accepted_spans > 0`
+  bei `failed_spans == 0`, weil der Browser seine Spans
+  per HTTP-OTLP an das Frontend-Gateway exportiert hat.
 - [ ] Division durch Null wird in der WebUI gesperrt und
   erzeugt keinen Verlaufseintrag.
 - [ ] Nur die WebUI veröffentlicht einen Host-Port
