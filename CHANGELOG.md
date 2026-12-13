@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/observability.md`).
 - Bounded both telemetry span buffers to `SPAN_BUFFER_CAPACITY = 1024`;
   spans dropped at full capacity are counted in `dropped_spans`.
+- Added the inactive GitHub Actions preparation in
+  `.github/workflows/ci.yml` (jobs `lint`, `unit`, and
+  `rust`) mirroring the binding local checks, plus
+  `scripts/check-markdownlint.sh` (baseline 22) and
+  `scripts/check-relative-links.py` (Python standard
+  library only). Without a remote repository the
+  workflow cannot run; the local gates remain
+  authoritative.
 
 ### Changed
 

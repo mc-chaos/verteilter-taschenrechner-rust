@@ -23,6 +23,71 @@ scripts/doctor.sh
 
 Kein Commit mit roten Prüfungen und kein Merge ohne grüne Checks.
 
+## GitHub CI
+
+Der Workflow in `.github/workflows/ci.yml` ist eine
+**inaktive Vorbereitung**, keine laufende CI: Das
+Projekt hat kein Remote-Repository, daher kann der
+Workflow hier weder bei Push noch bei Pull Request
+laufen. Er spiegelt die verbindlichen lokalen
+Prüfungen — maßgeblich bleiben die lokalen Gates
+oben, nicht ein späterer Workflow-Lauf. Auslöser
+wären `push`, `pull_request` und `workflow_dispatch`;
+die Berechtigung ist auf `contents: read` begrenzt,
+Actions sind per Commit-SHA gepinnt, und der Workflow
+enthält keine Secrets.
+
+| Job | Enthaltene Befehle |
+|---|---|
+| `lint` | `shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/*`; `yamllint .`; `scripts/check-markdownlint.sh` mit der im Workflow gepinnten `markdownlint-cli`-Version aus npm; `python3 scripts/check-relative-links.py` |
+| `unit` | `bats tests/unit` (der Job installiert dafür `bats` und `python3-yaml`) |
+| `rust` | Toolchain-Image mit Podman bauen; `scripts/cargo.sh fmt --all -- --check`; `scripts/cargo.sh clippy --workspace --all-targets -- -D warnings`; `scripts/cargo.sh test --workspace`; `scripts/cargo.sh test --manifest-path tests/Cargo.toml`; `bash .githooks/autohook.sh install`; `scripts/doctor.sh` |
+
+### Bewusst nicht abgebildet: Playwright-E2E
+
+Die Playwright-E2E-Suite (`scripts/run-e2e.sh`) ist
+im Workflow bewusst nicht enthalten. Sie braucht den
+vollständigen Podman-Compose-Stack und die lokalen
+Zugangsdaten aus `config/local-secrets.conf`; beides
+gehört nicht in einen Workflow und wird nicht durch
+Platzhalter oder Secrets im Repository ersetzt.
+
+### Markdownlint-Baseline (22)
+
+`scripts/check-markdownlint.sh` prüft alle
+versionierten Markdown-Dateien (`git ls-files` mit
+`*.md`, ausgenommen `backlog/` und `.agents/`) gegen
+`.markdownlint.yaml` und verlangt `markdownlint` im
+`PATH`. Die Baseline von **22 Befunden** ist eine
+Obergrenze: weniger ist erlaubt, mehr lässt den Lauf
+fehlschlagen. Die 22 setzen sich zusammen aus
+19× MD013 in `CHANGELOG.md`, 2× in `docs/SPECS.md`
+(MD009, MD031) und 1× MD013 in `AGENTS.md`.
+
+Aktualisierung der Baseline: Befunde zuerst beheben.
+Sinkt die Zahl dauerhaft, `BASELINE` und die
+Aufschlüsselung im Kommentar des Skripts gemeinsam
+senken. Eine Anhebung ist nur für einen beabsichtigten,
+nicht behebbaren Befund zulässig — dann denselben
+Kommentar mit der neuen Aufschlüsselung mitführen.
+Die Baseline nie still anheben, um einen Lauf grün
+zu bekommen.
+
+### Link-Check
+
+`python3 scripts/check-relative-links.py` nutzt nur
+die Python-Standardbibliothek. Geprüft werden alle
+versionierten Markdown-Dateien außer `.agents/`
+(`backlog/` ist eingeschlossen): Inline-Links,
+Bilder und Referenzdefinitionen, aufgelöst relativ
+zum Verzeichnis der Quelldatei. Absolute URLs,
+`mailto:`/`tel:` und reine Anker werden übersprungen;
+Codeblöcke werden nicht ausgewertet. An Fragment und
+Abfrage (`#…`, `?…`) wird abgeschnitten, geprüft wird
+also nur, ob die Zieldatei existiert — nicht, ob ein
+Anker darin existiert. Jeder gebrochene Link führt
+zu Exit `1`.
+
 ## Git-Hooks
 
 Autohook wird mit `bash .githooks/autohook.sh install` eingerichtet. Der

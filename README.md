@@ -138,6 +138,13 @@ Nach grünem Review bringt der `chronicler` `CHANGELOG.md`, `README.md` und
 die betroffenen `docs/*.md` auf den Stand. Verbindliche Einzelheiten stehen
 in [AGENTS.md](AGENTS.md) und [docs/workflow.md](docs/workflow.md).
 
+Die CI-Vorbereitung spiegelt zusätzliche Prüfungen,
+die lokal ohne Remote laufen: Markdown-Lint gegen die
+Baseline von 22 Befunden und die Prüfung relativer
+Links. Details und Befehle stehen in
+[docs/quality.md](docs/quality.md#github-ci); der
+Workflow selbst bleibt ohne Remote inaktiv.
+
 ## Versionierung
 
 Das Projekt folgt Semantic Versioning. Versionsquelle ist die erste vorhandene

@@ -45,7 +45,12 @@ Nicht-Ziele:
 - Freitext-Formeln, Klammern oder Operator-Präzedenz. Eine Anfrage enthält
   genau zwei Operanden und einen Operator aus `+`, `-`, `*`, `/`.
 - Remote-Repository, Pull Request, externe CI-Runner, Cloud- oder
-  Kubernetes-Deployment.
+  Kubernetes-Deployment. Der GitHub-Actions-Workflow
+  (`.github/workflows/ci.yml`) hebt dieses Nicht-Ziel
+  nicht auf: Er ist eine inaktive Vorbereitung, die die
+  verbindlichen lokalen Prüfungen spiegelt, läuft ohne
+  Remote-Repository nie und ersetzt die lokalen Gates
+  nicht (siehe [quality.md](quality.md#github-ci)).
 
 ## 2. Zahlenvertrag und Zeitstempel
 
