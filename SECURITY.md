@@ -27,9 +27,11 @@ fix is available.
 
 The sole reporting channel is GitHub Private
 Vulnerability Reporting. This project currently has no
-remote repository. Once the repository is hosted on
-GitHub, use the Security tab of the repository and
-choose "Report a vulnerability" there.
+remote repository, so until the repository is hosted
+on GitHub there is no official reporting channel.
+Once the repository is hosted on GitHub, use the
+Security tab of the repository and choose
+"Report a vulnerability" there.
 
 A useful report contains:
 

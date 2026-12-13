@@ -81,8 +81,9 @@ ab.
 - Ein Gate-Nachweis nennt tatsächlichen Befehl, Exit-Code, aussagekräftige
   Ausgabe und die zuletzt geänderte Revision der geprüften Dateien. Ändert sich
   eine geprüfte Datei, wird der Nachweis erneuert.
-- Nachweise liegen versioniert unter `docs/nachweise/<task-id>.md`; Voten
-  stehen als Kommentare im Backlog-Task.
+- Nachweise und Voten stehen als Kommentare im Backlog-Task;
+  ein Verzeichnis `docs/nachweise/` existiert im Repository
+  nicht.
 - Eine Coverage-Mindestschwelle ist in der Quelle nicht festgelegt.
   Eine Coverage-Ausnahme braucht eine dokumentierte Entscheidung.
 

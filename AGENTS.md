@@ -267,9 +267,10 @@ Aufgabe:
 - abgehakte Abnahmekriterien mit `--check-ac`
 - Status
 
-Lange Nachweise, die nicht in einen Kommentar passen, liegen als Datei unter
-`docs/nachweise/<task-id>.md` und werden aus dem Task verlinkt. Der Verdikt
-selbst steht immer im Task.
+Nachweise und Verdikte stehen als Kommentar im Task. Ein separates
+Nachweis-Verzeichnis (`docs/nachweise/`) gibt es derzeit nicht; entsteht
+künftig Bedarf für lange Nachweise außerhalb eines Kommentars, wird es
+mit einem Task angelegt und aus dem Task verlinkt.
 
 Der Orchestrator liest davon nichts. Er fragt den Status ab und routet.
 
@@ -352,10 +353,11 @@ Details: [docs/security.md](docs/security.md).
 
 ## 4. Sprache und Dokumentation
 
-- **Sprache:** Deutsch (Antworten, Erklärungen).
-- **Sprache:** Englisch (Dokumentation, Fehlermeldungen, Commit-Texte, Code-Kommentare).
-  Bezeichner dürfen Englisch sein, aber konsistent. Vorhandene deutschsprachige
-  Dokumentation wird ins Englische übersetzt.
+- **Sprache:** Deutsch (Antworten, Erklärungen, Projektdokumentation,
+  Fehlermeldungen, Kommunikation).
+- **Sprache:** Englisch (Bezeichner in Code, Commit-Typen, Code-Kommentare),
+  konsistent. Verbindlich: [docs/principles.md](docs/principles.md)
+  Abschnitt „Sprache und Bezeichner“.
 - `README.md` bei relevanten Code- oder Konfigurationsänderungen aktualisieren.
 - Doku als kurze, fokussierte Markdown-Dateien (ein Thema pro Datei).
 - Dokumentation beschreibt den bestätigten Ist-Zustand, nicht eine Absicht.

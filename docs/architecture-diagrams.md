@@ -44,7 +44,7 @@ flowchart LR
     F --> DB
     F -->|"OTLP"| OC
     DB -->|"pg_otel"| OC
-    W2 -->|"stub_status-Scrape"| OC2
+    OC2 -->|"stub_status-Scrape"| W2
     W -.-> W2
     OC -.-> OC2
     OC --> OT

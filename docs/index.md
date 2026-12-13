@@ -3,6 +3,10 @@
 [README.md](../README.md) → **docs/index.md** → [PROJECT.md](PROJECT.md)
 
 Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
+Pflichtlektüre vor jeder Aufgabe ist die
+[codemap.md](../codemap.md) (Repository Atlas); der schlanke
+Claude-Einstieg steht in [CLAUDE.md](../CLAUDE.md) und verweist
+auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 
 ## Projekt
 
@@ -24,6 +28,9 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 
 ## Dokumentationspaket M10 (AC4)
 
+- [plan.md](plan.md) — Plan zur Meilenstein-Folge `M0` bis
+  `M10`: Ziele, Ergebnisse, Status und Rollen (AC4 aus
+  `TASK-11`).
 - [concept.md](concept.md) — Konzeptdokument zu TASK-11.4.7:
   Zielbild, Umsetzung und Grenzen.
 - [adr-0001-rest-soap-rust-stack.md](adr-0001-rest-soap-rust-stack.md)

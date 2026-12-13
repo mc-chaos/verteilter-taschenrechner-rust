@@ -14,10 +14,16 @@ Anonyme Nutzung ohne Konten ist gewollt
 ([pdr-0001-anonymer-dezimalrechner.md](pdr-0001-anonymer-dezimalrechner.md)).
 Vertraut werden Host, Loopback-Bindung und die Trennung
 `edge_net`/`core_net`. Hinzu kommt das interne
-`metrics_net` (`172.30.77.0/24`, ohne Host-Port): Es
-enthält nur `webui` und `otel-collector`; darüber läuft
-ausschließlich der Scrape von `/nginx_status`
-(`stub_status`) durch den Collector. Die
+`metrics_net` (`172.30.77.0/24`, ohne Host-Port) mit nur
+`webui` und `otel-collector`. Vorgesehen ist darüber der
+Scrape von `/nginx_status` (`stub_status`) durch den
+Collector; erzwungen ist diese exklusive Nutzung nicht:
+Der Collector bindet OTLP (4317/4318), den Healthcheck
+(13133) und die Prometheus-Metriken (8888) auf `0.0.0.0`,
+und Nginx schützt `/nginx_status` nur per `allow`/`deny`
+auf das Subnetz. Die vorgesehene Nutzung ist daher nicht
+die erzwungene; Restgrenze ist die Erreichbarkeit der
+Collector-Endpunkte aus dem `metrics_net`. Die
 `allow`-Liste in `services/webui/nginx.conf` umfasst
 bewusst das ganze Subnetz (`allow 172.30.77.0/24` mit
 `deny all`) statt nur der Collector-Adresse: Compose
@@ -26,6 +32,23 @@ Subnetz statisch festgelegt, keine Adresse je Dienst);
 eine Verengung auf die Collector-Adresse erforderte
 statische IPs. Nicht vertraut wird dem Browser und
 jeder Eingabe über die API-Grenze.
+
+## Methodik
+
+Die Bedrohungen je Bestandteil und die übergreifenden
+Punkte sind den sechs STRIDE-Kategorien zugeordnet:
+Spoofing (Identitätsvortäuschung ohne Authentifizierung,
+etwa interne SOAP-/REST-Grenzen ohne Token), Tampering
+(Manipulation von Eingaben, XML, Stream- und DB-Daten),
+Repudiation (fehlende nutzerbezogene Nachweiskette bei
+anonymer Nutzung ohne Konten), Information Disclosure
+(Einsicht in Verlauf, Telemetrie und Debug-Exporter),
+Denial of Service (Überlast durch Payload-, Request-
+oder Worker-Flut) und Elevation of Privilege
+(Root-Einstiegspunkt der `db`, breite `allow`-Liste in
+`metrics_net`). Schwere und Wahrscheinlichkeit werden
+nur qualitativ und als ausdrücklich benannte Annahme
+je Bedrohung beschrieben, nicht als Risikomatrix.
 
 ## Bedrohungen je Bestandteil
 
@@ -48,15 +71,22 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   128 pending, sonst `503`. Rest: keine Fairness je Nutzer.
 - **`db`:** Unbefugter Zugriff und Injection. Passwörter
   zur Laufzeit, `NUMERIC`, Constraints, UUID. Rest: kein
-  `cap_drop`.
+  `cap_drop`, kein `read_only`/`tmpfs`; der
+  Image-Einstiegspunkt startet als Root (dokumentierte
+  Ausnahme, siehe
+  [security.md](security.md#container-härtung)).
 - **`mq` (Redis):** Fremdlesen der Streams.
   `--requirepass`, nur `core_net`, TTL 60 s.
   Rest: Klartext im internen Netz.
 - **`otel-collector`:** Datenflut und Debug-Leak. Nur
   intern, `memory_limiter`, Debug-Exporter aus;
   der `nginx`-Receiver scrapt `/nginx_status` über das
-  interne `metrics_net`.
-  Rest: `tls.insecure` zu `oteltui`.
+  interne `metrics_net`. Bei Aktivierung mit
+  `scripts/toggle-otel-debug.sh` sendet der Exporter
+  `otlphttp/otel_mcp` Traces per OTLP/HTTP an
+  `host.containers.internal:4318`.
+  Rest: `tls.insecure: true` zum Export nach `oteltui`
+  und im PostgreSQL-Receiver zur `db`.
 - **`oteltui`:** Einsicht in Telemetrie. Nur `core_net`,
   TTY, kein Host-Port. Rest: Wer das TTY hat, sieht alles.
 - **`calc-core`:** Falsche Dezimalregeln. Geteilte

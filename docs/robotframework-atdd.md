@@ -34,9 +34,12 @@ Muster nicht braucht, entfernt diese Datei und ihren Eintrag im Index.
 - `examples/atdd-pricing/reports/` — Robot-Ausgaben (`log.html`,
   `report.html`, `output.xml`), nicht versioniert
 
-Das Beispiel hat eine eigene `pyproject.toml` und `uv.lock`, damit das
-Template an der Wurzel abhängigkeitsfrei bleibt: Die Wurzel-`pyproject.toml`
-ist eine optionale Vorlage und bekommt keine Robot-Abhängigkeit.
+Das Beispiel hat eine eigene `pyproject.toml` und `uv.lock`,
+damit das Beispiel seine Abhängigkeiten lokal führt. Eine
+`pyproject.toml` an der Repository-Wurzel existiert in
+diesem Repository nicht; die Versionsquelle ist
+`Cargo.toml` (siehe [SPECS.md](SPECS.md#14-quellen) und
+[workflow.md](workflow.md#4-versionierung)).
 
 ## Demo-Testobjekt
 

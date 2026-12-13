@@ -760,12 +760,23 @@ Verbindliche Entscheidungen:
 
 ## 14. Quellen
 
+Die folgenden Verweise auf das Referenzprojekt
+`Verteilter-Taschenrechner-Python` sind **ungepinnte
+Referenzen**: Sie nennen Pfade ohne Commit-Pin, Tag oder
+sonstige Versionsangabe. Welche Fassung des Referenzprojekts
+gemeint war, ist aus diesem Repository allein nicht
+rekonstruierbar; maßgeblich für dieses Projekt ist der
+verlinkte Stand in den Abschnitten oben.
+
 - Freigegebenes Design und Implementierung des Referenzprojekts:
   `Verteilter-Taschenrechner-Python/docs/superpowers/specs/`
-  (Datei `2026-12-06-verteilter-taschenrechner-design.md`).
-- Architektur: Referenzprojekt `docs/architecture.md`.
-- Observability: Referenzprojekt `docs/observability.md`.
+  (Datei `2026-12-06-verteilter-taschenrechner-design.md`,
+  ohne Commit-Pin).
+- Architektur: Referenzprojekt `docs/architecture.md`
+  (ohne Commit-Pin).
+- Observability: Referenzprojekt `docs/observability.md`
+  (ohne Commit-Pin).
 - Fachprinzipien, Sicherheit, Qualität und Tests: Referenzprojekt
   `docs/principles.md`, `docs/security.md`, `docs/quality.md` und
-  `tests/**`.
+  `tests/**` (ohne Commit-Pin).
 - Rust-Governance und Toolchain: [AGENTS.md](../AGENTS.md).
