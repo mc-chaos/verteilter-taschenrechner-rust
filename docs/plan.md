@@ -37,13 +37,14 @@ die Reihenfolge der Meilensteine selbst bleibt linear.
 | `M7` | abnahme-Tests inkl. E2E-Observability Testing | Abnahme-, E2E- und Observability-Tests | abgeschlossen | `TASK-8` |
 | `M8` | Dokumenation vollständig, geprüft und abgenommen | vollständige, geprüfte Dokumentation | abgeschlossen | `TASK-9` |
 | `M9` | Github CI funktioniert fehlerfrei | Workflow als inaktive Vorbereitung (siehe unten) | abgeschlossen | `TASK-10` |
-| `M10` | Abnahme durch einen Menschen | menschliche Abnahme nach [abnahme.md](abnahme.md) | aktiv | `TASK-11` |
+| `M10` | Abnahme durch einen Menschen | menschliche Abnahme nach [abnahme.md](abnahme.md) | abgeschlossen | `TASK-11` |
 
 Der Status `abgeschlossen` folgt dem `TASK`-Status `Done` in
-`backlog/`; `M10`/`TASK-11` steht auf `In Progress`, der
-menschliche Testlauf `TASK-11.7` (TraceID-Prüfung in der
-Otel-TUI) auf `To Do`. Erst die Entscheidung eines Menschen
-schließt `M10` ab.
+`backlog/`; `M10`/`TASK-11` steht auf `Done`: `TASK-11.6.1`
+(AC6) ist durch menschliche Freigabe erledigt, der
+menschliche Testlauf `TASK-11.7` (AC7, TraceID-Prüfung in
+der Otel-TUI) ist `Done`, und alle Findings sind
+geschlossen (`OFFEN` 0).
 
 Zu `M9`: Der GitHub-Actions-Workflow in
 `.github/workflows/ci.yml` ist eine **inaktive Vorbereitung**
@@ -71,8 +72,7 @@ nennt die federführende Rolle je Ergebnisart; Beiträge der
 
 ## Nächster Schritt
 
-Offen ist allein `M10`: der menschliche Testlauf nach
-[abnahme.md](abnahme.md) (`TASK-11.7`, TraceID in der
-Otel-TUI prüfen) und die Entscheidung in `TASK-11`. Bis
-dahin bleiben die lokalen Gates maßgeblich; CI läuft nicht
+Kein weiterer Meilenstein ist offen: `M0` bis `M10` sind
+abgeschlossen, `TASK-11` steht auf `Done`. Die lokalen
+Gates bleiben maßgeblich; CI läuft nicht
 (siehe [quality.md](quality.md#github-ci)).

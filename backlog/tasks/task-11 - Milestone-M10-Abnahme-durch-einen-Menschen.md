@@ -1,10 +1,10 @@
 ---
 id: TASK-11
 title: '[Milestone] M10 Abnahme durch einen Menschen'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12 12:41'
-updated_date: '2026-12-13 13:51'
+updated_date: '2026-12-13 22:19'
 labels: []
 dependencies: []
 type: task
@@ -19,13 +19,13 @@ Abnahme des Projekts durch einen Menschen durchfuehren.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Vier Playwright-Testdurchläufe mit Zufallszahlen, je einer der vier Operanden.
-- [ ] #2 Genau ein Trace pro vollständigem Durchlauf (eine Grundrechenart): Playwright -> Startseite -> Nginx inkl. HTML-Tag für die TraceID -> Browser-JS für alle Requests (Ergebnis + Historie) -> Frontend -> Backend inkl. Micro-Services -> DB -> MQ -> Frontend -> WebUI. Jeder Request der WebUI läuft unter dieser TraceID; eine neue Berechnung tauscht die TraceID global aus.
-- [ ] #3 Traces, Metriken und Logs via OTLP erfasst und übertragen: Fachdaten-Metriken (Nutzung je Grundrechenart, Durchlaufzeiten inkl. Perzentile), Health-Metriken der Actuator-Endpunkte und ähnlicher Endpunkte von DB + MQ, Performance-Metriken von Nginx.
-- [ ] #4 Dokumentation vollständig: Ziel, Plan, Konzept, ADR + PDR, Architektur inkl. Architekturzeichnungen (Infrastruktur + Services), Prozessbeschreibung, Komponentenbeschreibung, Datenflussdiagramm, Security-Architektur, Threat-Model für alle Architektur-Bestandteile.
-- [ ] #5 Keine offenen Hinweise, Prüfpunkte, Findings.
-- [ ] #6 Bewertung der Dokumentation durch das Concil und Freigabe.
-- [ ] #7 Testlauf durch einen Menschen inkl. Prüfung der TraceID-Vorgabe in Otel-TUI.
+- [x] #1 Vier Playwright-Testdurchläufe mit Zufallszahlen, je einer der vier Operanden.
+- [x] #2 Genau ein Trace pro vollständigem Durchlauf (eine Grundrechenart): Playwright -> Startseite -> Nginx inkl. HTML-Tag für die TraceID -> Browser-JS für alle Requests (Ergebnis + Historie) -> Frontend -> Backend inkl. Micro-Services -> DB -> MQ -> Frontend -> WebUI. Jeder Request der WebUI läuft unter dieser TraceID; eine neue Berechnung tauscht die TraceID global aus.
+- [x] #3 Traces, Metriken und Logs via OTLP erfasst und übertragen: Fachdaten-Metriken (Nutzung je Grundrechenart, Durchlaufzeiten inkl. Perzentile), Health-Metriken der Actuator-Endpunkte und ähnlicher Endpunkte von DB + MQ, Performance-Metriken von Nginx.
+- [x] #4 Dokumentation vollständig: Ziel, Plan, Konzept, ADR + PDR, Architektur inkl. Architekturzeichnungen (Infrastruktur + Services), Prozessbeschreibung, Komponentenbeschreibung, Datenflussdiagramm, Security-Architektur, Threat-Model für alle Architektur-Bestandteile.
+- [x] #5 Keine offenen Hinweise, Prüfpunkte, Findings.
+- [x] #6 Bewertung der Dokumentation durch das Concil und Freigabe.
+- [x] #7 Testlauf durch einen Menschen inkl. Prüfung der TraceID-Vorgabe in Otel-TUI.
 <!-- AC:END -->
 
 ## Comments
@@ -86,5 +86,11 @@ author: validator
 created: 2026-12-13 13:51
 ---
 [Test-Final-2] PASS — abschließendes Gate über 956df8d..383b8e6 (HEAD 383b8e6, sauberer Arbeitsbaum). Checks (cargo sequentiell): scripts/cargo.sh fmt --all -- --check exit 0; clippy --workspace --all-targets -- -D warnings exit 0; test --workspace exit 0 (11 passed, 0 failed); test --manifest-path tests/Cargo.toml exit 0 (145 passed, 0 failed). shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/* exit 0; yamllint . exit 0; bats tests/unit exit 0 (78/78 ok). actionlint (.github/workflows/ci.yml, docker.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667) exit 0. scripts/check-markdownlint.sh exit 0 (0 Befunde, Baseline 0); python3 scripts/check-relative-links.py exit 0 (283 Links, 0 gebrochen); git diff --check 956df8d..HEAD exit 0. Hinweis: F-29/F-30 hostseitig blockiert (kein Schreibzugriff auf .github/workflows/ci.yml), kein Test-Fehler. Logs: /tmp/opencode/validator-task11-final2-20261213/
+---
+
+author: orchestrator
+created: 2026-12-13 22:19
+---
+M10 abgeschlossen: AC1-AC7 erledigt; Freigabe und Testlauf durch den Menschen.
 ---
 <!-- COMMENTS:END -->

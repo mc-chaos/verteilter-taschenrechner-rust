@@ -230,7 +230,7 @@ weiter aus.
 ## Nach der Abnahme
 
 - [ ] Entscheidung und Name/Datum stehen in `TASK-11`.
-- [ ] `M10` in [PROJECT.md](PROJECT.md#milestones) ist auf
+- [x] `M10` in [PROJECT.md](PROJECT.md#milestones) ist auf
   `abgeschlossen` gesetzt, und die Entscheidung ist
   dokumentiert.
 - [x] Der Release-Tag `v0.1.0` ist bereits auf `main`
