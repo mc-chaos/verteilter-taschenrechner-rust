@@ -21,8 +21,8 @@ use opentelemetry::global;
 use opentelemetry::logs::{AnyValue, LogRecord as _, Logger as _, LoggerProvider as _, Severity};
 use opentelemetry::metrics::{Counter, Histogram, Meter, MeterProvider as _};
 use opentelemetry::trace::{
-    Link, Span as _, SpanBuilder, SpanContext, SpanId, SpanKind, TraceFlags, TraceId, TraceState,
-    TracerProvider as _,
+    Link, Span as _, SpanBuilder, SpanContext, SpanId, SpanKind, TraceContextExt, TraceFlags,
+    TraceId, TraceState, TracerProvider as _,
 };
 use opentelemetry::{Context, KeyValue};
 use opentelemetry_otlp::WithExportConfig;
@@ -308,12 +308,17 @@ pub fn record_histogram(
     histogram.record(value, &attributes);
 }
 
-/// Exportiert einen beendeten Span mit Dauer, Attributen und Span-Links.
+/// Exportiert einen beendeten Span mit Dauer, Attributen, Span-Links und
+/// optionalem Parent-Kontext.
+///
+/// Ist ein `parent` übergeben, trägt der Span dessen Trace-ID und wird als
+/// Kind seines Span-ID geführt; ohne Parent beginnt eine neue Trace.
 pub fn record_span(
     name: &'static str,
     attributes: &[(&'static str, &str)],
     links: &[crate::otel::SpanLink],
     duration_ms: f64,
+    parent: Option<&crate::otel::TraceParent>,
 ) {
     let Some(signals) = SIGNALS.get() else {
         return;
@@ -336,12 +341,28 @@ pub fn record_span(
             )))
         })
         .collect();
+    let context = match parent {
+        Some(parent) => {
+            let trace_id = TraceId::from_hex(parent.trace_id())
+                .expect("geparster TraceParent hat eine gültige Trace-ID");
+            let span_id = SpanId::from_hex(parent.span_id())
+                .expect("geparster TraceParent hat eine gültige Span-ID");
+            Context::new().with_remote_span_context(SpanContext::new(
+                trace_id,
+                span_id,
+                TraceFlags::new(parent.trace_flags()),
+                true,
+                TraceState::default(),
+            ))
+        }
+        None => Context::new(),
+    };
     let mut span = SpanBuilder::from_name(name)
         .with_kind(SpanKind::Internal)
         .with_start_time(start)
         .with_attributes(key_values(attributes))
         .with_links(links)
-        .start_with_context(&signals.tracer, &Context::new());
+        .start_with_context(&signals.tracer, &context);
     span.end_with_timestamp(end);
 }
 

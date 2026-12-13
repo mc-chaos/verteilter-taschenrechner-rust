@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use calc_core::otel::SpanLink;
+use calc_core::otel::{SpanLink, TraceParent};
 use calc_core::otlp::{self, LogSeverity};
 
 /// Name des Frontend-Zählers (`docs/SPECS.md` §7).
@@ -226,6 +226,18 @@ pub fn record_result_consume(
     duration_ms: f64,
     link: Option<SpanLink>,
 ) {
+    record_result_consume_in_trace(calculation_id, result, duration_ms, link, None);
+}
+
+/// Wie [`record_result_consume`], aber als Kind des übergebenen
+/// Trace-Kontexts, damit der Consume-Span in derselben Trace liegt.
+pub fn record_result_consume_in_trace(
+    calculation_id: &str,
+    result: &str,
+    duration_ms: f64,
+    link: Option<SpanLink>,
+    parent: Option<&TraceParent>,
+) {
     let attributes = vec![
         (CALCULATION_ID_ATTRIBUTE, calculation_id.to_string()),
         (CALCULATION_RESULT_ATTRIBUTE, result.to_string()),
@@ -242,7 +254,13 @@ pub fn record_result_consume(
         (CALCULATION_ID_ATTRIBUTE, calculation_id),
         (CALCULATION_RESULT_ATTRIBUTE, result),
     ];
-    otlp::record_span(RESULT_CONSUME_SPAN, &attributes, &links, duration_ms);
+    otlp::record_span(
+        RESULT_CONSUME_SPAN,
+        &attributes,
+        &links,
+        duration_ms,
+        parent,
+    );
     otlp::emit_log(
         LogSeverity::Info,
         "Berechnungsergebnis gelesen",

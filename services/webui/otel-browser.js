@@ -20,6 +20,27 @@ export function createTraceContext(parentContext = null) {
   return { traceId, spanId, parentSpanId, traceparent: `00-${traceId}-${spanId}-01` };
 }
 
+// Aktueller Trace der WebUI. Jeder Request ohne expliziten Parent läuft darunter.
+let currentParentContext = null;
+
+export function setCurrentTraceContext(context) {
+  currentParentContext = context
+    ? { traceId: context.traceId, parentSpanId: context.parentSpanId || "" }
+    : null;
+}
+
+export function currentTraceContext() {
+  return currentParentContext;
+}
+
+// Tauscht die TraceID global aus: alle folgenden Requests laufen unter der
+// neuen Trace, bis die nächste Berechnung wieder eine neue anstößt.
+export function startNewTrace() {
+  const context = createTraceContext(null);
+  setCurrentTraceContext({ traceId: context.traceId, parentSpanId: "" });
+  return context;
+}
+
 export function readInitialPageTraceContext(doc = document) {
   const meta = doc.querySelector('meta[name="otel-traceparent"]');
   const content = (meta?.getAttribute("content") || "").trim().toLowerCase();
@@ -172,7 +193,7 @@ function httpAttributes(method, path) {
 }
 
 export async function withInteractionSpan(name, fn, parentContext = null) {
-  const context = createTraceContext(parentContext);
+  const context = createTraceContext(parentContext ?? currentParentContext);
   const startTimeUnixNano = unixNanoNow();
   const pendingSpans = [];
   const interactionContext = { traceId: context.traceId, parentSpanId: context.spanId, pendingSpans };
@@ -204,7 +225,7 @@ export async function withInteractionSpan(name, fn, parentContext = null) {
 }
 
 export async function tracedFetch(input, options = {}, spanName = "webui.request", parentContext = null) {
-  const context = createTraceContext(parentContext);
+  const context = createTraceContext(parentContext ?? currentParentContext);
   const headers = new Headers(options.headers);
   headers.set("traceparent", context.traceparent);
   const startTimeUnixNano = unixNanoNow();

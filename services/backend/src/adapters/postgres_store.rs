@@ -11,6 +11,7 @@ use tokio_postgres::NoTls;
 
 use crate::domain::ValidatedCalculation;
 use crate::ports::{operator_symbol, CalculationStore, StoreError, StoredCalculation};
+use calc_core::otel::{sqlcommenter_comment, TraceParent};
 use calc_core::Decimal;
 
 /// Persistiert Berechnungen in PostgreSQL.
@@ -44,6 +45,15 @@ impl CalculationStore for PostgresStore {
         calc: &ValidatedCalculation,
         result: &Decimal,
     ) -> Result<StoredCalculation, StoreError> {
+        self.insert_with_trace(calc, result, None).await
+    }
+
+    async fn insert_with_trace(
+        &self,
+        calc: &ValidatedCalculation,
+        result: &Decimal,
+        traceparent: Option<&TraceParent>,
+    ) -> Result<StoredCalculation, StoreError> {
         let mut client = self.pool.get().await.map_err(|err| {
             StoreError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
         })?;
@@ -57,15 +67,31 @@ impl CalculationStore for PostgresStore {
         let operand_b = calc.operand_b().to_canonical_string();
         let result_str = result.to_canonical_string();
 
+        let mut sql = String::from(
+            "INSERT INTO calculations (calculation_id, operand_a, operator, operand_b, result) \
+             VALUES ($1::uuid, $2::numeric, $3, $4::numeric, $5::numeric) \
+             RETURNING to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')::text",
+        );
+        if let Some(traceparent) = traceparent {
+            sql.push(' ');
+            sql.push_str(&sqlcommenter_comment(traceparent));
+        }
+
         let row = tx
             .query_one(
-                "INSERT INTO calculations (calculation_id, operand_a, operator, operand_b, result) \
-                 VALUES ($1::uuid, $2::numeric, $3, $4::numeric, $5::numeric) \
-                 RETURNING to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')::text",
-                &[&calculation_id, &operand_a, &operator, &operand_b, &result_str],
+                sql.as_str(),
+                &[
+                    &calculation_id,
+                    &operand_a,
+                    &operator,
+                    &operand_b,
+                    &result_str,
+                ],
             )
             .await
-            .map_err(|err| StoreError::new(format!("Berechnung konnte nicht gespeichert werden: {err}")))?;
+            .map_err(|err| {
+                StoreError::new(format!("Berechnung konnte nicht gespeichert werden: {err}"))
+            })?;
 
         let created_at: String = row.get(0);
 

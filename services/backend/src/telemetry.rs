@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
+use calc_core::otel::TraceParent;
 use calc_core::otlp::{self, LogSeverity};
 
 /// Name des Backend-Zählers (`docs/SPECS.md` §7).
@@ -199,15 +200,26 @@ pub struct ComputeSpan {
     start: Instant,
     calculation_id: String,
     operator: String,
+    parent: Option<TraceParent>,
 }
 
 impl ComputeSpan {
-    /// Startet den Span für eine validierte Berechnung.
+    /// Startet den Span für eine validierte Berechnung ohne Parent.
     pub fn start(calculation_id: &str, operator: &str) -> Self {
+        Self::start_in_trace(calculation_id, operator, None)
+    }
+
+    /// Startet den Span als Kind des übergebenen Trace-Kontexts.
+    pub fn start_in_trace(
+        calculation_id: &str,
+        operator: &str,
+        parent: Option<TraceParent>,
+    ) -> Self {
         Self {
             start: Instant::now(),
             calculation_id: calculation_id.to_string(),
             operator: operator.to_string(),
+            parent,
         }
     }
 }
@@ -248,6 +260,7 @@ impl Drop for ComputeSpan {
             ],
             &[],
             duration_ms,
+            self.parent.as_ref(),
         );
     }
 }

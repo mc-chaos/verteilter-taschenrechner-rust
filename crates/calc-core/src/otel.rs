@@ -121,6 +121,12 @@ impl SpanLink {
     }
 }
 
+/// Baut den SQLCommenter-Kommentar `/*traceparent='…'*/` für eine
+/// PostgreSQL-Abfrage, damit `pg_otel` die Abfrage der Trace zuordnet.
+pub fn sqlcommenter_comment(trace_parent: &TraceParent) -> String {
+    format!("/*traceparent='{}'*/", trace_parent)
+}
+
 /// Checks for lowercase hexadecimal characters, as required by W3C.
 fn is_hex(input: &str) -> bool {
     input

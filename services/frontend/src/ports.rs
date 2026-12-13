@@ -7,6 +7,7 @@
 use std::fmt;
 
 use async_trait::async_trait;
+use calc_core::otel::TraceParent;
 use calc_core::soap::SubmitCalculationRequest;
 
 /// SOAP-Client-Fehler: `Fault` (Client-Fault) oder `Transport`
@@ -135,6 +136,16 @@ pub trait ResultReader: Send + Sync {
 pub trait HistoryReader: Send + Sync {
     /// Liefert die neuesten Einträge, sortiert und begrenzt.
     async fn latest(&self) -> Result<Vec<HistoryEntry>, HistoryError>;
+
+    /// Liest den Verlauf und reicht den W3C-`traceparent` an die Datenbank
+    /// weiter (SQLCommenter). Die Standardimplementierung ignoriert ihn.
+    async fn latest_with_trace(
+        &self,
+        traceparent: Option<&TraceParent>,
+    ) -> Result<Vec<HistoryEntry>, HistoryError> {
+        let _ = traceparent;
+        self.latest().await
+    }
 }
 
 /// Prüft die Readiness von Datenbank, Redis und Collector.
