@@ -22,9 +22,10 @@ in [SPECS.md](SPECS.md) und der Teststrategie in
   Milestone-Tasks `TASK-1` bis `TASK-10` (`M0` bis `M9`) stehen
   alle auf `Done`; nur `TASK-11` (`M10`) ist offen.
 - Versionsquelle ist `Cargo.toml`, `[package].version`:
-  `0.1.0`. Es existiert noch kein Tag `vX.Y.Z`; der Tag
-  `v0.1.0` wird nach dem Abschluss der Abnahme-Welle
-  gesetzt (siehe „Entscheidung festhalten“ unten).
+  `0.1.0`. Der Tag `v0.1.0` ist inzwischen gesetzt
+  (Entscheidung `TASK-25`); die menschliche Abnahme
+  selbst steht weiter aus (siehe „Entscheidung
+  festhalten“ unten und F-46 in [findings.md](findings.md)).
 - Das Repository hat kein Remote. Der GitHub-Actions-Workflow
   in `.github/workflows/ci.yml` ist eine inaktive Vorbereitung
   (Details: [quality.md](quality.md#github-ci)).
@@ -212,9 +213,10 @@ sind.
 
 Zusätzlich hat ein Mensch entschieden: Für den
 abgenommenen Stand wird ein Tag `v0.1.0` gesetzt
-(Versionsquelle: `Cargo.toml`). Der Tag selbst wird nach
-dem Abschluss der Abnahme-Welle auf `main` gesetzt; er
-ist noch nicht angelegt.
+(Versionsquelle: `Cargo.toml`, Entscheidung
+`TASK-25`). Der Tag `v0.1.0` ist inzwischen auf
+`main` gesetzt; die Abnahmeentscheidung steht
+weiter aus.
 
 ## Nach der Abnahme
 
@@ -222,7 +224,7 @@ ist noch nicht angelegt.
 - [ ] `M10` in [PROJECT.md](PROJECT.md#milestones) ist auf
   `abgeschlossen` gesetzt, und die Entscheidung ist
   dokumentiert.
-- [ ] Der Release-Tag `v0.1.0` ist nach dem Merge der
+- [x] Der Release-Tag `v0.1.0` ist nach dem Merge der
   Abnahme-Welle auf `main` gesetzt.
 - [ ] Der Stack ist bei Bedarf mit `scripts/stack-down.sh`
   heruntergefahren.

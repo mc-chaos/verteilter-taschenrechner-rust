@@ -459,6 +459,7 @@ Eine Aufgabe ist erst abgeschlossen, wenn:
 Eine vollständige Codemap liegt unter `codemap.md` im Projektwurzelverzeichnis.
 
 Vor jeder Aufgabe `codemap.md` lesen, um zu verstehen:
+
 - Projektarchitektur und Einstiegspunkte
 - Verantwortung der Ordner und Entwurfsmuster
 - Datenfluss und Integrationspunkte zwischen den Modulen

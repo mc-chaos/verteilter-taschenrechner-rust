@@ -38,9 +38,9 @@ Die Abarbeitung der offenen Einträge ist `TASK-11.5.2`.
 
 | Kategorie | Einträge | IDs |
 |---|---|---|
-| BEHOBEN | 25 | F-01 bis F-10, F-25 bis F-28, F-31 bis F-36, F-38 bis F-41, F-45 |
-| ENTSCHEIDUNG | 16 | F-11 bis F-24, F-37, F-44 |
-| OFFEN | 5 | F-29, F-30, F-42, F-43, F-46 |
+| BEHOBEN | 26 | F-01 bis F-10, F-25 bis F-28, F-31 bis F-36, F-38 bis F-42, F-45 |
+| ENTSCHEIDUNG | 17 | F-11 bis F-24, F-37, F-43, F-44 |
+| OFFEN | 3 | F-29, F-30, F-46 |
 | Gesamt | 46 | F-01 bis F-46 |
 
 Stand nach der Dokumentations-Abarbeitung in
@@ -59,7 +59,17 @@ Rolle-Tabelle. F-27 ist behoben: Ankerprüfung im
 Link-Check samt 10 Bats-Fällen (siehe unten).
 F-29/F-30 bleiben offen und sind hostseitig
 blockiert (Patch `tmp/ci-proposed.yml`
-vorbereitet).
+vorbereitet); der Mensch-Task dafür ist jetzt
+`TASK-26` angelegt. F-42 ist behoben: Die
+AC-Häkchen der acht Done-Eltern-Tasks sind mit
+der `backlog`-CLI nachgeführt (Runde zur
+F-27-Behebung, Commit `a864f8a` mit
+Backlog-Commit). F-43 ist als Entscheidung
+geführt: „Concil" ist als Council aus
+oh-my-opencode-slim definiert (Kommentar in
+`TASK-11.6.1`). F-46 bleibt offen: Die
+menschliche Abnahme (`TASK-11.7`) steht aus;
+der Tag `v0.1.0` ist inzwischen gesetzt.
 
 ## BEHOBEN
 
@@ -89,6 +99,7 @@ vorbereitet).
 | F-39 | `docs/observability.md:142`; `services/frontend/src/main.rs:48` | gRPC-Relay endet bei Connect-Fehler dauerhaft; kein Neustart | Behoben: `run_grpc_relay_with_restart` in `services/frontend/src/otel.rs:168` startet `run_grpc_relay` mit Backoff (250 ms, exponentiell bis 30 s) neu und meldet jeden Fehlschlag; `services/frontend/src/main.rs:50` startet diese Schleife | smith |
 | F-40 | `TASK-20` Review-Empfehlung | Kein Bats-Regressionstest für Hook `060-role-write-scope` | Behoben: `tests/unit/role_write_scope.bats` vorhanden (Rolle innerhalb/außerhalb der Schreibhoheit, fehlender `Role:`-Trailer) | prover |
 | F-41 | `TASK-22` Review; `docs/workflow.md:115`; `AGENTS.md:130`; Hook `:92` | `.opencode/` fehlte in der Rolle-Tabelle in `AGENTS.md` | Behoben: `AGENTS.md:130` führt `.opencode/` in der `warden`-Zeile, übereinstimmend mit `docs/workflow.md:115` und Hook `.githooks/hooks/commit-msg/060-role-write-scope:92` | orchestrator (`AGENTS.md`) / governance |
+| F-42 | `backlog task list --plain`; Done-Eltern `TASK-11.1`, `TASK-11.1.1`, `TASK-11.1.1.1`, `TASK-11.2`, `TASK-11.2.1`, `TASK-11.3`, `TASK-11.3.1`, `TASK-11.3.2` | AC-Häkchen in Done-Eltern-Tasks ungeprüft | Behoben: AC-Häkchen der genannten Done-Eltern mit der `backlog`-CLI nachgeführt (Runde zur F-27-Behebung, Commit `a864f8a` mit Backlog-Commit); alle acht Eltern-Tasks stehen auf Done mit abgehaktem AC, je begründet durch die Done-Blatt-Tasks | backlog (`fast-generic`) |
 | F-45 | `docs/SPECS.md:738`; `docs/SPECS.md:739`; `scripts/cargo.sh:23`; `docs/SPECS.md:608` | §13 nennt Toolchain-Image und Startbefehl „nicht festgelegt", obwohl beides fixiert ist | Behoben: Beide §13-Einträge gestrichen; Ist-Zustand in `docs/SPECS.md:631` festgehalten (Image `localhost/calc-rust-toolchain:1.100.1` per Default in `scripts/cargo.sh`, Startbefehl `scripts/stack-up.sh`) | governance |
 
 ## ENTSCHEIDUNG
@@ -110,9 +121,10 @@ Eine spätere Änderung braucht einen neuen Task.
 | F-20 | `docs/quality.md:80`; `scripts/check-relative-links.py:6` | Link-Check schließt `.agents/` aus; `backlog/` ist eingeschlossen | Vendored Fremddateien sind nicht projekteigen; Backlog-Links sollen mitgeprüft werden. Akzeptiert (Ankerprüfung: F-27, inzwischen behoben) | warden |
 | F-21 | `docs/SPECS.md:726`; `docs/testing.md:86`; `docs/observability.md:64` | §13-Details nicht festgelegt (Farben, Modulschnitt, Coverage-Schwelle, Metrik-Namen u. a.) | Spezifikation lässt diese Punkte bewusst als freien Gestaltungsraum stehen. Akzeptiert; veraltete Einzelpunkte: F-45 | governance |
 | F-22 | `docs/lsp.md:259`; `:226`; `:264` | LSP-Diagnosen sind nur Hinweis; Marksman Einzeldateimodus | Gates und Hooks vor Merge bleiben der Nachweis (`docs/lsp.md:264`). Grenze akzeptiert | governance |
-| F-23 | `docs/abnahme.md:194` | Kein Tag `v0.1.0` gesetzt | Tag entscheidet allein der Mensch nach Abnahme; autonom kein Tag. Akzeptiert bis zu dieser Entscheidung | orchestrator |
+| F-23 | `docs/abnahme.md:194` | Kein Tag `v0.1.0` gesetzt (Stand des Inventars) | Tag entscheidet allein der Mensch; autonom kein Tag. Inzwischen entschieden und umgesetzt: Der Tag `v0.1.0` ist gesetzt (`TASK-25`, in `main` enthalten). Die menschliche Abnahme selbst bleibt davon unberührt offen (F-46) | orchestrator |
 | F-24 | `docs/threat-model.md:15`; `:25`; `:35`; `:41`; `:46`; `:49` | Übrige Restgrenzen (Loopback-Port, Klartext intern, keine Worker-Fairness, TTY-Sichtbarkeit) | Host und Loopback sind vertraute Annahme des Modells; übrige Reste sind benannt und für den Referenzbetrieb akzeptiert | warden / governance |
 | F-37 | `docs/threat-model.md:68`; `services/{db,backend,frontend,webui}/Containerfile`; `podman-compose.yml:191`, `:219`, `:249`; `TASK-18` Review | Kein Signatur-Check für die Images | Entscheidung (`TASK-24`, Mensch): Kein Signatur-Check einführen. Alle Container-Images sind per `@sha256:`-Digest gepinnt (alle `FROM`-Zeilen der Containerfiles `services/db`, `services/backend`, `services/frontend`, `services/webui` sowie die Compose-Images für Redis, Collector und `oteltui` in `podman-compose.yml`); das Digest-Pinning ist die durchgesetzte Integritätskontrolle. Ein Signatur-Check würde eine Signatur-Infrastruktur (Trust Root, `cosign`/policy-controller, Netz für Rekor) voraussetzen, die dieses Referenzprojekt ohne Remote und CI nicht betreibt; für den Referenzbetrieb ist das Restrisiko benannt und akzeptiert | warden |
+| F-43 | `TASK-11.6.1` (Kommentar) | „Concil" nicht definiert; Bewertung blockiert | Entscheidung: Definition festgelegt — „Concil" bezeichnet das Council aus oh-my-opencode-slim (Bewertung wird per Keyword aufgerufen); die Durchführung der Bewertung ist ein menschlicher Schritt in `TASK-11.6`/`TASK-11.6.1` (Assignee Mensch) | orchestrator (Entscheidung Mensch) |
 | F-44 | `TASK-9:80` | W1–W6-Zuordnung nicht durch Repository belegbar | Nicht belegbar (Recherche in `docs/`, `backlog/tasks/`, `README.md`, `CHANGELOG.md` und Git-Historie): Die Bezeichnungen W1–W6 kommen nur im historischen Review-Kommentar in `TASK-9:80` vor, dort ist allein W5 glossiert (Nicht-Ziel Remote/CI vs. M9); eine Definition der Zuordnung existiert im Repository nicht. Keine Dokumentationsaussage stützt sich auf W1–W6, und das Review bestätigt die Zuordnung ausdrücklich nicht. Akzeptiert wird nur dieser dokumentierte Nicht-Nachweis; eine Bestätigung der Zuordnung wird nicht behauptet | governance |
 
 ## OFFEN
@@ -123,11 +135,9 @@ die empfohlene Verteilreihenfolge.
 
 | ID | Fundstelle | Befund (kurz) | Maßnahme | Rolle |
 |---|---|---|---|---|
-| F-29 | `.github/workflows/ci.yml:43`; `:72`; `:89`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Versionen pinnen oder Runner-Ausnahme in `docs/quality.md` begründen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet, ein Mensch-Task wird angelegt | warden |
-| F-30 | `.github/workflows/ci.yml:2`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Header um „inaktive Vorbereitung; ohne Remote nie laufend" ergänzen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet, ein Mensch-Task wird angelegt | warden |
-| F-42 | `backlog task list --plain`; Done-Eltern `TASK-11.1`, `TASK-11.1.1`, `TASK-11.1.1.1`, `TASK-11.2`, `TASK-11.2.1`, `TASK-11.3`, `TASK-11.3.1`, `TASK-11.3.2` | AC-Häkchen in Done-Eltern-Tasks ungeprüft | Verbleibender Teil: AC-Häkchen der genannten Done-Eltern mit der `backlog`-CLI nachführen (die Blatt-Tasks sind Done, und ihre AC sind abgehakt); keine Statussetzung durch andere Rollen | backlog (`fast-generic`) |
-| F-43 | `TASK-11.6.1:19` | „Concil" nicht definiert; Bewertung blockiert | Definition und Verfahren durch Mensch/Orchestrator festlegen, dann `TASK-11.6` ausführen | orchestrator (Entscheidung Mensch) |
-| F-46 | `TASK-11:26` (AC5–AC7); `TASK-11.7`; `docs/abnahme.md:178` | Menschliche Abnahme (AC7 inkl. TraceID-Prüfung in Otel-TUI) und Tag-Entscheid offen | Menschlicher Testlauf nach `docs/abnahme.md`; Entscheidung in `TASK-11` vermerken; danach `M10` schließen | Mensch / orchestrator |
+| F-29 | `.github/workflows/ci.yml:43`; `:72`; `:89`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Versionen pinnen oder Runner-Ausnahme in `docs/quality.md` begründen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet; Mensch-Task `TASK-26` (Host-Schreibzugriff auf `.github/workflows` freigeben oder CI-Ausnahme dokumentieren, Assignee Mensch) ist angelegt | warden |
+| F-30 | `.github/workflows/ci.yml:2`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Header um „inaktive Vorbereitung; ohne Remote nie laufend" ergänzen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet; Mensch-Task `TASK-26` (Host-Schreibzugriff auf `.github/workflows` freigeben oder CI-Ausnahme dokumentieren, Assignee Mensch) ist angelegt | warden |
+| F-46 | `TASK-11:26` (AC5–AC7); `TASK-11.7`; `docs/abnahme.md:178` | Menschliche Abnahme (AC7 inkl. TraceID-Prüfung in Otel-TUI) offen; Tag `v0.1.0` inzwischen gesetzt (`git tag -l 'v*'` ergibt `v0.1.0`; Entscheidung `TASK-25`) | Menschlicher Testlauf nach `docs/abnahme.md` (`TASK-11.7`); Entscheidung in `TASK-11` vermerken; danach `M10` schließen. Der Tag-Teil ist erledigt und wird nicht erneut entschieden | Mensch / orchestrator |
 
 ## Hinweise zur Abnahme
 
