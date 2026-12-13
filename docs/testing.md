@@ -60,6 +60,13 @@ E2E-Basis-URL wird von `scripts/run-e2e.sh` entsprechend gesetzt:
 
 Bats-Tests decken Doctor- und Hook-Verhalten ab. Der konkrete Rust-Testdateiname
 für die Bats-Suite ist in `AGENTS.md` als `tests/unit` festgelegt.
+Ergänzend decken `tests/unit/db_otel.bats` (pg_otel-Extension,
+Monitoring-Rolle und idempotentes Passwort-Rewrite, pg_otel-Flags),
+`tests/unit/stack_up.bats` (Fail-fast bei bestehendem Volume ohne
+Extension oder Monitoring-Rolle beziehungsweise mit fehlschlagendem
+TCP-Login der Monitoring-Rolle) und `tests/unit/db_init_runtime.bats`
+(echter Container-Start mit Init-Hook) die Datenbank-Initialisierung
+ab.
 
 ## Test- und Nachweisregeln
 

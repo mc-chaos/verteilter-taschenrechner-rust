@@ -55,6 +55,11 @@ Namespaces, Pflichtfelder, UUID und fachliche Werte werden geprüft.
   `no-new-privileges` und kein `cap_drop: [ALL]`, weil der Root-Einstiegspunkt
   des `postgres`-Images `CHOWN`/`SETUID`/`SETGID` benötigt, um das
   Datenverzeichnis zu übernehmen und auf den `postgres`-Benutzer zu wechseln.
+- Die Host-Auth-Methode des `db`-Dienstes wird im Compose-Stack nicht
+  explizit gepinnt (kein `POSTGRES_HOST_AUTH_METHOD`); die TCP-Login-Prüfung
+  in `scripts/stack-up.sh` verlässt sich auf die `pg_hba`-Konfiguration des
+  PostgreSQL-Images. Nur der Laufzeit-Test `db_init_runtime.bats` pinnt
+  `--auth-host=scram-sha-256` für seinen ephemeren Container.
 - SELinux-Bind-Mounts tragen `:Z`; derselbe Host-Pfad wird nicht gleichzeitig
   mit `:Z` in mehrere Container eingebunden.
 - Compose-Healthchecks prüfen Datenbank, Redis, Frontend und Backend; Nginx
