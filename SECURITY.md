@@ -25,14 +25,11 @@ Please do not report security vulnerabilities as public
 issues. A public report can expose other users before a
 fix is available.
 
-The primary reporting channel is GitHub Private
+The sole reporting channel is GitHub Private
 Vulnerability Reporting. This project currently has no
 remote repository. Once the repository is hosted on
 GitHub, use the Security tab of the repository and
 choose "Report a vulnerability" there.
-
-Alternatively, contact the repository maintainer directly
-through a private channel.
 
 A useful report contains:
 
