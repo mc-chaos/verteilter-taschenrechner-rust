@@ -4,7 +4,7 @@ title: '[Milestone] M10 Abnahme durch einen Menschen'
 status: In Progress
 assignee: []
 created_date: '2026-12-12 12:41'
-updated_date: '2026-12-13 04:35'
+updated_date: '2026-12-13 11:08'
 labels: []
 dependencies: []
 type: task
@@ -16,6 +16,17 @@ ordinal: 11000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Abnahme des Projekts durch einen Menschen durchfuehren.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Vier Playwright-Testdurchläufe mit Zufallszahlen, je einer der vier Operanden.
+- [ ] #2 Genau ein Trace pro vollständigem Durchlauf (eine Grundrechenart): Playwright -> Startseite -> Nginx inkl. HTML-Tag für die TraceID -> Browser-JS für alle Requests (Ergebnis + Historie) -> Frontend -> Backend inkl. Micro-Services -> DB -> MQ -> Frontend -> WebUI. Jeder Request der WebUI läuft unter dieser TraceID; eine neue Berechnung tauscht die TraceID global aus.
+- [ ] #3 Traces, Metriken und Logs via OTLP erfasst und übertragen: Fachdaten-Metriken (Nutzung je Grundrechenart, Durchlaufzeiten inkl. Perzentile), Health-Metriken der Actuator-Endpunkte und ähnlicher Endpunkte von DB + MQ, Performance-Metriken von Nginx.
+- [ ] #4 Dokumentation vollständig: Ziel, Plan, Konzept, ADR + PDR, Architektur inkl. Architekturzeichnungen (Infrastruktur + Services), Prozessbeschreibung, Komponentenbeschreibung, Datenflussdiagramm, Security-Architektur, Threat-Model für alle Architektur-Bestandteile.
+- [ ] #5 Keine offenen Hinweise, Prüfpunkte, Findings.
+- [ ] #6 Bewertung der Dokumentation durch das Concil und Freigabe.
+- [ ] #7 Testlauf durch einen Menschen inkl. Prüfung der TraceID-Vorgabe in Otel-TUI.
+<!-- AC:END -->
 
 ## Comments
 
@@ -52,5 +63,10 @@ Punkte 1-3 geprüft und behoben: accepted_spans/Collector zeitlich entzerrt (abn
 
 Kein blockierender Rest. Redaktionell optional: :123 "der Browser sendet erst bei einer Interaktion" – präziser "spätestens nach der ersten Interaktion", da der Browser auch beim Seitenaufbau exportiert.
 [CLI-Aufruf durch fast-generic, da Review ohne Shell]
+---
+
+created: 2026-12-13 11:08
+---
+Abnahmekriterien AC1-AC7 durch den Menschen am 2026-12-13 festgelegt (siehe ACs). AC6 'Concil' und AC7 'Otel-TUI' sind noch zu präzisieren.
 ---
 <!-- COMMENTS:END -->
