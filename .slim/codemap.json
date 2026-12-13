@@ -1,8 +1,8 @@
 {
   "metadata": {
     "version": "1.0.0",
-    "last_run": "2026-12-13T15:49:00.564Z",
-    "root": "/home/sbrechmann/opencode/opencode-slim-test/Verteilter-Taschenrechner-rust",
+    "last_run": "2026-12-13T22:50:49.872Z",
+    "root": "/home/sbrechmann/opencode/opencode-slim-test/Verteilter-Taschenrechner-rust/worktrees/M10/task-31",
     "include_patterns": [
       "crates/**/src/**/*.rs",
       "services/**/src/**/*.rs",
@@ -52,7 +52,7 @@
     "scripts/reload-otel-collector.sh": "56b9e43cf9c6efbe1b499f1669a7e5ce",
     "scripts/run-e2e.sh": "6fe1ba7c2f9ae80ecd1e32c5db9538e5",
     "scripts/stack-down.sh": "d2240adba278bdf47d2be7f533ec07a9",
-    "scripts/stack-up.sh": "e4bfe38e92c2dc64e80a62222e91342b",
+    "scripts/stack-up.sh": "68147d09d606a48cfddf680bfb7660fd",
     "scripts/toggle-otel-debug.sh": "6ea95b6dd959ab72ac9220826fd93453",
     "services/backend/Cargo.toml": "17804d32bf1ffff71b32c69995d05af2",
     "services/backend/src/adapters/mod.rs": "b9c1f0e0e4e47ea2117cfed79cd607d7",
@@ -78,9 +78,9 @@
     "services/frontend/src/redis_reader.rs": "383f6490c6805e7448701296ec231d73",
     "services/frontend/src/soap_client.rs": "6a5720d089ae11712587d60c91bd0bd3",
     "services/frontend/src/telemetry.rs": "a6697f8fdf66b86c7b30d4cad6d44f6a",
-    "services/otel/otel-collector-config.yaml": "100573ea5fbb8540de00386f72b79d6d",
+    "services/otel/otel-collector-config.yaml": "6b078a12d3a3f9647a612b3797a0a6b6",
     "services/webui/app.js": "10b46e05ab16f0a554a22f453e7a98eb",
-    "services/webui/nginx.conf": "dc9c9fd7f979d1af11a642c3c2387e96",
+    "services/webui/nginx.conf": "9d2e54806a60b01340e07eaf9e041302",
     "services/webui/otel-browser.js": "c47749edaa5eb96840ae8a0103c57cec",
     "services/webui/security-headers.conf": "54a772c9ad88c3494a27ec476029bcdd",
     "services/webui/validation.js": "e2d60d92636e31cce4281896c6e6f76b",
@@ -92,16 +92,16 @@
     "crates": "6f135b754bc0684157a91655452c7c16",
     "crates/calc-core": "6f135b754bc0684157a91655452c7c16",
     "crates/calc-core/src": "9ad7da22698df7817be5075fe3cd0220",
-    "scripts": "8433cdc8b75c6cb627f2af8268419af3",
-    "services": "45789508412ee23d00c16463c5205770",
+    "scripts": "0e324ea167e9289acd890a0c43825ab9",
+    "services": "1eda73b0a37b03b1be3f37d8b60ce4fa",
     "services/backend": "69a33cc789549eb9b1ced95c50bef974",
     "services/backend/src": "490a1679e50eea94786eab7134f2a28f",
     "services/backend/src/adapters": "c1b45e8b0f08e377d5951681eb75d8f9",
     "services/db": "b86f2dbfd291f3a953aa0f0d4882f55a",
     "services/frontend": "528e22c41cd9064731f6dd7745b4e87b",
     "services/frontend/src": "19036d6c41dbb8bdbfd955fa0a5b8efe",
-    "services/otel": "c1c31fe1f6f8094e060f4486ca1db3ce",
-    "services/webui": "99c3aa02dfb7288cb1100021a94daf5c",
+    "services/otel": "28c42be2978d4157739cf73e52cee3b8",
+    "services/webui": "7da97857253f38224624ce8bf4689df6",
     "src": "04401b5a48e1b136d19088fd7dfa168e"
   }
 }
