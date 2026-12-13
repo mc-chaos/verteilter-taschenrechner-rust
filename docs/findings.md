@@ -38,9 +38,9 @@ Die Abarbeitung der offenen Einträge ist `TASK-11.5.2`.
 
 | Kategorie | Einträge | IDs |
 |---|---|---|
-| BEHOBEN | 24 | F-01 bis F-10, F-25, F-26, F-28, F-31 bis F-36, F-38 bis F-41, F-45 |
+| BEHOBEN | 25 | F-01 bis F-10, F-25 bis F-28, F-31 bis F-36, F-38 bis F-41, F-45 |
 | ENTSCHEIDUNG | 15 | F-11 bis F-24, F-44 |
-| OFFEN | 7 | F-27, F-29, F-30, F-37, F-42, F-43, F-46 |
+| OFFEN | 6 | F-29, F-30, F-37, F-42, F-43, F-46 |
 | Gesamt | 46 | F-01 bis F-46 |
 
 Stand nach der Dokumentations-Abarbeitung in
@@ -52,7 +52,11 @@ der Zeile benannten Rest: Alle `FROM`-Zeilen
 der Containerfiles tragen `@sha256:`-Digests;
 offen ist nur der Signatur-Check. F-41 ist
 behoben: `AGENTS.md` führt `.opencode/` in der
-Rolle-Tabelle.
+Rolle-Tabelle. F-27 ist behoben: Ankerprüfung im
+Link-Check samt 10 Bats-Fällen (siehe unten).
+F-29/F-30 bleiben offen und sind hostseitig
+blockiert (Patch `tmp/ci-proposed.yml`
+vorbereitet).
 
 ## BEHOBEN
 
@@ -70,6 +74,7 @@ Rolle-Tabelle.
 | F-10 | `TASK-9:77`; `TASK-9:80` (W5) | H2–H5 der Dokumentationsprüfung offen; Nicht-Ziel Remote/CI vs. M9 ungeklärt | Behoben: H2–H5 laut Review geschlossen; W5 durch „inaktive Vorbereitung" in `docs/PROJECT.md:25` und `docs/SPECS.md:50` geklärt. W1–W6 siehe F-44 | governance |
 | F-25 | `scripts/check-markdownlint.sh:16`; Baseline-Lauf | Skript-Baseline von 22 Befunden bei Ist-Befund 0 nicht gesenkt | Behoben: `BASELINE=0` in `scripts/check-markdownlint.sh:16`; alle früheren Befunde behoben (19× MD013 in `CHANGELOG.md`, MD009/MD031 in `docs/SPECS.md`, 1× MD013 in `AGENTS.md`), der Lauf meldet 0 Befunde (`docs/quality.md`, Abschnitt Markdownlint-Baseline). Kein stilles Anheben der Baseline | warden (Skript) |
 | F-26 | `TASK-10` Devil/Review H3 | Keine automatisierten Tests für `check-markdownlint.sh` und `check-relative-links.py` | Behoben: `tests/unit/check_markdownlint.bats` (Baseline als Obergrenze, leere Dateiliste, `git ls-files`-Fehler) und `tests/unit/check_relative_links.bats` (gebrochener/gültiger Link, Fragment-/Query-Abtrennung, `.agents/`-Ausschluss) vorhanden | prover |
+| F-27 | `docs/quality.md:85`; `TASK-10` H8 | Link-Checker prüft keine Anker; Regex-Randfälle teils ungetestet | Behoben: `scripts/check-relative-links.py` prüft `datei#anker` gegen die Überschriften-Slugs des Zieldokuments und deckt `<…>`-Ziele, Link-Titel und Referenzdefinitionen ab; `tests/unit/check_relative_links.bats` besteht aus 10 Fällen, darunter die Gegenprobe (Anker auf `b.md#fehlt` ohne Ankerprüfung grün, mit Prüfung Exit 1). Beschreibung in `docs/quality.md`, Abschnitt Link-Check, nachgezogen | warden (Skript) / prover (Tests) |
 | F-28 | `docs/SPECS.md:24`; `scripts/check-markdownlint.sh:28`; `scripts/toggle-otel-debug.sh:25` | System-Temp statt `<git-root>/tmp` in den Skripten | Behoben: `scripts/check-markdownlint.sh` legt sein Arbeitsverzeichnis per `mktemp -d` unter `${GIT_ROOT}/tmp` an (`:29`, Aufräumen per Trap `:33`); `scripts/toggle-otel-debug.sh` setzt `TMPDIR="${GIT_ROOT}/tmp"` (`:25`) und legt seine Datei per `mktemp` darin an (`:92`). Die übrigen Skripte setzen `TMPDIR` ebenfalls unterhalb der (Git- bzw. Haupt-)Wurzel | warden |
 | F-31 | `docs/quality.md:32`; `README.md:147`; `TASK-10` Review | Zusatzprüfungen als „verbindlich lokal" missverständlich; sie stehen nicht in den Pflichtbefehlen | Behoben: `docs/quality.md:36` und `README.md:156` trennen Pflichtbefehle vor dem Merge von den nur im `lint`-Job enthaltenen, lokal nur manuell auszuführenden Zusatzprüfungen (`check-markdownlint.sh`, `check-relative-links.py`) | governance |
 | F-32 | `TASK-11` Kommentare #3/#4; `docs/abnahme.md:45`; `:119`; `:123` | `PyYAML` für Bats nicht genannt; `accepted_spans` ohne Warte-/Wiederholungsangabe; „erst bei Interaktion" ungenau | Behoben: PyYAML als Voraussetzung in `docs/abnahme.md:49`; Browser-Export als fire-and-forget nach jedem Request und spätestens nach erster Interaktion präzisiert (`docs/abnahme.md:132`); Polling/Wartezeit (etwa 15 s wie im E2E-Test) für den `accepted_spans`-Check ergänzt (`docs/abnahme.md:164`) | governance |
@@ -99,7 +104,7 @@ Eine spätere Änderung braucht einen neuen Task.
 | F-17 | `TASK-8` Review; `scripts/run-e2e.sh:32`; `scripts/stack-up.sh:24` | Fester `PROJECT_NAME` | Bewusst fixiert: parallele Läufe teilen Compose-Projekt und Volume; `flock` serialisiert. Fix verhindert Kollisionen. Akzeptiert | warden |
 | F-18 | `docs/observability.md:46`; `:127` | `/healthz` und `/otel/**` nicht instrumentiert; Probe-Spans gefiltert | Filter `drop_healthz` ist gewollt; Health-Spans würden Traces verwässern. Akzeptiert | smith / warden |
 | F-19 | `docs/quality.md:101`; `docs/SPECS.md:640` | Role-Hook prüft Löschungen nicht; Merge-Commits ohne Pfadprüfung | Dokumentiertes Design des Hooks; Trailer bleibt Pflicht. Akzeptiert | warden |
-| F-20 | `docs/quality.md:80`; `scripts/check-relative-links.py:6` | Link-Check schließt `.agents/` aus; `backlog/` ist eingeschlossen | Vendored Fremddateien sind nicht projekteigen; Backlog-Links sollen mitgeprüft werden. Akzeptiert (Ankerlücke: F-27) | warden |
+| F-20 | `docs/quality.md:80`; `scripts/check-relative-links.py:6` | Link-Check schließt `.agents/` aus; `backlog/` ist eingeschlossen | Vendored Fremddateien sind nicht projekteigen; Backlog-Links sollen mitgeprüft werden. Akzeptiert (Ankerprüfung: F-27, inzwischen behoben) | warden |
 | F-21 | `docs/SPECS.md:726`; `docs/testing.md:86`; `docs/observability.md:64` | §13-Details nicht festgelegt (Farben, Modulschnitt, Coverage-Schwelle, Metrik-Namen u. a.) | Spezifikation lässt diese Punkte bewusst als freien Gestaltungsraum stehen. Akzeptiert; veraltete Einzelpunkte: F-45 | governance |
 | F-22 | `docs/lsp.md:259`; `:226`; `:264` | LSP-Diagnosen sind nur Hinweis; Marksman Einzeldateimodus | Gates und Hooks vor Merge bleiben der Nachweis (`docs/lsp.md:264`). Grenze akzeptiert | governance |
 | F-23 | `docs/abnahme.md:194` | Kein Tag `v0.1.0` gesetzt | Tag entscheidet allein der Mensch nach Abnahme; autonom kein Tag. Akzeptiert bis zu dieser Entscheidung | orchestrator |
@@ -114,9 +119,8 @@ die empfohlene Verteilreihenfolge.
 
 | ID | Fundstelle | Befund (kurz) | Maßnahme | Rolle |
 |---|---|---|---|---|
-| F-27 | `docs/quality.md:85`; `TASK-10` H8 | Link-Checker prüft keine Anker; Regex-Randfälle teils ungetestet | Teilweise behoben: `tests/unit/check_relative_links.bats` deckt gebrochenen/gültigen Link, Fragment-/Query-Abtrennung und `.agents/`-Ausschluss ab. Offen: Ankerprüfung (das Skript überspringt Anker) sowie Tests für `<…>`-Ziele, Titel und Referenzdefinitionen | warden (Skript) / prover (Tests) |
-| F-29 | `.github/workflows/ci.yml:43`; `:72`; `:89`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Versionen pinnen oder Runner-Ausnahme in `docs/quality.md` begründen | warden |
-| F-30 | `.github/workflows/ci.yml:2`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Header um „inaktive Vorbereitung; ohne Remote nie laufend" ergänzen | warden |
+| F-29 | `.github/workflows/ci.yml:43`; `:72`; `:89`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Versionen pinnen oder Runner-Ausnahme in `docs/quality.md` begründen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet, ein Mensch-Task wird angelegt | warden |
+| F-30 | `.github/workflows/ci.yml:2`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Header um „inaktive Vorbereitung; ohne Remote nie laufend" ergänzen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet, ein Mensch-Task wird angelegt | warden |
 | F-37 | `docs/threat-model.md:53`; `services/{db,backend,frontend,webui}/Containerfile`; `podman-compose.yml:191`; `TASK-18` Review | Kein Signatur-Check für die Images | Digest-Pinning behoben: Alle `FROM`-Zeilen der Containerfiles (`services/db`, `services/backend`, `services/frontend`, `services/webui`) tragen `@sha256:`-Digests, ebenso die Compose-Images für Redis, Collector und `oteltui` (`podman-compose.yml:191`). Offen bleibt nur der Signatur-Check: Im Repository wurde kein Signatur-Check gefunden. Signatur-Check ergänzen oder begründete Entscheidung dokumentieren | warden |
 | F-42 | `backlog task list --plain`; Done-Eltern `TASK-11.1`, `TASK-11.1.1`, `TASK-11.1.1.1`, `TASK-11.2`, `TASK-11.2.1`, `TASK-11.3`, `TASK-11.3.1`, `TASK-11.3.2` | AC-Häkchen in Done-Eltern-Tasks ungeprüft | Verbleibender Teil: AC-Häkchen der genannten Done-Eltern mit der `backlog`-CLI nachführen (die Blatt-Tasks sind Done, und ihre AC sind abgehakt); keine Statussetzung durch andere Rollen | backlog (`fast-generic`) |
 | F-43 | `TASK-11.6.1:19` | „Concil" nicht definiert; Bewertung blockiert | Definition und Verfahren durch Mensch/Orchestrator festlegen, dann `TASK-11.6` ausführen | orchestrator (Entscheidung Mensch) |

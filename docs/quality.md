@@ -89,13 +89,22 @@ die Python-Standardbibliothek. Geprüft werden alle
 versionierten Markdown-Dateien außer `.agents/`
 (`backlog/` ist eingeschlossen): Inline-Links,
 Bilder und Referenzdefinitionen, aufgelöst relativ
-zum Verzeichnis der Quelldatei. Absolute URLs,
-`mailto:`/`tel:` und reine Anker werden übersprungen;
-Codeblöcke werden nicht ausgewertet. An Fragment und
-Abfrage (`#…`, `?…`) wird abgeschnitten, geprüft wird
-also nur, ob die Zieldatei existiert — nicht, ob ein
-Anker darin existiert. Jeder gebrochene Link führt
-zu Exit `1`.
+zum Verzeichnis der Quelldatei — einschließlich
+`<…>`-Ziele und Link-Titel, die vor der Prüfung
+abgetrennt werden. Absolute URLs, `mailto:`/`tel:`
+und reine Anker (`#…`) werden übersprungen;
+Codeblöcke werden nicht ausgewertet. Eine Abfrage
+(`?…`) wird abgetrennt. Bei `datei#anker` mit
+Markdown-Ziel wird der Anker zusätzlich gegen die
+Überschriften-Slugs des Zieldokuments geprüft
+(GitHub-Schreibweise; duplizierte Überschriften
+erhalten eine angehängte Nummer). Ein fehlender
+Anker ist ebenso ein gebrochener Link wie eine
+fehlende Zieldatei und führt zu Exit `1`. Abgedeckt
+sind diese Fälle durch 10 Bats-Fälle in
+`tests/unit/check_relative_links.bats` — darunter
+die Gegenprobe, dass ein Anker auf `b.md#fehlt`
+scheitert, obwohl die Zieldatei existiert.
 
 ## Git-Hooks
 
