@@ -454,6 +454,18 @@ Eine Aufgabe ist erst abgeschlossen, wenn:
 - [ ] der Feature-Branch und der Worktree aufgeräumt sind,
 - [ ] der Task auf `Done` gesetzt ist.
 
+## Repository Map
+
+Eine vollständige Codemap liegt unter `codemap.md` im Projektwurzelverzeichnis.
+
+Vor jeder Aufgabe `codemap.md` lesen, um zu verstehen:
+- Projektarchitektur und Einstiegspunkte
+- Verantwortung der Ordner und Entwurfsmuster
+- Datenfluss und Integrationspunkte zwischen den Modulen
+
+Für tiefergehende Arbeit an einem Ordner zusätzlich dessen `codemap.md`
+lesen.
+
 ## Referenzen
 
 - [docs/index.md](docs/index.md) — Dokumentations-Index
