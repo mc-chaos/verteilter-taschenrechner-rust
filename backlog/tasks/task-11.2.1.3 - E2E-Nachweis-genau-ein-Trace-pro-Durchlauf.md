@@ -1,9 +1,10 @@
 ---
 id: TASK-11.2.1.3
 title: E2E-Nachweis genau ein Trace pro Durchlauf
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:49'
+updated_date: '2026-12-13 12:45'
 labels: []
 dependencies: []
 references:
