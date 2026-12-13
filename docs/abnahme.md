@@ -224,12 +224,12 @@ Zusätzlich hat ein Mensch entschieden: Für den
 abgenommenen Stand wird ein Tag `v0.1.0` gesetzt
 (Versionsquelle: `Cargo.toml`, Entscheidung
 `TASK-25`). Der Tag `v0.1.0` ist inzwischen auf
-`main` gesetzt; die Abnahmeentscheidung steht
-weiter aus.
+`main` gesetzt; die menschliche Abnahme ist erfolgt
+(Sascha, 14-12-2026; eingetragen in `TASK-11`).
 
 ## Nach der Abnahme
 
-- [ ] Entscheidung und Name/Datum stehen in `TASK-11`.
+- [x] Entscheidung und Name/Datum stehen in `TASK-11`.
 - [x] `M10` in [PROJECT.md](PROJECT.md#milestones) ist auf
   `abgeschlossen` gesetzt, und die Entscheidung ist
   dokumentiert.
