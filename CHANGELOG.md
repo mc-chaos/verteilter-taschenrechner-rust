@@ -85,9 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Aligned `docs/SPECS.md` with the Rust implementation (TASK-9):
   §6 healthchecks now name the `curl` checks from
   `podman-compose.yml`, §7 names the axum services and their
-  in-process telemetry instead of FastAPI/ASGI, and §9 describes
-  `scripts/doctor.sh` checking `scripts/cargo.sh` in the pinned
-  container instead of a local Python 3.12 environment.
+  in-process telemetry instead of FastAPI/ASGI (including the §7
+  signal-flow paragraph: no OTLP export of application spans/metrics),
+  and §9 describes `scripts/doctor.sh` checking `scripts/cargo.sh` in
+  the pinned container instead of a local Python 3.12 environment.
 
 ### Fixed
 

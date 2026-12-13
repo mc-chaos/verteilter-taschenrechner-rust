@@ -422,10 +422,14 @@ Sichtbare Service-Namen:
 - `calculator-postgresql`
 
 Redis-Infrastrukturmetriken werden erfasst; ein eigener Redis-Service-Name ist
-in Abschnitt 13 eingeordnet. Browser-, Nginx-, Frontend-, Backend- und
-SQL-Spans sowie
-Anwendungs- und Infrastrukturmetriken und Logs gehen über OpenTelemetry/OTLP
-zum Collector und von dort zu `oteltui`.
+in Abschnitt 13 eingeordnet. Browser-, Nginx- und SQL-Spans,
+Infrastrukturmetriken sowie Browser- und PostgreSQL-Logs gehen über
+OpenTelemetry/OTLP zum Collector und von dort zu `oteltui`. Die
+Anwendungs-Spans und -metriken von Frontend und Backend entstehen dagegen
+in-process (`telemetry.rs`, `snapshot()`) und werden derzeit nicht per OTLP
+exportiert; der OTLP-Gateway des Frontends leitet eingehende Signale
+lediglich weiter und zählt angenommene beziehungsweise fehlgeschlagene
+Spans.
 
 Collector-Endpunkte ausschließlich in `core_net`:
 
