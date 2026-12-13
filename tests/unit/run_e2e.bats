@@ -1,25 +1,182 @@
 #!/usr/bin/env bats
 # Linting: shellcheck tests/unit/run_e2e.bats
 # Testing: bats tests/unit/run_e2e.bats
-# Frameworks: bats, grep
+# Frameworks: bats, git
 #
-# TASK-8 (M7): E2E-Werkzeugvertrag.
-# Vertrag: docs/SPECS.md §9 (run-e2e.sh: Stack starten, Playwright ausführen,
-# per EXIT-Trap abbauen; `--keep-up` lässt den Stack stehen), docs/testing.md
-# (End-to-End-Tests über scripts/run-e2e.sh).
+# TASK-8 (M7): Verhalten von scripts/run-e2e.sh.
+# Vertrag: docs/SPECS.md §9 (Stack starten, Playwright ausführen, per EXIT-Trap
+# inklusive Volumes abbauen; `--keep-up` lässt den Stack stehen) und
+# docs/testing.md (End-to-End über den gestarteten Stack, Collector muss
+# angenommene Signale melden).
+#
+# Verhaltenstest ohne echte Container: stack-up.sh, stack-down.sh, curl, npm,
+# npx und sleep sind Stubs. stack-up/stack-down liegen als Dateien unter der
+# kopierten Git-Wurzel (das Skript ruft sie über ihren Pfad, nicht über PATH),
+# die übrigen über PATH. Jeder Stub protokolliert in CALL_LOG, damit die
+# Reihenfolge prüfbar ist.
 
 setup() {
   load compose_helpers
   setup_compose_paths
-  RUN_E2E="$ROOT/scripts/run-e2e.sh"
+
+  TMPBASE="$ROOT/tmp"
+  mkdir -p "$TMPBASE"
+  FAKE="$(mktemp -d "$TMPBASE/run-e2e.XXXXXX")"
+  STUB_BIN="$FAKE/bin"
+  CALL_LOG="$FAKE/calls.log"
+  CURL_COUNT="$FAKE/curl.count"
+  export CALL_LOG CURL_COUNT
+  : >"$CALL_LOG"
+  mkdir -p "$STUB_BIN" "$FAKE/scripts" "$FAKE/config" \
+    "$FAKE/tests/e2e/node_modules/@playwright/test" "$FAKE/tmp/playwright-browsers"
+
+  # Eigene Git-Wurzel, damit run-e2e.sh seine Pfade in der Kopie auflöst.
+  git init -q "$FAKE"
+  cp "$ROOT/scripts/run-e2e.sh" "$FAKE/scripts/run-e2e.sh"
+
+  printf 'WEBUI_PORT=8080\n' >"$FAKE/config/local-secrets.conf"
+  # Abhängigkeiten und Browser gelten als vorhanden: kein npm/npx-Install.
+  : >"$FAKE/tmp/playwright-browsers/marker"
+
+  local tool
+  for tool in stack-up stack-down; do
+    cat >"$FAKE/scripts/$tool.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "$(basename "$0")" "$*" >>"${CALL_LOG:?}"
+exit 0
+SH
+    chmod +x "$FAKE/scripts/$tool.sh"
+  done
+
+  # curl liefert ein Health-JSON. Bis COLLECTOR_READY_AFTER Aufrufe ist der
+  # Collector nicht bereit; danach schon.
+  cat >"$STUB_BIN/curl" <<'SH'
+#!/usr/bin/env bash
+count=$(( $(cat "${CURL_COUNT:?}" 2>/dev/null || echo 0) + 1 ))
+echo "$count" >"$CURL_COUNT"
+echo "curl $count" >>"$CALL_LOG"
+if [ "$count" -le "${COLLECTOR_READY_AFTER:-0}" ]; then
+  echo '{"status":"ok","db":"ok","mq":"ok","collector_healthy":false,"accepted_spans":0,"failed_spans":0,"accepted_metric_points":0,"accepted_log_records":0}'
+else
+  echo '{"status":"ok","db":"ok","mq":"ok","collector_healthy":true,"accepted_spans":0,"failed_spans":0,"accepted_metric_points":0,"accepted_log_records":0}'
+fi
+exit 0
+SH
+  chmod +x "$STUB_BIN/curl"
+
+  cat >"$STUB_BIN/npx" <<'SH'
+#!/usr/bin/env bash
+echo "npx $*" >>"${CALL_LOG:?}"
+if [ "${NPX_SIGNAL_INT:-0}" = 1 ]; then
+  kill -INT "$PPID"
+fi
+exit "${NPX_EXIT:-0}"
+SH
+  chmod +x "$STUB_BIN/npx"
+
+  for tool in npm sleep; do
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB_BIN/$tool"
+    chmod +x "$STUB_BIN/$tool"
+  done
 }
 
-@test "M7: run-e2e.sh bietet das dokumentierte --keep-up an" {
-  required_file "$RUN_E2E" || return 1
-  [ -x "$RUN_E2E" ] || { fail "run-e2e.sh ist nicht ausführbar"; return 1; }
-  # --help beendet sich vor jedem Stack-Zugriff; es wird nichts gestartet.
-  run bash "$RUN_E2E" --help
-  [ "$status" -eq 0 ] || { fail "--help endete mit $status: $output"; return 1; }
-  grep -qF -- '--keep-up' <<<"$output" \
-    || { fail "Die Hilfe nennt --keep-up nicht: $output"; return 1; }
+teardown() {
+  rm -rf "$FAKE"
+}
+
+# Anzahl der protokollierten Aufrufe eines Stubs.
+call_count() {
+  [ -f "$CALL_LOG" ] || { echo 0; return 0; }
+  grep -c "^$1" "$CALL_LOG" || true
+}
+
+# Zeilennummer des ersten Aufrufs eines Stubs (0, wenn keiner).
+call_line() {
+  grep -n "^$1" "$CALL_LOG" | head -1 | cut -d: -f1
+}
+
+@test "M7: --keep-up lässt Stack und Volumes stehen (kein Teardown)" {
+  run env PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/run-e2e.sh" --keep-up
+  [ "$status" -eq 0 ] || { fail "--keep-up endete mit $status: $output"; return 1; }
+  grep -qF 'Stack bleibt stehen' <<<"$output" \
+    || { fail "--keep-up meldet das Stehenlassen nicht: $output"; return 1; }
+  # Nur das Abräumen vor dem Start, kein Abbau nach dem Lauf.
+  [ "$(call_count stack-down)" -eq 1 ] \
+    || { fail "Erwartet 1 stack-down (vor dem Start), war: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M7: ohne --keep-up baut der EXIT-Trap inklusive Volumes ab" {
+  run env PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -eq 0 ] || { fail "Lauf endete mit $status: $output"; return 1; }
+  # Vor dem Start und nach dem Lauf.
+  [ "$(call_count stack-down)" -eq 2 ] \
+    || { fail "Erwartet 2 stack-down, war: $(cat "$CALL_LOG")"; return 1; }
+  [ "$(grep '^stack-down' "$CALL_LOG" | tail -1)" = "stack-down.sh --volumes" ] \
+    || { fail "Der Teardown räumt nicht mit --volumes ab: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M7: vor dem Start wird inklusive Volumes abgeräumt" {
+  run env PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -eq 0 ] || { fail "Lauf endete mit $status: $output"; return 1; }
+  [ "$(head -1 "$CALL_LOG")" = "stack-down.sh --volumes" ] \
+    || { fail "Erster Aufruf ist kein stack-down --volumes: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M7: Fehler der E2E-Suite wird weitergegeben, Teardown läuft trotzdem" {
+  run env PATH="$STUB_BIN:$PATH" NPX_EXIT=7 bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -eq 7 ] \
+    || { fail "Exit-Code der Suite (7) wurde nicht weitergegeben, war $status"; return 1; }
+  local npx_line down_line
+  npx_line="$(call_line npx)"
+  down_line="$(grep -n '^stack-down' "$CALL_LOG" | tail -1 | cut -d: -f1)"
+  [ -n "$npx_line" ] && [ -n "$down_line" ] && [ "$down_line" -gt "$npx_line" ] \
+    || { fail "Teardown lief nicht nach der Suite: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M7: doppeltes Abräumen nach Unterbrechung wird vermieden" {
+  run env PATH="$STUB_BIN:$PATH" NPX_SIGNAL_INT=1 bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -eq 130 ] \
+    || { fail "Unterbrochener Lauf muss 130 liefern, war $status"; return 1; }
+  # Abräumen vor dem Start plus genau ein Teardown, kein zweites.
+  [ "$(call_count stack-down)" -eq 2 ] \
+    || { fail "Teardown lief mehr als einmal: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M7: run-e2e.sh wartet vor der E2E-Suite auf Collector-Bereitschaft" {
+  run env PATH="$STUB_BIN:$PATH" COLLECTOR_READY_AFTER=1 bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -eq 0 ] || { fail "Lauf endete mit $status: $output"; return 1; }
+  # Der Collector meldet sich erst beim zweiten Health-Abruf bereit.
+  [ "$(call_count curl)" -ge 2 ] \
+    || { fail "Health wurde nur $(call_count curl)× abgefragt; die Collector-Bereitschaft wird nicht abgewartet: $(cat "$CALL_LOG")"; return 1; }
+  local npx_line curl_line
+  npx_line="$(call_line npx)"
+  curl_line="$(grep -n '^curl' "$CALL_LOG" | tail -1 | cut -d: -f1)"
+  [ -n "$npx_line" ] && [ "$npx_line" -gt "$curl_line" ] \
+    || { fail "Die E2E-Suite startet, bevor der Collector bereit ist: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M7: gehaltene Sperre bricht ab, ohne fremden Stack abzubauen oder die Suite zu starten" {
+  # Ein paralleler Lauf hält die gemeinsame Sperre.
+  local lock="$FAKE/tmp/run-e2e.lock"
+  exec 8>"$lock"
+  flock --nonblock 8 \
+    || { fail "Test konnte die Sperre nicht halten: $lock"; return 1; }
+
+  run env PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/run-e2e.sh"
+  local status_of_run="$status" output_of_run="$output"
+
+  flock --unlock 8
+  exec 8>&-
+
+  [ "$status_of_run" -ne 0 ] \
+    || { fail "Lauf mit gehaltener Sperre endete erfolgreich (0): $output_of_run"; return 1; }
+  grep -qF 'FEHLER: Es laeuft bereits ein E2E-Lauf' <<<"$output_of_run" \
+    || { fail "Abbruch meldet die Sperre nicht klar: $output_of_run"; return 1; }
+  # Kein Abbau eines fremden Stacks und kein Start der Suite.
+  [ "$(call_count stack-down)" -eq 0 ] \
+    || { fail "Fremder Stack wurde abgebaut: $(cat "$CALL_LOG")"; return 1; }
+  [ "$(call_count stack-up)" -eq 0 ] \
+    || { fail "Stack wurde trotz Sperre aufgebaut: $(cat "$CALL_LOG")"; return 1; }
+  [ "$(call_count npx)" -eq 0 ] \
+    || { fail "E2E-Suite wurde trotz Sperre gestartet: $(cat "$CALL_LOG")"; return 1; }
 }
