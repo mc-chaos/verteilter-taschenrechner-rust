@@ -198,8 +198,10 @@ if [[ "${LOOPBACK_BIND}" != "127."* ]] && [[ "${LOOPBACK_BIND}" != "::1" ]]; the
 fi
 
 # Das Collector-Overlay ist versioniert und enthaelt nur
-# ${env:...}-Platzhalter; die Passwoerter gelangen zur Laufzeit ueber
-# config/local-secrets.conf (env_file) in die Collector-Umgebung.
+# ${env:...}-Platzhalter; die Passwoerter gelangen zur Laufzeit aus der
+# Shell-Umgebung in die Collector-Umgebung, nachdem dieses Skript
+# config/local-secrets.conf gesourced hat (kein env_file in
+# podman-compose.yml).
 
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
 

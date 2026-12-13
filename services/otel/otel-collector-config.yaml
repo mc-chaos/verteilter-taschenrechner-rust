@@ -7,8 +7,9 @@
 # Redis-Servermetriken, leitet aus den Spans Dauer-Histogramme ab und
 # exportiert alles an oteltui.
 #
-# Secrets stehen ausschliesslich in der Umgebung (env_file
-# config/local-secrets.conf) und werden hier nur per ${env:...} referenziert.
+# Secrets stehen ausschliesslich in der Umgebung: scripts/stack-up.sh sourced
+# config/local-secrets.conf in die Shell-Umgebung (kein env_file-Eintrag in
+# podman-compose.yml); hier werden sie nur per ${env:...} referenziert.
 # Das Laufzeit-Overlay services/otel/runtime/otel-collector-overlay.yaml
 # ergaenzt nichts Geheimes, sondern ist der zweite, getrennt pflegbare Teil
 # der Konfiguration (Healthcheck und Prometheus).
