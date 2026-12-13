@@ -115,13 +115,22 @@ setup() {
   done
 }
 
-@test "AC7: local-secrets.conf ist gitignored und env-template ist die einzige versionierte Konfiguration" {
+@test "AC7: local-secrets.conf ist gitignored und unter config/ ist nur env-template und Markdown-Doku versioniert" {
+  local tracked unexpected
   git -C "$ROOT" check-ignore -q config/local-secrets.conf \
     || { fail "config/local-secrets.conf ist nicht gitignored"; return 1; }
   ! git -C "$ROOT" ls-files --error-unmatch config/local-secrets.conf >/dev/null 2>&1 \
     || { fail "config/local-secrets.conf ist versioniert"; return 1; }
-  [ "$(git -C "$ROOT" ls-files config)" = "config/env-template" ] \
-    || { fail "Unter config/ ist mehr als env-template versioniert"; return 1; }
+  # Der Test schuetzt vor Secrets unter config/, nicht vor Dokumentation.
+  # Erlaubt sind deshalb nur env-template und nicht-geheime Markdown-Doku
+  # (derzeit codemap.md). Jede andere Datei - insbesondere local-secrets.conf
+  # oder neue Nicht-MD-Dateien - bleibt ein Fehler; es gibt keine pauschale
+  # Ausnahme fuer beliebige Endungen.
+  tracked="$(git -C "$ROOT" ls-files config)"
+  [ -n "$tracked" ] || { fail "Unter config/ ist keine Konfiguration versioniert"; return 1; }
+  unexpected="$(printf '%s\n' "$tracked" | grep -vE '^config/(env-template|.*\.md)$' || true)"
+  [ -z "$unexpected" ] \
+    || { fail "Unter config/ ist nicht erlaubte Datei versioniert: $unexpected"; return 1; }
 }
 
 @test "AC7: env-template enthaelt nur Platzhalter" {
