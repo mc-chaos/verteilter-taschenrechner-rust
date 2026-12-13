@@ -10,9 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Human decision (`TASK-25`): the release tag `v0.1.0`
-  will be set after this acceptance wave is merged to
-  `main`. The tag has not been created yet; see
-  `docs/abnahme.md`.
+  has been set on `main`. The human acceptance
+  itself remains open; see `docs/abnahme.md`.
 - Added `SECURITY.md` at the repository root: supported
   versions and instructions for reporting a vulnerability
   through a private channel, not as a public issue.
