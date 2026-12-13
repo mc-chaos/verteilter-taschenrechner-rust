@@ -135,6 +135,8 @@ Findings-Inventar (AC5): **[docs/findings.md](docs/findings.md)**.
 
 Changelog: **[CHANGELOG.md](CHANGELOG.md)**.
 
+Security Policy: **[SECURITY.md](SECURITY.md)**.
+
 ## Mitwirken
 
 **Jede Änderung** gehört zu einem Task **UND** Feature-Branch **und**

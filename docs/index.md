@@ -13,6 +13,8 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [observability.md](observability.md) — OTel-Signale, Collector und
   Korrelation.
 - [security.md](security.md) — Secrets, XML und Container-Härtung.
+- [SECURITY.md](../SECURITY.md) — unterstützte Versionen und
+  Meldung von Sicherheitslücken.
 - [testing.md](testing.md) — Teststrategie und Nachweise.
 - [principles.md](principles.md) — Entwicklungs- und Fachprinzipien.
 - [abnahme.md](abnahme.md) — M10-Abnahme: Checkliste und

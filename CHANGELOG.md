@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `SECURITY.md` at the repository root: supported
+  versions and instructions for reporting a vulnerability
+  through a private channel, not as a public issue.
 - Added the M10 AC4 documentation package (`TASK-11.4`):
   ADR-0001 and PDR-0001, Mermaid architecture diagrams
   for infrastructure and services, an end-to-end data-flow
