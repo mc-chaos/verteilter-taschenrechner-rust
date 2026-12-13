@@ -1,9 +1,10 @@
 ---
 id: TASK-11.1.1.1
 title: Randomisierte Playwright-Helfer
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:49'
+updated_date: '2026-12-13 13:43'
 labels: []
 dependencies: []
 references:

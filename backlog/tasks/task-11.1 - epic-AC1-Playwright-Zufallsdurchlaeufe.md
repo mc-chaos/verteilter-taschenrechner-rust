@@ -1,9 +1,10 @@
 ---
 id: TASK-11.1
 title: '[epic] AC1 Playwright-Zufallsdurchlaeufe'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:48'
+updated_date: '2026-12-13 13:43'
 labels: []
 dependencies: []
 references:

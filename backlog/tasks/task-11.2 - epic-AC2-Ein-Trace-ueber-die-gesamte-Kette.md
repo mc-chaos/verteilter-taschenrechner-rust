@@ -1,9 +1,10 @@
 ---
 id: TASK-11.2
 title: '[epic] AC2 Ein Trace ueber die gesamte Kette'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:49'
+updated_date: '2026-12-13 13:43'
 labels: []
 dependencies: []
 references:

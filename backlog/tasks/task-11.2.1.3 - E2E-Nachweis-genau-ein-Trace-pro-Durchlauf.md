@@ -4,7 +4,7 @@ title: E2E-Nachweis genau ein Trace pro Durchlauf
 status: Done
 assignee: []
 created_date: '2026-12-13 11:49'
-updated_date: '2026-12-13 12:45'
+updated_date: '2026-12-13 13:41'
 labels: []
 dependencies: []
 references:
@@ -18,5 +18,5 @@ ordinal: 32000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 E2E-Test belegt genau einen Trace pro Berechnungsdurchlauf
+- [x] #1 E2E-Test belegt genau einen Trace pro Berechnungsdurchlauf
 <!-- AC:END -->

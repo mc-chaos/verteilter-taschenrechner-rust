@@ -1,9 +1,10 @@
 ---
 id: TASK-11.3.1
 title: '[story] Rust-Telemetrie per OTLP exportieren'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:50'
+updated_date: '2026-12-13 13:43'
 labels: []
 dependencies: []
 references:

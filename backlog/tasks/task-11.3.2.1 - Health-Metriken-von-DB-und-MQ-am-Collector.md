@@ -1,9 +1,10 @@
 ---
 id: TASK-11.3.2.1
 title: Health-Metriken von DB und MQ am Collector
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:50'
+updated_date: '2026-12-13 13:41'
 labels: []
 dependencies: []
 references:
@@ -17,5 +18,5 @@ ordinal: 37000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 DB- und MQ-Health-Metriken sind am Collector sichtbar
+- [x] #1 DB- und MQ-Health-Metriken sind am Collector sichtbar
 <!-- AC:END -->
