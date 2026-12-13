@@ -70,8 +70,16 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   Containerfiles (`db`, `backend`, `frontend`, `webui`)
   sowie in den Compose-Images (Redis, Collector,
   `oteltui`).
-  Rest: kein Signatur-Check (F-37 in
-  [findings.md](findings.md)).
+  Kein Signatur-Check – begründet (`TASK-24`,
+  Mensch; F-37 in [findings.md](findings.md)):
+  Das Digest-Pinning ist die durchgesetzte
+  Integritätskontrolle; ein Signatur-Check
+  setzte eine Signatur-Infrastruktur (Trust
+  Root, `cosign`/policy-controller, Netz für
+  Rekor) voraus, die dieses Referenzprojekt
+  ohne Remote und CI nicht betreibt. Das
+  Restrisiko ist für den Referenzbetrieb
+  benannt und akzeptiert.
 - **Verlauf global:** Mitnutzer sehen Einträge. Keine
   Gegenmaßnahme (Produktentscheidung). Rest: kein
   Datenschutz je Nutzer.
