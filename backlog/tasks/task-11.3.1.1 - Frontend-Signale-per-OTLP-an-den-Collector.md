@@ -1,9 +1,10 @@
 ---
 id: TASK-11.3.1.1
 title: Frontend-Signale per OTLP an den Collector
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:50'
+updated_date: '2026-12-13 12:20'
 labels: []
 dependencies: []
 references:
@@ -17,5 +18,5 @@ ordinal: 36000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Frontend exportiert Traces Metriken und Logs per OTLP
+- [x] #1 Frontend exportiert Traces Metriken und Logs per OTLP
 <!-- AC:END -->

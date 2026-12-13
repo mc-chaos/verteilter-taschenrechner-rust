@@ -1,9 +1,10 @@
 ---
 id: TASK-11.4.4
 title: Architekturzeichnungen Infrastruktur und Services
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:51'
+updated_date: '2026-12-13 12:00'
 labels: []
 dependencies: []
 references:
@@ -17,5 +18,5 @@ ordinal: 45000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Architekturzeichnungen zeigen Infrastruktur und Services
+- [x] #1 Architekturzeichnungen zeigen Infrastruktur und Services
 <!-- AC:END -->

@@ -1,9 +1,10 @@
 ---
 id: TASK-11.1.1.1.2
 title: Vier Durchlaeufe je Operator in calculation.spec.ts
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:49'
+updated_date: '2026-12-13 12:05'
 labels: []
 dependencies: []
 references:
@@ -17,5 +18,5 @@ ordinal: 27000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 calculation.spec.ts fuehrt vier randomisierte Durchlaeufe aus
+- [x] #1 calculation.spec.ts fuehrt vier randomisierte Durchlaeufe aus
 <!-- AC:END -->

@@ -1,9 +1,10 @@
 ---
 id: TASK-11.4.5
 title: Security-Architektur
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13 11:51'
+updated_date: '2026-12-13 12:00'
 labels: []
 dependencies: []
 references:
@@ -17,5 +18,5 @@ ordinal: 46000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Security-Architektur dokumentiert Schutzmechanismen und Grenzen
+- [x] #1 Security-Architektur dokumentiert Schutzmechanismen und Grenzen
 <!-- AC:END -->
