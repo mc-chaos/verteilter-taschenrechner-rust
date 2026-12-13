@@ -149,9 +149,7 @@ in [AGENTS.md](AGENTS.md) und [docs/workflow.md](docs/workflow.md).
 Die CI-Vorbereitung spiegelt die Pflichtprüfungen
 vor dem Merge. Zusätzlich enthält nur ihr `lint`-Job
 Markdown-Lint (gegen die im Skript gesetzte
-Baseline-Obergrenze von 22 Befunden; Ist-Befund nach
-der Korrektur in `CHANGELOG.md` und `docs/SPECS.md`:
-nur noch 1× MD013 in `AGENTS.md`) und die Prüfung
+Baseline von 0 Befunden; Ist-Befund 0) und die Prüfung
 relativer Links. Diese beiden Zusatzprüfungen stehen
 nicht in der Pflichtbefehlsliste und sind lokal keine
 Pflichtbefehle vor dem Merge, sondern nur manuell

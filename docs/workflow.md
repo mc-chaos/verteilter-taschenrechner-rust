@@ -108,20 +108,21 @@ Pflicht, die Pfadprüfung entfällt.
 
 | Rolle | Schreibrecht | Agent |
 |---|---|---|
-| `orchestrator` | `AGENTS.md` | `orchestrator` |
+| `orchestrator` | `AGENTS.md`, Codemap-Dateien (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`) | `orchestrator` |
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`; Manifeste: `Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`, `uv.lock`, `tsconfig.json`, `tests/Cargo.toml` | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
 | `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.opencode/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.markdownlint.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, Beispiel-Umgebungsdatei | `warden` |
 | `backlog` | `backlog/` | `fast-generic` |
 
-Der Orchestrator schreibt ausschließlich `AGENTS.md`. Vor jedem Commit prüft
+Der Orchestrator schreibt nur `AGENTS.md` und die Codemap-Dateien
+(`.slim/codemap.json`, `codemap.md`, `*/codemap.md`). Vor jedem Commit prüft
 die Rolle den Diff auf Schreibhoheit. Tasks mit mehreren Schreibbereichen
 werden zerlegt. Zu `.opencode/` bei `warden` gehören nur die
 versionierten portablen Dateien (`plugins/` und `commands/`); die lokale
 OpenCode-Konfiguration bleibt ignoriert (siehe `AGENTS.md` Abschnitt 3).
-Die Tabelle in `AGENTS.md` führt `.opencode/` ebenfalls; beide
-Tabellen und der Hook stimmen überein (F-41 in
+Die Tabelle in `AGENTS.md` führt `.opencode/` und die Codemap-Pfade
+ebenfalls; beide Tabellen und der Hook stimmen überein (F-41 in
 [findings.md](findings.md)).
 
 ## 8. Selbstgeschlossenheit

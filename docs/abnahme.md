@@ -92,10 +92,8 @@ wurde — nicht nur, weil der Befehl ohne Ausgabe endete.
   ```
 
 - [ ] `scripts/check-markdownlint.sh` endet mit `0`
-  (im Skript gesetzte Baseline-Obergrenze 22 Befunde;
-  Ist-Befund nach der Korrektur in `CHANGELOG.md` und
-  `docs/SPECS.md`: nur noch 1× MD013 in `AGENTS.md`,
-  siehe [quality.md](quality.md#markdownlint-baseline-22-im-skript-ist-1))
+  (Baseline `0` im Skript, Ist-Befund 0;
+  siehe [quality.md](quality.md#markdownlint-baseline-0-im-skript-ist-0))
   und `python3 scripts/check-relative-links.py` mit `0`.
 
 ### 2. Stack starten und Health prüfen

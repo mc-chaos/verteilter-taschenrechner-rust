@@ -38,18 +38,21 @@ Die Abarbeitung der offenen Einträge ist `TASK-11.5.2`.
 
 | Kategorie | Einträge | IDs |
 |---|---|---|
-| BEHOBEN | 22 | F-01 bis F-10, F-26, F-31 bis F-36, F-38 bis F-41, F-45 |
+| BEHOBEN | 24 | F-01 bis F-10, F-25, F-26, F-28, F-31 bis F-36, F-38 bis F-41, F-45 |
 | ENTSCHEIDUNG | 15 | F-11 bis F-24, F-44 |
-| OFFEN | 9 | F-25, F-27 bis F-30, F-37, F-42, F-43, F-46 |
+| OFFEN | 7 | F-27, F-29, F-30, F-37, F-42, F-43, F-46 |
 | Gesamt | 46 | F-01 bis F-46 |
 
 Stand nach der Dokumentations-Abarbeitung in
-`TASK-11.5.2`: F-25 bleibt offen (nur noch die
-Senkung der Skript-Baseline; Ist-Befund 0). F-37
-bleibt offen mit dem in der Zeile benannten Rest
-(Digests nur teilweise gepinnt, kein
-Signatur-Check). F-41 ist behoben: `AGENTS.md`
-führt `.opencode/` in der Rolle-Tabelle.
+`TASK-11.5.2`: F-25 ist behoben (`BASELINE=0` im
+Skript, Ist-Befund 0). F-28 ist behoben (die
+Skripte arbeiten unter der Git-Wurzel; siehe
+die Zeile unten). F-37 bleibt offen mit dem in
+der Zeile benannten Rest: Alle `FROM`-Zeilen
+der Containerfiles tragen `@sha256:`-Digests;
+offen ist nur der Signatur-Check. F-41 ist
+behoben: `AGENTS.md` führt `.opencode/` in der
+Rolle-Tabelle.
 
 ## BEHOBEN
 
@@ -65,7 +68,9 @@ führt `.opencode/` in der Rolle-Tabelle.
 | F-08 | `TASK-8` Review-Gate | Unbegrenzter Span-Speicher; 4xx als angenommen; OTLP-Abweichung unbenannt | Behoben: Puffer 1024 mit `dropped_spans` (`docs/observability.md:87`); nur 2xx zählt (`CHANGELOG.md:136`); Abweichung benannt (Export selbst: F-01) | smith / governance |
 | F-09 | `TASK-7:44`; `TASK-6:44` | Auflagen zu Socket-Trust, fehlendem Starttest, still verworfenen Relay-Fehlern | Behoben: laut Task-Kommentaren nach Nachbesserung final pass; Relay-Fehler werden gemeldet (`docs/observability.md`). Die damaligen Restpunkte F-35, F-36 und F-39 sind inzwischen behoben (siehe unten) | warden / smith |
 | F-10 | `TASK-9:77`; `TASK-9:80` (W5) | H2–H5 der Dokumentationsprüfung offen; Nicht-Ziel Remote/CI vs. M9 ungeklärt | Behoben: H2–H5 laut Review geschlossen; W5 durch „inaktive Vorbereitung" in `docs/PROJECT.md:25` und `docs/SPECS.md:50` geklärt. W1–W6 siehe F-44 | governance |
+| F-25 | `scripts/check-markdownlint.sh:16`; Baseline-Lauf | Skript-Baseline von 22 Befunden bei Ist-Befund 0 nicht gesenkt | Behoben: `BASELINE=0` in `scripts/check-markdownlint.sh:16`; alle früheren Befunde behoben (19× MD013 in `CHANGELOG.md`, MD009/MD031 in `docs/SPECS.md`, 1× MD013 in `AGENTS.md`), der Lauf meldet 0 Befunde (`docs/quality.md`, Abschnitt Markdownlint-Baseline). Kein stilles Anheben der Baseline | warden (Skript) |
 | F-26 | `TASK-10` Devil/Review H3 | Keine automatisierten Tests für `check-markdownlint.sh` und `check-relative-links.py` | Behoben: `tests/unit/check_markdownlint.bats` (Baseline als Obergrenze, leere Dateiliste, `git ls-files`-Fehler) und `tests/unit/check_relative_links.bats` (gebrochener/gültiger Link, Fragment-/Query-Abtrennung, `.agents/`-Ausschluss) vorhanden | prover |
+| F-28 | `docs/SPECS.md:24`; `scripts/check-markdownlint.sh:28`; `scripts/toggle-otel-debug.sh:25` | System-Temp statt `<git-root>/tmp` in den Skripten | Behoben: `scripts/check-markdownlint.sh` legt sein Arbeitsverzeichnis per `mktemp -d` unter `${GIT_ROOT}/tmp` an (`:29`, Aufräumen per Trap `:33`); `scripts/toggle-otel-debug.sh` setzt `TMPDIR="${GIT_ROOT}/tmp"` (`:25`) und legt seine Datei per `mktemp` darin an (`:92`). Die übrigen Skripte setzen `TMPDIR` ebenfalls unterhalb der (Git- bzw. Haupt-)Wurzel | warden |
 | F-31 | `docs/quality.md:32`; `README.md:147`; `TASK-10` Review | Zusatzprüfungen als „verbindlich lokal" missverständlich; sie stehen nicht in den Pflichtbefehlen | Behoben: `docs/quality.md:36` und `README.md:156` trennen Pflichtbefehle vor dem Merge von den nur im `lint`-Job enthaltenen, lokal nur manuell auszuführenden Zusatzprüfungen (`check-markdownlint.sh`, `check-relative-links.py`) | governance |
 | F-32 | `TASK-11` Kommentare #3/#4; `docs/abnahme.md:45`; `:119`; `:123` | `PyYAML` für Bats nicht genannt; `accepted_spans` ohne Warte-/Wiederholungsangabe; „erst bei Interaktion" ungenau | Behoben: PyYAML als Voraussetzung in `docs/abnahme.md:49`; Browser-Export als fire-and-forget nach jedem Request und spätestens nach erster Interaktion präzisiert (`docs/abnahme.md:132`); Polling/Wartezeit (etwa 15 s wie im E2E-Test) für den `accepted_spans`-Check ergänzt (`docs/abnahme.md:164`) | governance |
 | F-33 | `docs/observability.md:80`; `docs/concept.md:57`; `docs/adr-0001-rest-soap-rust-stack.md:80`; `docs/SPECS.md:436` | Doku sagt „kein OTLP-Export", Code exportiert (F-01) | Behoben: Alle Stellen auf den Ist-Zustand korrigiert (`docs/observability.md:80`, `docs/concept.md:58`, `docs/adr-0001-rest-soap-rust-stack.md:80`, `docs/SPECS.md:436` und `:485`; Exportweg `crates/calc-core/src/otlp.rs`, Start in beiden `main.rs`, Endpunkt per Env/Compose). `CHANGELOG.md:137` führt den Export als eigenen Eintrag; der ältere Eintrag ist als historisch gekennzeichnet | governance |
@@ -109,13 +114,11 @@ die empfohlene Verteilreihenfolge.
 
 | ID | Fundstelle | Befund (kurz) | Maßnahme | Rolle |
 |---|---|---|---|---|
-| F-25 | `scripts/check-markdownlint.sh:16`; Baseline-Lauf | Alle früheren Befunde behoben (19× MD013 in `CHANGELOG.md`, MD009/MD031 in `docs/SPECS.md`, 1× MD013 in `AGENTS.md`); Baseline-Lauf meldet 0 Befunde; offen ist nur die Senkung der Skript-Baseline auf 0 | `warden` senkt `BASELINE` in `scripts/check-markdownlint.sh` auf 0 und führt den Kommentar im Skript mit. Kein stilles Anheben | warden (Skript) |
 | F-27 | `docs/quality.md:85`; `TASK-10` H8 | Link-Checker prüft keine Anker; Regex-Randfälle teils ungetestet | Teilweise behoben: `tests/unit/check_relative_links.bats` deckt gebrochenen/gültigen Link, Fragment-/Query-Abtrennung und `.agents/`-Ausschluss ab. Offen: Ankerprüfung (das Skript überspringt Anker) sowie Tests für `<…>`-Ziele, Titel und Referenzdefinitionen | warden (Skript) / prover (Tests) |
-| F-28 | `docs/SPECS.md:24`; `scripts/check-markdownlint.sh:26`; `scripts/toggle-otel-debug.sh:98` | System-Temp statt `<git-root>/tmp` | Tempbasis auf Git-Wurzel umstellen; Trap-Aufräumen erhalten | warden |
 | F-29 | `.github/workflows/ci.yml:43`; `:72`; `:89`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Versionen pinnen oder Runner-Ausnahme in `docs/quality.md` begründen | warden |
 | F-30 | `.github/workflows/ci.yml:2`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Header um „inaktive Vorbereitung; ohne Remote nie laufend" ergänzen | warden |
-| F-37 | `docs/threat-model.md:53`; Containerfiles; `podman-compose.yml:191`; `TASK-18` Review | Digest-Pinning nur teilweise; kein Signatur-Check | Teilweise behoben: `services/db/Containerfile` (beide `FROM` mit `@sha256:`) und die Compose-Images für Redis, Collector und `oteltui` per Digest gepinnt. Offen: Basisimages in `services/backend/Containerfile`, `services/frontend/Containerfile` und `services/webui/Containerfile` nur per Tag, ohne Digest; kein Signatur-Check im Repository gefunden. Digests für die übrigen Containerfiles pinnen oder begründete Entscheidung dokumentieren | warden |
-| F-42 | `backlog task list --plain`; `TASK-11.2.1.3` (AC offen); `TASK-11.3.2.1` | Eltern-Tasks `TASK-11.1` u. a. `To Do` trotz Done-Teiltasks; AC in Done-Task ungeprüft | Status und AC-Häkchen mit `backlog`-CLI nachführen; keine Statussetzung durch andere Rollen | backlog (`fast-generic`) |
+| F-37 | `docs/threat-model.md:53`; `services/{db,backend,frontend,webui}/Containerfile`; `podman-compose.yml:191`; `TASK-18` Review | Kein Signatur-Check für die Images | Digest-Pinning behoben: Alle `FROM`-Zeilen der Containerfiles (`services/db`, `services/backend`, `services/frontend`, `services/webui`) tragen `@sha256:`-Digests, ebenso die Compose-Images für Redis, Collector und `oteltui` (`podman-compose.yml:191`). Offen bleibt nur der Signatur-Check: Im Repository wurde kein Signatur-Check gefunden. Signatur-Check ergänzen oder begründete Entscheidung dokumentieren | warden |
+| F-42 | `backlog task list --plain`; Done-Eltern `TASK-11.1`, `TASK-11.1.1`, `TASK-11.1.1.1`, `TASK-11.2`, `TASK-11.2.1`, `TASK-11.3`, `TASK-11.3.1`, `TASK-11.3.2` | AC-Häkchen in Done-Eltern-Tasks ungeprüft | Verbleibender Teil: AC-Häkchen der genannten Done-Eltern mit der `backlog`-CLI nachführen (die Blatt-Tasks sind Done, und ihre AC sind abgehakt); keine Statussetzung durch andere Rollen | backlog (`fast-generic`) |
 | F-43 | `TASK-11.6.1:19` | „Concil" nicht definiert; Bewertung blockiert | Definition und Verfahren durch Mensch/Orchestrator festlegen, dann `TASK-11.6` ausführen | orchestrator (Entscheidung Mensch) |
 | F-46 | `TASK-11:26` (AC5–AC7); `TASK-11.7`; `docs/abnahme.md:178` | Menschliche Abnahme (AC7 inkl. TraceID-Prüfung in Otel-TUI) und Tag-Entscheid offen | Menschlicher Testlauf nach `docs/abnahme.md`; Entscheidung in `TASK-11` vermerken; danach `M10` schließen | Mensch / orchestrator |
 

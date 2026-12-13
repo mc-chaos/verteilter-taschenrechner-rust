@@ -13,7 +13,18 @@ und [security.md](security.md).
 Anonyme Nutzung ohne Konten ist gewollt
 ([pdr-0001-anonymer-dezimalrechner.md](pdr-0001-anonymer-dezimalrechner.md)).
 Vertraut werden Host, Loopback-Bindung und die Trennung
-`edge_net`/`core_net`. Nicht vertraut wird dem Browser und
+`edge_net`/`core_net`. Hinzu kommt das interne
+`metrics_net` (`172.30.77.0/24`, ohne Host-Port): Es
+enthält nur `webui` und `otel-collector`; darüber läuft
+ausschließlich der Scrape von `/nginx_status`
+(`stub_status`) durch den Collector. Die
+`allow`-Liste in `services/webui/nginx.conf` umfasst
+bewusst das ganze Subnetz (`allow 172.30.77.0/24` mit
+`deny all`) statt nur der Collector-Adresse: Compose
+vergibt die Adressen dynamisch (im Netz ist nur das
+Subnetz statisch festgelegt, keine Adresse je Dienst);
+eine Verengung auf die Collector-Adresse erforderte
+statische IPs. Nicht vertraut wird dem Browser und
 jeder Eingabe über die API-Grenze.
 
 ## Bedrohungen je Bestandteil
@@ -21,7 +32,9 @@ jeder Eingabe über die API-Grenze.
 Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
 
 - **`webui`/Nginx:** Überlast und unerlaubte Pfade.
-  Rate-Limits, exakte Routen, sonst `404`, Security-Header.
+  Rate-Limits, exakte Routen, sonst `404`, Security-Header;
+  `/nginx_status` nur aus dem `metrics_net`
+  (`allow 172.30.77.0/24`, `deny all`).
   Rest: Loopback-Port bleibt offen.
 - **`frontend`:** Ungültige Eingabe und Überlast.
   Validierung in `calc-core`, Limits, SOAP-Timeouts.
@@ -40,7 +53,9 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   `--requirepass`, nur `core_net`, TTL 60 s.
   Rest: Klartext im internen Netz.
 - **`otel-collector`:** Datenflut und Debug-Leak. Nur
-  intern, `memory_limiter`, Debug-Exporter aus.
+  intern, `memory_limiter`, Debug-Exporter aus;
+  der `nginx`-Receiver scrapt `/nginx_status` über das
+  interne `metrics_net`.
   Rest: `tls.insecure` zu `oteltui`.
 - **`oteltui`:** Einsicht in Telemetrie. Nur `core_net`,
   TTY, kein Host-Port. Rest: Wer das TTY hat, sieht alles.
@@ -50,11 +65,13 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
 - **Skripte/Host:** Secret-Leak und falscher Start.
   `chmod 600` bei Init, `${VAR:?…}`, Fail-fast.
   Rest: `local-secrets.conf` lokal nötig.
-- **Images:** `latest` und Supply-Chain. Gepinnte Tags in
-  allen Containerfiles; `db`-Containerfile und die Compose-Images
-  (Redis, Collector, `oteltui`) zusätzlich per `@sha256:`-Digest.
-  Rest: Basisimages der übrigen Containerfiles ohne Digest;
-  kein Signatur-Check.
+- **Images:** `latest` und Supply-Chain. Gepinnte Tags
+  und `@sha256:`-Digests in allen `FROM`-Zeilen der
+  Containerfiles (`db`, `backend`, `frontend`, `webui`)
+  sowie in den Compose-Images (Redis, Collector,
+  `oteltui`).
+  Rest: kein Signatur-Check (F-37 in
+  [findings.md](findings.md)).
 - **Verlauf global:** Mitnutzer sehen Einträge. Keine
   Gegenmaßnahme (Produktentscheidung). Rest: kein
   Datenschutz je Nutzer.

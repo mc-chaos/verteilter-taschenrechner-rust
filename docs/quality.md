@@ -60,30 +60,27 @@ Zugangsdaten aus `config/local-secrets.conf`; beides
 gehört nicht in einen Workflow und wird nicht durch
 Platzhalter oder Secrets im Repository ersetzt.
 
-### Markdownlint-Baseline (22 im Skript, Ist: 1)
+### Markdownlint-Baseline (0 im Skript, Ist: 0)
 
 `scripts/check-markdownlint.sh` prüft alle
 versionierten Markdown-Dateien (`git ls-files` mit
 `*.md`, ausgenommen `backlog/` und `.agents/`) gegen
 `.markdownlint.yaml` und verlangt `markdownlint` im
-`PATH`. Die im Skript gesetzte Baseline von **22
-Befunden** ist eine Obergrenze: weniger ist erlaubt,
-mehr lässt den Lauf fehlschlagen. Nach der Behebung
-in `CHANGELOG.md` (19× MD013), `docs/SPECS.md`
-(MD009, MD031) und `AGENTS.md` (1× MD013) meldet der
-Baseline-Lauf 0 Befunde; die Senkung der
-Skript-Baseline auf 0 ist der offene Rest
-(`scripts/` gehört der Rolle `warden`, siehe F-25 in
-[findings.md](findings.md)).
+`PATH`. Die im Skript gesetzte Baseline beträgt
+**0 Befunde** (`BASELINE=0` in
+`scripts/check-markdownlint.sh:16`); der Ist-Befund
+ist ebenfalls 0. Jeder neue Befund lässt den Lauf
+fehlschlagen. Alle früheren Befunde sind behoben
+(19× MD013 in `CHANGELOG.md`, MD009/MD031 in
+`docs/SPECS.md`, 1× MD013 in `AGENTS.md`; siehe
+F-25 in [findings.md](findings.md)).
 
 Aktualisierung der Baseline: Befunde zuerst beheben.
-Sinkt die Zahl dauerhaft, `BASELINE` und die
-Aufschlüsselung im Kommentar des Skripts gemeinsam
-senken. Eine Anhebung ist nur für einen beabsichtigten,
-nicht behebbaren Befund zulässig — dann denselben
-Kommentar mit der neuen Aufschlüsselung mitführen.
-Die Baseline nie still anheben, um einen Lauf grün
-zu bekommen.
+Eine Anhebung ist nur für einen beabsichtigten,
+nicht behebbaren Befund zulässig — dann `BASELINE`
+und die Aufschlüsselung im Kommentar des Skripts
+gemeinsam mitführen. Die Baseline nie still
+anheben, um einen Lauf grün zu bekommen.
 
 ### Link-Check
 
