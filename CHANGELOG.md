@@ -10,8 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Human decision (`TASK-25`): the release tag `v0.1.0`
-  has been set on `main`. The human acceptance
-  itself remains open; see `docs/abnahme.md`.
+  has been set on `main`. The human acceptance for
+  M10 is now complete: `TASK-11` is `Done`,
+  `TASK-11.6.1` (AC6) was released by a human, and
+  `TASK-11.7` (AC7, the human test run) is `Done`;
+  see `docs/abnahme.md`.
 - Added `SECURITY.md` at the repository root: supported
   versions and instructions for reporting a vulnerability
   through a private channel, not as a public issue.

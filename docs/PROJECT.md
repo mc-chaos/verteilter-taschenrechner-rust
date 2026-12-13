@@ -64,7 +64,7 @@ stehen in [quality.md](quality.md#github-ci).
 | `M7` | abnahme-Tests inkl. E2E-Observability Testing | nicht festgelegt | abgeschlossen | TASK-8 |
 | `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | abgeschlossen | TASK-9 |
 | `M9` | Github CI funktioniert fehlerfrei¹ | nicht festgelegt | abgeschlossen | TASK-10 |
-| `M10` | Abnahme durch einen Menschen | nicht festgelegt | aktiv | TASK-11 |
+| `M10` | Abnahme durch einen Menschen | nicht festgelegt | abgeschlossen | TASK-11 |
 
 ¹ `M9` bezeichnet die abgeschlossene Vorbereitung des
 GitHub-Actions-Workflows in `.github/workflows/ci.yml`:
@@ -76,9 +76,12 @@ CI zu lesen (Details: [quality.md](quality.md#github-ci)).
 Statuswerte sind `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen`;
 maßgeblich ist der Status des jeweiligen Milestone-Tasks in `backlog/`.
 
-`M10` ist vorbereitet, aber nicht abgeschlossen: Die
-Abnahme-Checkliste steht in [abnahme.md](abnahme.md). Erst die
-Entscheidung eines Menschen schließt den Milestone ab.
+`M10` ist abgeschlossen: `TASK-11.6.1` (AC6) ist durch
+menschliche Freigabe erledigt, `TASK-11.7` (AC7,
+Testlauf inkl. TraceID-Prüfung in der Otel-TUI) ist
+`Done`, alle Findings sind geschlossen (`OFFEN` 0), und
+`TASK-11` steht auf `Done`. Die Abnahme-Checkliste steht
+in [abnahme.md](abnahme.md).
 
 ### M0-Abschluss
 
