@@ -29,9 +29,17 @@ Der Workflow in `.github/workflows/ci.yml` ist eine
 **inaktive Vorbereitung**, keine laufende CI: Das
 Projekt hat kein Remote-Repository, daher kann der
 Workflow hier weder bei Push noch bei Pull Request
-laufen. Er spiegelt die verbindlichen lokalen
-Prüfungen — maßgeblich bleiben die lokalen Gates
-oben, nicht ein späterer Workflow-Lauf. Auslöser
+laufen. Er spiegelt die Pflichtprüfungen oben
+(Pflichtbefehle vor dem Merge) — maßgeblich bleiben
+die lokalen Gates oben, nicht ein späterer Workflow-Lauf.
+Zusätzlich enthält nur der Job `lint` zwei Prüfungen,
+die **nicht** in der Pflichtbefehlsliste oben stehen
+(`scripts/check-markdownlint.sh` und
+`python3 scripts/check-relative-links.py`): Sie sind
+keine verbindlichen lokalen Pflichtbefehle vor dem
+Merge, sondern werden lokal nur manuell ausgeführt,
+wenn sie gebraucht werden (für die menschliche Abnahme
+siehe [abnahme.md](abnahme.md), Schritt 1). Auslöser
 wären `push`, `pull_request` und `workflow_dispatch`;
 die Berechtigung ist auf `contents: read` begrenzt,
 Actions sind per Commit-SHA gepinnt, und der Workflow
@@ -52,17 +60,21 @@ Zugangsdaten aus `config/local-secrets.conf`; beides
 gehört nicht in einen Workflow und wird nicht durch
 Platzhalter oder Secrets im Repository ersetzt.
 
-### Markdownlint-Baseline (22)
+### Markdownlint-Baseline (22 im Skript, Ist: 1)
 
 `scripts/check-markdownlint.sh` prüft alle
 versionierten Markdown-Dateien (`git ls-files` mit
 `*.md`, ausgenommen `backlog/` und `.agents/`) gegen
 `.markdownlint.yaml` und verlangt `markdownlint` im
-`PATH`. Die Baseline von **22 Befunden** ist eine
-Obergrenze: weniger ist erlaubt, mehr lässt den Lauf
-fehlschlagen. Die 22 setzen sich zusammen aus
-19× MD013 in `CHANGELOG.md`, 2× in `docs/SPECS.md`
-(MD009, MD031) und 1× MD013 in `AGENTS.md`.
+`PATH`. Die im Skript gesetzte Baseline von **22
+Befunden** ist eine Obergrenze: weniger ist erlaubt,
+mehr lässt den Lauf fehlschlagen. Nach der Behebung
+in `CHANGELOG.md` (19× MD013) und `docs/SPECS.md`
+(MD009, MD031) verbleibt als Ist-Befund nur noch
+1× MD013 in `AGENTS.md`; die Senkung der
+Skript-Baseline auf diesen Wert steht noch aus
+(`scripts/` gehört der Rolle `warden`, siehe F-25 in
+[findings.md](findings.md)).
 
 Aktualisierung der Baseline: Befunde zuerst beheben.
 Sinkt die Zahl dauerhaft, `BASELINE` und die

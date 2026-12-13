@@ -77,12 +77,26 @@ Die Anwendungsmetriken und -spans der Rust-Dienste werden in
   `calculator.frontend.mq_wait.duration`, Span `frontend.result.consume`
   mit Span-Link.
 
-Ein OTLP-Export dieser Rust-Telemetrie an den Collector (`otel-collector:4317`
-beziehungsweise `:4318`) existiert derzeit nicht. Die erfassten Signale
-gelangen daher nicht über diesen Weg in den Collector beziehungsweise nach
-`oteltui`. Die vorhandenen OTLP-Wege betreffen die PostgreSQL-Signale über
-`pg_otel` und das Frontend-Log-/Trace-Relay beziehungsweise -Gateway für
-weitergeleitete Signale; sie übertragen die Rust-Anwendungstelemetrie nicht.
+Die Rust-Telemetrie wird zusätzlich per OTLP/gRPC an den Collector
+exportiert: `crates/calc-core/src/otlp.rs` (`calc_core::otlp::init`)
+baut je Dienst Exporter für Traces, Metriken und Logs auf. Beide Dienste
+starten den Export beim Prozessstart (`services/backend/src/main.rs`,
+`services/frontend/src/main.rs`), und `telemetry.rs` leitet Zähler,
+Histogramme, Spans und Logs an `calc_core::otlp` weiter; die
+In-Process-Aufzeichnung per `snapshot()` bleibt daneben bestehen.
+Endpunkt und Dienstname kommen aus `OTEL_EXPORTER_OTLP_ENDPOINT`
+(Standard `http://otel-collector:4317`, OTLP/gRPC) beziehungsweise
+`OTEL_SERVICE_NAME`; Compose setzt für beide Dienste denselben
+Collector-Endpunkt. Metriken werden periodisch exportiert (Intervall
+`METRIC_EXPORT_INTERVAL`, 10 s). Scheitert der Aufbau des Exports, ist
+das auf `stderr` sichtbar und der Dienst läuft mit der
+In-Process-Telemetrie weiter; fehlgeschlagene Exporte werden je Signal
+und Anzahl gemeldet, ohne den Dienst zu beenden. Beim Herunterfahren
+flusht `OtlpExport::shutdown` alle Signale. Die erfassten Signale
+gelangen so über den Collector nach `oteltui`. Daneben bestehen die
+übrigen OTLP-Wege für die PostgreSQL-Signale über `pg_otel` und das
+Frontend-Log-/Trace-Relay beziehungsweise -Gateway für weitergeleitete
+Signale.
 
 Die Span-Puffer beider Dienste sind mit `SPAN_BUFFER_CAPACITY = 1024`
 begrenzt. Bei voller Kapazität wird der älteste Span verworfen; verworfene

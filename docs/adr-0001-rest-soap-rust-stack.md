@@ -76,6 +76,6 @@ Stream erhalten hat.
   (`edge_net`/`core_net`) und die OTLP-Weiterleitung über das
   Frontend-Gateway; Details stehen in
   [security-architecture.md](security-architecture.md).
-- Die Rust-Anwendungstelemetrie wird in-process erfasst,
-  aber derzeit nicht per OTLP exportiert
-  ([observability.md](observability.md)).
+- Die Rust-Anwendungstelemetrie wird in-process erfasst und
+  zusätzlich per OTLP/gRPC exportiert (`crates/calc-core/src/otlp.rs`;
+  [observability.md](observability.md)).

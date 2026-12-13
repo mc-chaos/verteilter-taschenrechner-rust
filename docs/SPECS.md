@@ -37,7 +37,6 @@ Ziele:
   Datenbank und Redis-Verarbeitung.
 - Dokumentation, Hooks, Tests, lokale Umgebung und Aufgabenverwaltung bleiben
   reproduzierbar und im lokalen Repository-Workflow prüfbar.
-- 
 
 Nicht-Ziele:
 
@@ -433,10 +432,15 @@ in Abschnitt 13 eingeordnet. Browser-, Nginx- und SQL-Spans,
 Infrastrukturmetriken sowie Browser- und PostgreSQL-Logs gehen über
 OpenTelemetry/OTLP zum Collector und von dort zu `oteltui`. Die
 Anwendungs-Spans und -metriken von Frontend und Backend entstehen dagegen
-in-process (`telemetry.rs`, `snapshot()`) und werden derzeit nicht per OTLP
-exportiert; der OTLP-Gateway des Frontends leitet eingehende Signale
-lediglich weiter und zählt angenommene beziehungsweise fehlgeschlagene
-Spans.
+in-process (`telemetry.rs`, `snapshot()`) und werden zusätzlich per
+OTLP/gRPC exportiert: `crates/calc-core/src/otlp.rs` (`calc_core::otlp`)
+baut je Dienst die Exporter für Traces, Metriken und Logs auf, beide
+`main.rs` starten ihn beim Prozessstart, und `telemetry.rs` leitet
+Zähler, Histogramme, Spans und Logs dorthin weiter. Endpunkt ist
+`OTEL_EXPORTER_OTLP_ENDPOINT` (Standard und Compose-Wert
+`http://otel-collector:4317`). Der OTLP-Gateway des Frontends leitet
+eingehende Signale außerdem weiter und zählt angenommene beziehungsweise
+fehlgeschlagene Spans.
 
 Collector-Endpunkte ausschließlich in `core_net`:
 
@@ -478,8 +482,9 @@ Collector-Konfiguration:
 Die Rust-Dienste (axum) erzeugen keine Spans für `/otel/**` und
 `/healthz`; ihre Anwendungs-Spans entstehen in-process
 (`services/backend/src/telemetry.rs` beziehungsweise
-`services/frontend/src/telemetry.rs`) und werden derzeit nicht per OTLP
-exportiert. OTLP-Ingest-Weiterleitungen werden ebenfalls nicht
+`services/frontend/src/telemetry.rs`) und werden zusätzlich per
+OTLP/gRPC exportiert (`crates/calc-core/src/otlp.rs`, Start in beiden
+`main.rs`). OTLP-Ingest-Weiterleitungen werden ebenfalls nicht
 instrumentiert. Backend- und Frontend-Service-Spans tragen die
 Service-Namen aus der Tabelle.
 
@@ -580,6 +585,7 @@ Zustände und Texte:
   ```text
   default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
   ```
+
 - Statische Assets kommen nur aus dem WebUI-Image; nicht vorhandene Dateien
   erhalten `404`.
 - `/api/` wird an `frontend:8000/api/` weitergeleitet, mit Rate-Limit
@@ -622,7 +628,12 @@ Zustände und Texte:
   Konfiguration und löst bei laufendem Collector validiertes Live-Reload aus.
 
 Im Rust-Projekt gelten die durch `AGENTS.md` festgelegten Cargo- und
-Doctor-Befehle.
+Doctor-Befehle. Das Rust-Toolchain-Containerimage ist festgelegt:
+`scripts/cargo.sh` nutzt standardmäßig
+`localhost/calc-rust-toolchain:1.100.1` (per `RUST_TOOLCHAIN_IMAGE`
+überschreibbar; Basis `rust:1.100.1` laut
+`.tools/rust-toolchain.Containerfile`). Der Startbefehl für den fertigen
+Compose-Stack ist `scripts/stack-up.sh` (siehe oben).
 
 ### Hooks
 
@@ -735,8 +746,6 @@ Verbindliche Entscheidungen:
   Stream-Publikation ist nicht festgelegt.
 - Ein gesondertes SOAP-Antwortgrößenlimit ist nicht festgelegt.
 - Eine Coverage-Mindestschwelle ist nicht festgelegt.
-- Das Rust-Toolchain-Containerimage und dessen Version sind nicht festgelegt.
-- Ein Startbefehl für den fertigen Rust-Compose-Stack ist nicht festgelegt.
 - Ein spezielles Fehlerformat für nicht abgefangene Datenbankfehler im
   Verlauf ist nicht festgelegt.
 - Konkrete Rust-Testdateinamen und Playwright-Ausführung für den Rust-Stack

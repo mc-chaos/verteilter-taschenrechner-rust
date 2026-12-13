@@ -17,6 +17,8 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [principles.md](principles.md) — Entwicklungs- und Fachprinzipien.
 - [abnahme.md](abnahme.md) — M10-Abnahme: Checkliste und
   Entscheidungsvorlage für einen Menschen.
+- [findings.md](findings.md) — Findings-Inventar zu AC5
+  (`TASK-11.5.1`): behoben, Entscheidung oder offen.
 
 ## Dokumentationspaket M10 (AC4)
 
