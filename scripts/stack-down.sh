@@ -50,10 +50,28 @@ if [[ -f "${SECRETS_FILE}" ]]; then
   # shellcheck source=/dev/null
   source "${SECRETS_FILE}"
   set +a
-else
-  export LOOPBACK_BIND="127.0.0.1"
-  export WEBUI_PORT="8080"
 fi
+
+# Beim Abbau werden keine Zugangsdaten gebraucht, aber podman-compose
+# interpoliert die Compose-Datei vollstaendig, bevor es Container entfernt.
+# Sind Pflichtvariablen nicht gesetzt (fehlende oder leere
+# config/local-secrets.conf), bricht schon `down` mit einem Traceback ab.
+# Fehlende Werte werden daher mit neutralen Platzhaltern belegt; bereits
+# gesetzte Werte bleiben unveraendert.
+if [[ ! -s "${SECRETS_FILE}" ]]; then
+  printf 'Hinweis: %s fehlt oder ist leer; nutze neutrale Platzhalter fuer den Abbau.\n' \
+    "${SECRETS_FILE}" >&2
+fi
+set -a
+: "${LOOPBACK_BIND:=127.0.0.1}"
+: "${WEBUI_PORT:=8080}"
+: "${POSTGRES_USER:=stack-down}"
+: "${POSTGRES_PASSWORD:=stack-down}"
+: "${POSTGRES_DB:=stack-down}"
+: "${OTEL_MONITOR_USER:=stack-down}"
+: "${OTEL_MONITOR_PASSWORD:=stack-down}"
+: "${REDIS_PASSWORD:=stack-down}"
+set +a
 
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}" down --remove-orphans)
 if [[ "${remove_volumes}" == true ]]; then
