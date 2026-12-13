@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 
 use opentelemetry::global;
 use opentelemetry::logs::{AnyValue, LogRecord as _, Logger as _, LoggerProvider as _, Severity};
-use opentelemetry::metrics::{Counter, Histogram, Meter, MeterProvider as _};
+use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter, MeterProvider as _};
 use opentelemetry::trace::{
     Link, Span as _, SpanBuilder, SpanContext, SpanId, SpanKind, TraceContextExt, TraceFlags,
     TraceId, TraceState, TracerProvider as _,
@@ -115,6 +115,7 @@ struct Signals {
     logger: SdkLogger,
     counters: Mutex<HashMap<&'static str, Counter<u64>>>,
     histograms: Mutex<HashMap<&'static str, Histogram<f64>>>,
+    gauges: Mutex<HashMap<&'static str, Gauge<f64>>>,
 }
 
 static SIGNALS: OnceLock<Signals> = OnceLock::new();
@@ -230,6 +231,7 @@ pub fn init(config: ExportConfig) -> Result<OtlpExport, ExportError> {
         logger,
         counters: Mutex::new(HashMap::new()),
         histograms: Mutex::new(HashMap::new()),
+        gauges: Mutex::new(HashMap::new()),
     };
     SIGNALS
         .set(signals)
@@ -306,6 +308,37 @@ pub fn record_histogram(
         builder.build()
     });
     histogram.record(value, &attributes);
+}
+
+/// Zeichnet einen Wert auf einem `f64`-Gauge auf.
+///
+/// Ein Gauge trägt den zuletzt aufgezeichneten Wert je Attributsatz; die
+/// Perzentile der In-Process-Histogramme werden so als aktuelle Schätzung
+/// exportiert. Ohne initialisierten Export ist der Aufruf ein No-op.
+pub fn record_gauge(
+    name: &'static str,
+    unit: &'static str,
+    description: &'static str,
+    value: f64,
+    attributes: &[(&'static str, &str)],
+) {
+    let Some(signals) = SIGNALS.get() else {
+        return;
+    };
+    let attributes = key_values(attributes);
+    let mut gauges = signals
+        .gauges
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let gauge = gauges.entry(name).or_insert_with(|| {
+        signals
+            .meter
+            .f64_gauge(name)
+            .with_unit(unit)
+            .with_description(description)
+            .build()
+    });
+    gauge.record(value, &attributes);
 }
 
 /// Exportiert einen beendeten Span mit Dauer, Attributen, Span-Links und

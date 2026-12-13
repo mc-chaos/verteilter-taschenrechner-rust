@@ -6,6 +6,7 @@ mod operand;
 mod operator;
 pub mod otel;
 pub mod otlp;
+pub mod percentile;
 pub mod soap;
 
 pub use decimal::Decimal;
