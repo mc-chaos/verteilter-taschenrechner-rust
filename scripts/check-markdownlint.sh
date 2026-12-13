@@ -23,21 +23,30 @@ if ! command -v markdownlint >/dev/null 2>&1; then
   exit 1
 fi
 
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+list="${work}/files"
+log="${work}/markdownlint.log"
+
+# Der Exit-Status von git ls-files darf nicht in einer Prozess-Substitution
+# verschwinden: erst in eine Datei schreiben, dann auswerten.
+if ! git ls-files -z -- '*.md' >"${list}"; then
+  printf 'FEHLER: git ls-files ist fehlgeschlagen.\n' >&2
+  exit 1
+fi
+
 files=()
 while IFS= read -r -d '' file; do
   case "${file}" in
     backlog/* | .agents/*) continue ;;
   esac
   files+=("${file}")
-done < <(git ls-files -z -- '*.md')
+done <"${list}"
 
 if [ "${#files[@]}" -eq 0 ]; then
-  printf 'Keine Markdown-Dateien gefunden.\n'
-  exit 0
+  printf 'FEHLER: keine Markdown-Dateien gefunden (git ls-files leer).\n' >&2
+  exit 1
 fi
-
-log="$(mktemp)"
-trap 'rm -f "${log}"' EXIT
 
 status=0
 markdownlint "${files[@]}" >"${log}" 2>&1 || status=$?
@@ -48,7 +57,14 @@ if [ "${status}" -gt 1 ]; then
   exit 1
 fi
 
-findings="$(grep -c ' error ' "${log}" || true)"
+# Regel-IDs der Ausgabe zaehlen (z. B. "MD013/line-length"), nicht das Wort
+# "error": Das Format ist damit unabhaengiger von der Ausgabeversion.
+findings="$(grep -cE 'MD[0-9]{3}/' "${log}" || true)"
+if [ "${status}" -eq 1 ] && [ "${findings}" -eq 0 ]; then
+  printf 'FEHLER: markdownlint meldete Status 1, aber keine Befunde wurden erkannt.\n' >&2
+  exit 1
+fi
+
 if [ "${findings}" -gt "${BASELINE}" ]; then
   printf 'FEHLER: markdownlint %s Befunde, Baseline ist %s.\n' \
     "${findings}" "${BASELINE}" >&2

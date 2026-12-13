@@ -10,14 +10,17 @@
 # --userns=keep-id sorgt dafuer, dass erzeugte Dateien dem aufrufenden
 # Benutzer gehoeren (keine root-eigenen Dateien im Arbeitsbaum).
 #
-# Toolchain-Image: localhost/calc-rust-toolchain:1.100.1
+# Toolchain-Image (Default, per RUST_TOOLCHAIN_IMAGE ueberschreibbar):
+#   localhost/calc-rust-toolchain:1.100.1
 #   Basis: docker.io/library/rust:1.100.1 (vollstaendig gepinnt).
 #   Das offizielle Image nutzt das rustup-Profil "minimal" und enthaelt kein
 #   rustfmt/clippy; beide werden im Derivat nachinstalliert
 #   (Containerfile: .tools/rust-toolchain.Containerfile).
 set -euo pipefail
 
-IMAGE="localhost/calc-rust-toolchain:1.100.1"
+# Das gepinnte Image ist der Default; RUST_TOOLCHAIN_IMAGE erlaubt dem
+# CI-Workflow, denselben Tag fuer den Image-Build und diesen Wrapper zu setzen.
+IMAGE="${RUST_TOOLCHAIN_IMAGE:-localhost/calc-rust-toolchain:1.100.1}"
 
 # Optionale Host-Umgebungsvariablen, die in den Container durchgereicht werden.
 # Nur gesetzte (nicht-leere) Variablen erzeugen einen -e-Eintrag; es entsteht

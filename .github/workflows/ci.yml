@@ -48,7 +48,7 @@ jobs:
         run: yamllint .
       - name: markdownlint-cli projektlokal installieren
         run: >
-          npm install --no-save
+          npm install --no-save --ignore-scripts
           --prefix "${RUNNER_TEMP}/markdownlint"
           "markdownlint-cli@${MARKDOWNLINT_VERSION}"
       - name: Markdown-Lint (Baseline)
@@ -85,10 +85,9 @@ jobs:
           persist-credentials: false
       - name: Podman bereitstellen
         run: |
-          if ! command -v podman >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends podman
-          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            podman uidmap slirp4netns fuse-overlayfs
       - name: Toolchain-Image bauen
         run: >
           podman build
