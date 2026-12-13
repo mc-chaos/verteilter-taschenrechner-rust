@@ -45,6 +45,16 @@ die Berechtigung ist auf `contents: read` begrenzt,
 Actions sind per Commit-SHA gepinnt, und der Workflow
 enthält keine Secrets.
 
+Die per `apt-get` installierten Pakete (u. a. `shellcheck`,
+`yamllint`, `bats`, `podman`) tragen bewusst keinen
+Versions-Pin (F-29): Ihre Versionen folgen dem gepinnten
+Runner-Image `ubuntu-24.04`, dessen Paketstand sich mit
+jedem Image-Update ändert. Ein Pin auf eine konkrete
+apt-Version wäre nicht prüfbar und würde bei der
+nächsten Runner-Aktualisierung brechen; der Pin ist das
+Runner-Image selbst. Begründung: Header-Kommentar in
+`.github/workflows/ci.yml`.
+
 | Job | Enthaltene Befehle |
 |---|---|
 | `lint` | `shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/*`; `yamllint .`; `scripts/check-markdownlint.sh` mit der im Workflow gepinnten `markdownlint-cli`-Version aus npm; `python3 scripts/check-relative-links.py` |

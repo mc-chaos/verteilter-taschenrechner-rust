@@ -39,8 +39,8 @@ Die Abarbeitung der offenen Einträge ist `TASK-11.5.2`.
 | Kategorie | Einträge | IDs |
 |---|---|---|
 | BEHOBEN | 26 | F-01 bis F-10, F-25 bis F-28, F-31 bis F-36, F-38 bis F-42, F-45 |
-| ENTSCHEIDUNG | 17 | F-11 bis F-24, F-37, F-43, F-44 |
-| OFFEN | 3 | F-29, F-30, F-46 |
+| ENTSCHEIDUNG | 19 | F-11 bis F-24, F-29, F-30, F-37, F-43, F-44 |
+| OFFEN | 1 | F-46 |
 | Gesamt | 46 | F-01 bis F-46 |
 
 Stand nach der Dokumentations-Abarbeitung in
@@ -57,10 +57,12 @@ benannt und akzeptiert (siehe unten). F-41 ist
 behoben: `AGENTS.md` führt `.opencode/` in der
 Rolle-Tabelle. F-27 ist behoben: Ankerprüfung im
 Link-Check samt 10 Bats-Fällen (siehe unten).
-F-29/F-30 bleiben offen und sind hostseitig
-blockiert (Patch `tmp/ci-proposed.yml`
-vorbereitet); der Mensch-Task dafür ist jetzt
-`TASK-26` angelegt. F-42 ist behoben: Die
+F-29 und F-30 sind seit `TASK-26` begründete
+Entscheidungen (siehe unten): die Runner-Ausnahme
+statt eines apt-Versions-Pins ist in
+`docs/quality.md` dokumentiert, und der
+Workflow-Header markiert `ci.yml` als inaktive
+Vorbereitung ohne Remote. F-42 ist behoben: Die
 AC-Häkchen der acht Done-Eltern-Tasks sind mit
 der `backlog`-CLI nachgeführt (Runde zur
 F-27-Behebung, Commit `a864f8a` mit
@@ -123,6 +125,8 @@ Eine spätere Änderung braucht einen neuen Task.
 | F-22 | `docs/lsp.md:259`; `:226`; `:264` | LSP-Diagnosen sind nur Hinweis; Marksman Einzeldateimodus | Gates und Hooks vor Merge bleiben der Nachweis (`docs/lsp.md:264`). Grenze akzeptiert | governance |
 | F-23 | `docs/abnahme.md:194` | Kein Tag `v0.1.0` gesetzt (Stand des Inventars) | Tag entscheidet allein der Mensch; autonom kein Tag. Inzwischen entschieden und umgesetzt: Der Tag `v0.1.0` ist gesetzt (`TASK-25`, in `main` enthalten). Die menschliche Abnahme selbst bleibt davon unberührt offen (F-46) | orchestrator |
 | F-24 | `docs/threat-model.md:15`; `:25`; `:35`; `:41`; `:46`; `:49` | Übrige Restgrenzen (Loopback-Port, Klartext intern, keine Worker-Fairness, TTY-Sichtbarkeit) | Host und Loopback sind vertraute Annahme des Modells; übrige Reste sind benannt und für den Referenzbetrieb akzeptiert | warden / governance |
+| F-29 | `.github/workflows/ci.yml:20`; `:59`; `:88`; `:104`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Entscheidung (`TASK-26`): Runner-Ausnahme statt Versions-Pin — die per `apt-get` installierten Pakete folgen dem gepinnten Runner-Image `ubuntu-24.04`, dessen Paketstand sich mit jedem Image-Update ändert; ein Pin auf eine konkrete apt-Version wäre nicht prüfbar und würde bei der nächsten Runner-Aktualisierung brechen. Begründet im Header-Kommentar in `.github/workflows/ci.yml` und in `docs/quality.md` (Abschnitt GitHub CI) dokumentiert | warden |
+| F-30 | `.github/workflows/ci.yml:15`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Entscheidung (`TASK-26`): Der Workflow-Header markiert `ci.yml` als inaktive Vorbereitung — das Projekt hat kein Remote-Repository, ohne Remote läuft der Workflow nie; die lokalen Gates bleiben die verbindliche Prüfung (siehe auch `docs/quality.md`, Abschnitt GitHub CI) | warden |
 | F-37 | `docs/threat-model.md:68`; `services/{db,backend,frontend,webui}/Containerfile`; `podman-compose.yml:191`, `:219`, `:249`; `TASK-18` Review | Kein Signatur-Check für die Images | Entscheidung (`TASK-24`, Mensch): Kein Signatur-Check einführen. Alle Container-Images sind per `@sha256:`-Digest gepinnt (alle `FROM`-Zeilen der Containerfiles `services/db`, `services/backend`, `services/frontend`, `services/webui` sowie die Compose-Images für Redis, Collector und `oteltui` in `podman-compose.yml`); das Digest-Pinning ist die durchgesetzte Integritätskontrolle. Ein Signatur-Check würde eine Signatur-Infrastruktur (Trust Root, `cosign`/policy-controller, Netz für Rekor) voraussetzen, die dieses Referenzprojekt ohne Remote und CI nicht betreibt; für den Referenzbetrieb ist das Restrisiko benannt und akzeptiert | warden |
 | F-43 | `TASK-11.6.1` (Kommentar) | „Concil" nicht definiert; Bewertung blockiert | Entscheidung: Definition festgelegt — „Concil" bezeichnet das Council aus oh-my-opencode-slim (Bewertung wird per Keyword aufgerufen); die Durchführung der Bewertung ist ein menschlicher Schritt in `TASK-11.6`/`TASK-11.6.1` (Assignee Mensch) | orchestrator (Entscheidung Mensch) |
 | F-44 | `TASK-9:80` | W1–W6-Zuordnung nicht durch Repository belegbar | Nicht belegbar (Recherche in `docs/`, `backlog/tasks/`, `README.md`, `CHANGELOG.md` und Git-Historie): Die Bezeichnungen W1–W6 kommen nur im historischen Review-Kommentar in `TASK-9:80` vor, dort ist allein W5 glossiert (Nicht-Ziel Remote/CI vs. M9); eine Definition der Zuordnung existiert im Repository nicht. Keine Dokumentationsaussage stützt sich auf W1–W6, und das Review bestätigt die Zuordnung ausdrücklich nicht. Akzeptiert wird nur dieser dokumentierte Nicht-Nachweis; eine Bestätigung der Zuordnung wird nicht behauptet | governance |
@@ -135,8 +139,6 @@ die empfohlene Verteilreihenfolge.
 
 | ID | Fundstelle | Befund (kurz) | Maßnahme | Rolle |
 |---|---|---|---|---|
-| F-29 | `.github/workflows/ci.yml:43`; `:72`; `:89`; `TASK-10` H6 | `apt`-Pakete im CI-Workflow ungepinnt | Versionen pinnen oder Runner-Ausnahme in `docs/quality.md` begründen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet; Mensch-Task `TASK-26` (Host-Schreibzugriff auf `.github/workflows` freigeben oder CI-Ausnahme dokumentieren, Assignee Mensch) ist angelegt | warden |
-| F-30 | `.github/workflows/ci.yml:2`; `TASK-10` Devil | Workflow-Header nennt Inaktivität nicht | Header um „inaktive Vorbereitung; ohne Remote nie laufend" ergänzen; hostseitig blockiert: Schreibzugriff auf `.github/workflows/ci.yml` wurde verweigert; Patch `tmp/ci-proposed.yml` ist vorbereitet; Mensch-Task `TASK-26` (Host-Schreibzugriff auf `.github/workflows` freigeben oder CI-Ausnahme dokumentieren, Assignee Mensch) ist angelegt | warden |
 | F-46 | `TASK-11:26` (AC5–AC7); `TASK-11.7`; `docs/abnahme.md:178` | Menschliche Abnahme (AC7 inkl. TraceID-Prüfung in Otel-TUI) offen; Tag `v0.1.0` inzwischen gesetzt (`git tag -l 'v*'` ergibt `v0.1.0`; Entscheidung `TASK-25`) | Menschlicher Testlauf nach `docs/abnahme.md` (`TASK-11.7`); Entscheidung in `TASK-11` vermerken; danach `M10` schließen. Der Tag-Teil ist erledigt und wird nicht erneut entschieden | Mensch / orchestrator |
 
 ## Hinweise zur Abnahme
