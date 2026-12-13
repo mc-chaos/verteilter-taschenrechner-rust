@@ -1,9 +1,10 @@
 ---
 id: TASK-11
 title: '[Milestone] M10 Abnahme durch einen Menschen'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12 12:41'
+updated_date: '2026-12-13 04:35'
 labels: []
 dependencies: []
 type: task
@@ -15,3 +16,41 @@ ordinal: 11000
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Abnahme des Projekts durch einen Menschen durchfuehren.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: validator
+created: 2026-12-13 04:10
+---
+[Test] PASS — c3105f0 (Role: governance, docs/README.md/CHANGELOG.md/docs/abnahme.md, nur Hoheit governance). Checks (cwd=worktrees/M10/task-11, HEAD=c3105f0, Basis bc7d218): scripts/check-markdownlint.sh exit 0 (22 Befunde, Baseline 22); python3 scripts/check-relative-links.py exit 0 (183 Links geprüft, 0 gebrochen); git diff --check bc7d218..HEAD exit 0 (0 bytes). Arbeitsbaum-Caveat: backlog/tasks/task-11... war bereits lokal modifiziert (status In Progress), nicht vom Validator; Commit-Inhalt unverändert. Logs: /tmp/opencode/validator-task11-20261213/01_markdownlint.log, 02_rel_links.log, 03_diff_check.log.
+---
+
+author: validator
+created: 2026-12-13 04:22
+---
+[Test-Delta] PASS — 5384804 (Role: governance, nur docs/abnahme.md; Range bc7d218..5384804). Checks (cwd=worktrees/M10/task-11, HEAD=5384804): scripts/check-markdownlint.sh exit 0 (22 Befunde, Baseline 22, <=22); python3 scripts/check-relative-links.py exit 0 (183 Links geprüft, 0 gebrochen); git diff --check bc7d218..HEAD exit 0 (0 Bytes). Arbeitsbaum-Caveat: TASK-11-Backlogdatei lokal modifiziert (vorheriger Test-Kommentar/Status), nicht vom Validator geändert außer diesem Kommentar. Logs: /tmp/opencode/validator-task11-delta-20261213/01_markdownlint.log, 02_rel_links.log, 03_diff_check.log.
+---
+
+author: paladin
+created: 2026-12-13 04:34
+---
+[Devil] M10/TASK-11 – Nachprüfung 5384804: PASS.
+
+Alle fünf Auflagen erfüllt: (1) Schritt 2 erwartet nur HTTP 200 mit db/mq=ok, status degraded ist zugelassen; Collector-Warten ist ein eigener Punkt, accepted_spans>0 erst nach Interaktion; (2) Port aus config/local-secrets.conf wie run-e2e.sh:130-135; (3) Prüfmethode über Devtools bzw. GET /api/history mit calculation_id; (4) Voraussetzungen (shellcheck, yamllint, bats, markdownlint, python3, Git-Hooks, Node/npm, Chromium, Netz, flock, curl); (5) git merge-base --is-ancestor statt git rev-parse HEAD.
+
+Nicht blockierende Auflagen für später: PyYAML für bats nicht genannt; accepted_spans-Check ohne kurze Warte-/Wiederholungsangabe (Browser exportiert asynchron); "erst bei einer Interaktion" ist streng genommen ungenau, da auch der Seitenaufbau exportiert.
+[CLI-Aufruf durch fast-generic, da die Prüfrolle keine Shell hat]
+---
+
+author: paladin
+created: 2026-12-13 04:35
+---
+[Review] pass 5384804 (Nachbesserung zu c3105f0)
+
+Punkte 1-3 geprüft und behoben: accepted_spans/Collector zeitlich entzerrt (abnahme.md:99-124, :145-148), Voraussetzungen ergänzt (:45-54), Port aus config/local-secrets.conf (:99-109). Zusätzlich stimmig: sichtbare Prüfmethode (:136-144) und merge-base-Nachweis (:71-74).
+
+Kein blockierender Rest. Redaktionell optional: :123 "der Browser sendet erst bei einer Interaktion" – präziser "spätestens nach der ersten Interaktion", da der Browser auch beim Seitenaufbau exportiert.
+[CLI-Aufruf durch fast-generic, da Review ohne Shell]
+---
+<!-- COMMENTS:END -->
