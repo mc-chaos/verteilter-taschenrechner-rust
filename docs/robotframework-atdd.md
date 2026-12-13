@@ -2,12 +2,14 @@
 
 [README](../README.md) → [docs/index.md](index.md) → **robotframework-atdd.md**
 
-Kleines, lauffähiges Beispiel für **Acceptance Test Driven Development (ATDD)**
-mit [Robot Framework](https://github.com/robotframework/robotframework).
+Beschreibung eines optionalen Beispielmusters für **Acceptance Test
+Driven Development (ATDD)** mit
+[Robot Framework](https://github.com/robotframework/robotframework).
 
-Das Beispiel liegt vollständig unter `examples/atdd-pricing/` und ist optional:
-Ein Projekt, das keine Akzeptanztests mit Robot Framework braucht, entfernt
-das Verzeichnis und diesen Eintrag aus dem Index.
+Das Beispielverzeichnis `examples/atdd-pricing/` ist in diesem Repository
+**nicht vorhanden**; die folgenden Angaben beschreiben ein Muster, das
+bei Bedarf neu anzulegen ist, und keinen ausführbaren Bestand. Wer das
+Muster nicht braucht, entfernt diese Datei und ihren Eintrag im Index.
 
 ## Idee (ATDD)
 
@@ -45,6 +47,8 @@ Rabatt, damit der Endpreis korrekt ist."
 Umgesetzt in `examples/atdd-pricing/tests/acceptance/rabatt.robot`.
 
 ## Ausführen
+
+Nach Neuanlage des Beispielverzeichnisses:
 
 ```bash
 cd examples/atdd-pricing

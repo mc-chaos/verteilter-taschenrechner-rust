@@ -1,5 +1,27 @@
-# ADR-Vorlage
+# ADR: {{titel}}
 
-Die verbindliche ADR-Vorlage, Namenskonvention, Statuswerte und der Index stehen
-in [docs/adr/README.md](../adr/README.md). Neue Entscheidungen ausschließlich
-nach dieser Vorlage dokumentieren.
+- **Status:** {{status}}
+- **Datum:** {{datum}}
+- **Autor:** {{autor}}
+- **Auslösender Task:** `{{task-id}}`
+
+## Kontext
+
+{{welches-problem-oder-welche-entscheidung-ansteht}}
+
+## Optionen
+
+- {{option-1}}
+- {{option-2}}
+
+## Auswahl
+
+{{getroffene-auswahl}}
+
+## Begründung
+
+{{warum-diese-auswahl}}
+
+## Konsequenzen
+
+{{auswirkungen-auf-architektur-vertraege-und-tests}}

@@ -77,8 +77,10 @@ Verifizierte Fehlermeldungen aus der gemeinsamen fachlichen Validierung:
 | Division durch Null | `Null ist als Divisor nicht erlaubt.` |
 
 Die Fehlerantwort für eine fehlerhafte JSON-Struktur oder einen fehlenden
-REST-Wert ist das FastAPI-Validierungsformat mit Feld `detail`; die konkrete
-Pydantic-Fehlerstruktur wird vom Referenzvertrag nicht weiter normalisiert.
+REST-Wert ist ein JSON-Objekt mit Feld `detail` (Textmeldung) und Status
+`422`; der Frontend-Handler (axum, `services/frontend/src/api.rs`)
+normalisiert ungültiges JSON, Nicht-Objekte und fehlende Pflichtfelder auf
+diese Meldungen.
 
 ### Rechnung und Ausgabe
 
@@ -103,9 +105,9 @@ Anzeige mit deutscher Locale (`de-DE`, kurzes Datum, mittlere Uhrzeit).
 ## 3. HTTP-Verträge
 
 Die JSON-Feldreihenfolge ist verbindlich, weil sie Teil des übertragenen
-Vertrags ist. HTTP-Fehler verwenden das JSON-Objekt `{"detail": "…"}`, soweit
-nicht die automatische Eingabevalidierung eine strukturierte `detail`-Liste
-liefert.
+Vertrags ist. HTTP-Fehler verwenden das JSON-Objekt `{"detail": "…"}`
+mit Textmeldung — auch die Eingabevalidierung liefert keinen strukturierten
+`detail`-Wert, sondern eine Textmeldung (siehe Abschnitt 2).
 
 ### `POST /api/calculate`
 
@@ -385,8 +387,8 @@ Host-Port-Bindung.
 | Dienst | Image/Version gemäß Referenz | Interner Port | Netz | Healthcheck/Abhängigkeiten |
 |---|---|---|---|---|
 | `webui` | unprivilegiertes Nginx `1.27.5-alpine-otel` | `8080` | `edge_net` | `/healthz`; kein Compose-Healthcheck; wartet auf gesundes Frontend |
-| `frontend` | Rust-Image gemäß Rust-Stack; Referenz-Python-Image `python:3.12-slim` | `8000`, TCP-Relay `4317` | beide Netze | Python-urllib zu `localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
-| `backend` | Rust-Image gemäß Rust-Stack; Referenz-Python-Image `python:3.12-slim` | `8001` | `core_net` | Python-urllib zu `localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
+| `frontend` | Compose-Build (`services/frontend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8000`, TCP-Relay `4317` | beide Netze | `curl -fsS --max-time 2 http://localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
+| `backend` | Compose-Build (`services/backend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8001` | `core_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
 | `db` | Compose-Build aus `services/db`; PostgreSQL `16.6-bookworm` mit `pg_otel` | `5432` | `core_net` | `pg_isready`; Intervall 10 s, Timeout 5 s, 12 Versuche, Startfrist 10 s; Named Volume `calc_pgdata` |
 | `mq` | Redis `7.4.1-alpine` | `6379` | `core_net` | authentifiziertes `PING`; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 5 s |
 | `otel-collector` | Collector Contrib `0.114.0` | `4317`, `4318`, `13133`, `8888` | `core_net` | Healthcheck-Erweiterung auf `13133`, kein Compose-Healthcheck; wartet auf DB und Redis gesund, `oteltui` gestartet |
@@ -422,10 +424,14 @@ Sichtbare Service-Namen:
 - `calculator-postgresql`
 
 Redis-Infrastrukturmetriken werden erfasst; ein eigener Redis-Service-Name ist
-in Abschnitt 13 eingeordnet. Browser-, Nginx-, Frontend-, Backend- und
-SQL-Spans sowie
-Anwendungs- und Infrastrukturmetriken und Logs gehen über OpenTelemetry/OTLP
-zum Collector und von dort zu `oteltui`.
+in Abschnitt 13 eingeordnet. Browser-, Nginx- und SQL-Spans,
+Infrastrukturmetriken sowie Browser- und PostgreSQL-Logs gehen über
+OpenTelemetry/OTLP zum Collector und von dort zu `oteltui`. Die
+Anwendungs-Spans und -metriken von Frontend und Backend entstehen dagegen
+in-process (`telemetry.rs`, `snapshot()`) und werden derzeit nicht per OTLP
+exportiert; der OTLP-Gateway des Frontends leitet eingehende Signale
+lediglich weiter und zählt angenommene beziehungsweise fehlgeschlagene
+Spans.
 
 Collector-Endpunkte ausschließlich in `core_net`:
 
@@ -464,10 +470,13 @@ Collector-Konfiguration:
 | HTTP-Server-/Client-Spans | Browser, Nginx, REST, SOAP | HTTP-Methode, URL/Pfad, Status; HTTP-`traceparent`-Propagation |
 | PostgreSQL-Spans | DB-Abfragen über `pg_otel` | SQLCommenter-`traceparent`-Kommentar |
 
-FastAPI erzeugt keine Spans für `/otel/**` und `/healthz`; ASGI-`receive`- und
-`send`-Unterspans sind ausgeschlossen. OTLP-Ingest-Weiterleitungen werden
-ebenfalls nicht instrumentiert. Backend- und Frontend-Service-Spans tragen
-die Service-Namen aus der Tabelle.
+Die Rust-Dienste (axum) erzeugen keine Spans für `/otel/**` und
+`/healthz`; ihre Anwendungs-Spans entstehen in-process
+(`services/backend/src/telemetry.rs` beziehungsweise
+`services/frontend/src/telemetry.rs`) und werden derzeit nicht per OTLP
+exportiert. OTLP-Ingest-Weiterleitungen werden ebenfalls nicht
+instrumentiert. Backend- und Frontend-Service-Spans tragen die
+Service-Namen aus der Tabelle.
 
 ### Metriken
 
@@ -587,9 +596,10 @@ Zustände und Texte:
 
 ### Referenzskripte
 
-- `scripts/doctor.sh`: prüft Git-Wurzel, lokale Python-3.12-Umgebung,
-  Kernabhängigkeiten, Projektkonfiguration, installierte Hooks und Backlog.
-  Fehlende optionale Werkzeuge sind Warnungen; echte Fehler führen zu Exit 1.
+- `scripts/doctor.sh`: prüft Git-Wurzel, Projektkonfiguration,
+  installierte Hooks und Backlog sowie die Rust-Toolchain über
+  `scripts/cargo.sh` im gepinnten Container. Fehlende optionale
+  Werkzeuge sind Warnungen; echte Fehler führen zu Exit 1.
 - `scripts/stack-up.sh`: prüft lokale Secrets fail-fast, optional erzeugt es
   fehlende lokale Werte mit `--init-local-secrets`; startet den Stack mit
   `podman-compose up -d --build` und wartet standardmäßig bis zu 90 Sekunden
@@ -607,8 +617,7 @@ Zustände und Texte:
   Konfiguration und löst bei laufendem Collector validiertes Live-Reload aus.
 
 Im Rust-Projekt gelten die durch `AGENTS.md` festgelegten Cargo- und
-Doctor-Befehle. Ob die Python-spezifischen Skriptvarianten unverändert in
-Rust übernommen werden, ist in Abschnitt 13 eingeordnet.
+Doctor-Befehle.
 
 ### Hooks
 

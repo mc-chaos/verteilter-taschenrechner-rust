@@ -24,46 +24,52 @@ auf das Referenzprojekt.
   wird nicht installiert.
 
 ## Setup
-**WICHTIG** diese Schritte **UNBEDINGT** und in genau dieser Reihenfolge abarbeiten!
 
-1. Lies 'docs/project-start.md' vollständig und handel danach!
-+. Repository lokal bereitstellen. Ein Remote ist für den Projektworkflow vorgesehen.
-   Es soll auf Github ein öffentliches Repository erstellt werden und nach jedem
-   Meilenstein / Epic ein upload via Pull-Request erfolgen. Die Annahme des PR
-   darf durch dieses Projekt via gh CLI erfolgen.
-+. Initialisierung von backlog.md im git-root-Verzeichnis
-   Ab diesem Zeitpunkt git: **Kein Task/Keine Aufgabe/Keine Tätigkeit** ohne 
-   ein backlog.md ticket! Es wir mit feature-braches in git worktrees
-   gearbeitet und die backlog ticket id als Bezeichner genutzt!
-    ```bash
-    backlog init
-    ```
-   
-+. Hooks installieren:
+**WICHTIG**: Diese Schritte **UNBEDINGT** und in genau dieser Reihenfolge
+abarbeiten!
 
-    ```bash
-    bash .githooks/autohook.sh install
-    ```
+1. Lies [docs/project-start.md](docs/project-start.md) vollständig und
+   handle danach.
+2. Repository lokal bereitstellen. Es gibt kein Remote und keinen Pull
+   Request; Integration nach `main` erfolgt ausschließlich lokal mit
+   `git merge --no-ff` nach grünen Gates (siehe
+   [docs/workflow.md](docs/workflow.md)).
+3. Initialisierung von `backlog.md` im Git-Wurzelverzeichnis. Ab diesem
+   Zeitpunkt gilt: **keine Aufgabe ohne Backlog-Ticket.** Gearbeitet wird
+   mit Feature-Branches in Git-Worktrees; die Backlog-Ticket-ID dient als
+   Bezeichner.
 
-+. Lokale Konfiguration wird aus `config/env-template` abgeleitet und als
-    `config/local-secrets.conf` ausschließlich lokal gehalten. Keine Secrets
-    committen.
-+. Language Server installieren (projektlokal):
+   ```bash
+   backlog init
+   ```
 
-    ```bash
-    npm install
-    ```
+4. Hooks installieren:
 
-    Der Befehl installiert die Server aus `package.json` in `node_modules/`;
-    `opencode.jsonc` startet sie per `npx --no-install`. Die Binaries
-    `marksman` und `rust-analyzer` werden nicht über npm bezogen und müssen
-    manuell nach `.tools/` gelegt werden; Beschaffung und Aufruf stehen in
-    [docs/tools.md](docs/tools.md).
-+. Projektbasis prüfen:
+   ```bash
+   bash .githooks/autohook.sh install
+   ```
 
-    ```bash
-    scripts/doctor.sh
-    ```
+5. Lokale Konfiguration wird aus `config/env-template` abgeleitet und als
+   `config/local-secrets.conf` ausschließlich lokal gehalten. Keine
+   Secrets committen. Die Beispiel-Umgebungsdatei im Wurzelverzeichnis
+   zeigt die benötigten Variablen als Beispiel; maßgeblich bleibt
+   `config/env-template` → `config/local-secrets.conf`.
+6. Language Server installieren (projektlokal):
+
+   ```bash
+   npm install
+   ```
+
+   Der Befehl installiert die Server aus `package.json` in
+   `node_modules/`; `opencode.jsonc` startet sie per `npx --no-install`.
+   Die Binaries `marksman` und `rust-analyzer` werden nicht über npm
+   bezogen und müssen manuell nach `.tools/` gelegt werden; Beschaffung
+   und Aufruf stehen in [docs/tools.md](docs/tools.md).
+7. Projektbasis prüfen:
+
+   ```bash
+   scripts/doctor.sh
+   ```
 
 The `calc-backend` service is implemented. It provides the SOAP 1.1 endpoint
 and WSDL, accepts calculations for asynchronous processing, stores results in
@@ -96,10 +102,10 @@ scripts/cargo.sh test --workspace
 | `services/db/` | PostgreSQL 16.6 mit `pg_otel` (Containerfile) und DB-Initialisierung (`01-init.sh`) |
 | `services/otel/` | OpenTelemetry-Collector-Konfiguration mit versioniertem Runtime-Overlay (`${env:…}`-Platzhalter) |
 | `tests/` | Eigenständiges Test-Workspace; Testdateien gehören dem Prover |
-| `docs/` | Spezifikation, Architektur, Tests, Governance und weitere Themen. **ALLES in Englischer Sprache |
+| `docs/` | Spezifikation, Architektur, Tests, Governance und weitere Themen |
 | `worktrees/` | Lokale Task-Worktrees, nicht versioniert |
-| `AGENTS.md` | Verbindliche Regeln für Agenten und Mitwirkende. **ALLES in Englischer Sprache |
-| `README.md` | Projekt-Beschreibung. **ALLES in Englischer Sprache |
+| `AGENTS.md` | Verbindliche Regeln für Agenten und Mitwirkende |
+| `README.md` | Projekt-Beschreibung |
 
 Die Details zur Workspace-Aufteilung stehen in
 [docs/SPECS.md](docs/SPECS.md#11-rust-stack).
@@ -123,10 +129,11 @@ Changelog: **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Mitwirken
 
-**Jede Änderung** gehört zu einem Task **UND** Feature-Branch **und** Git-Worktree unter
-`worktrees/`. Nach grünen Gates wird `main` ausschließlich lokal mit
-`git merge --no-ff` aktualisiert.
-Die Gate-Kette lautet Test → Judge → Devil → Review → Dokumentation → Merge. Siehe auch [Workflow](docs/workflow.md).
+**Jede Änderung** gehört zu einem Task **UND** Feature-Branch **und**
+Git-Worktree unter `worktrees/`. Nach grünen Gates wird `main`
+ausschließlich lokal mit `git merge --no-ff` aktualisiert.
+Die Gate-Kette lautet Test → Judge → Devil → Review → Dokumentation →
+Merge. Siehe auch [Workflow](docs/workflow.md).
 Nach grünem Review bringt der `chronicler` `CHANGELOG.md`, `README.md` und
 die betroffenen `docs/*.md` auf den Stand. Verbindliche Einzelheiten stehen
 in [AGENTS.md](AGENTS.md) und [docs/workflow.md](docs/workflow.md).

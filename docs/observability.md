@@ -41,9 +41,10 @@ OTLP-Trace-POST. Die `POST /api/calculate`- und folgende
 W3C-Trace-Kontext. Der Redis-Consume-Span nutzt einen Link aus dem im Stream
 gespeicherten Backend-`traceparent`.
 
-Frontend- und Backend-Instrumentierung lässt ASGI-`receive`- und `send`-
-Unterspans aus; `/healthz` und `/otel/**` sind nicht als eingehende
-Anwendungs-Spans instrumentiert. PostgreSQL-Probe-Spans (unter anderem
+Die Rust-Dienste besitzen keine ASGI-Schicht; ihre Anwendungs-Spans
+entstehen in-process (siehe Abschnitt „Rust-Anwendungstelemetrie").
+`/healthz` und `/otel/**` sind nicht als eingehende Anwendungs-Spans
+instrumentiert. PostgreSQL-Probe-Spans (unter anderem
 `SELECT 1`, Monitoring-User-Abfragen und Root-SELECTs) werden in der
 Trace-Pipeline gefiltert.
 

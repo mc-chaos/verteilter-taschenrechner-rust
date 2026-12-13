@@ -27,8 +27,9 @@ Dieser Index führt auf vorhandene Projekt- und Governance-Dokumente.
 - [lsp.md](lsp.md) — OpenCode Language Server-Konfiguration.
 - [tools.md](tools.md) — Werkzeugquellen und Beschaffung.
 - [suggested_skills.md](suggested_skills.md) — Skills und Empfehlungen.
-- [robotframework-atdd.md](robotframework-atdd.md) — eigenständiges optionales
-  ATDD-Beispiel.
+- [robotframework-atdd.md](robotframework-atdd.md) — optionales
+  ATDD-Muster mit Robot Framework (Beispielverzeichnis nicht im
+  Repository).
 - [../AGENTS.md](../AGENTS.md) — verbindliche Agentenregeln.
 - [../.agents/skills/judge/SKILL.md](../.agents/skills/judge/SKILL.md) —
   Prüfung von Abnahmekriterien und Nachweisen.

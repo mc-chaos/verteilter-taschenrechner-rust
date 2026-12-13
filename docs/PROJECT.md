@@ -42,6 +42,7 @@ Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
   Loopback auf `8080`.
 
 ## Milestones
+
 **Dieses Dokument wird fortlaufend geführt.**
 
 | Kennung | Meilenstein | Zieltermin | Status | backlog.md taskID |
@@ -49,18 +50,17 @@ Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
 | `M0` | create Skeleton | nicht festgelegt | abgeschlossen | TASK-1 |
 | `M1` | Walking Skeleton | nicht festgelegt | abgeschlossen | TASK-2 |
 | `M2` | Konzept und Anforderungs-Dokumentation | nicht festgelegt | abgeschlossen | TASK-3 |
-| `M3` | Repository Infrastruktur | nicht festgelegt | — | - |
-| `M4` | crates/calc-core | nicht festgelegt | — | - |
-| `M5` | Services | nicht festgelegt | — | - |
-| `M6` | DB + MQ + otel-collector | nicht festgelegt | — | - |
-| `M7` | abnahme-Tests inkl. E2E-Observability Testing | nicht festgelegt | — | - |
-| `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | — | - |
-| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | — | - |
-| `M10` | Abnahme durch einen Menschen | nicht festgelegt | — | - |
+| `M3` | Repository Infrastruktur | nicht festgelegt | abgeschlossen | TASK-4 |
+| `M4` | crates/calc-core | nicht festgelegt | abgeschlossen | TASK-5 |
+| `M5` | Services | nicht festgelegt | abgeschlossen | TASK-6 |
+| `M6` | DB + MQ + otel-collector | nicht festgelegt | abgeschlossen | TASK-7 |
+| `M7` | abnahme-Tests inkl. E2E-Observability Testing | nicht festgelegt | abgeschlossen | TASK-8 |
+| `M8` | Dokumenation vollständig, geprüft und abgenommen | nicht festgelegt | aktiv | TASK-9 |
+| `M9` | Github CI funktioniert fehlerfrei | nicht festgelegt | geplant | TASK-10 |
+| `M10` | Abnahme durch einen Menschen | nicht festgelegt | geplant | TASK-11 |
 
-`—` bedeutet, dass für den Milestone noch kein Status eingetragen ist; es ist
-kein zusätzlicher Statuswert. Sobald ein Status gesetzt ist, muss er einer der
-Werte `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen` sein.
+Statuswerte sind `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen`;
+maßgeblich ist der Status des jeweiligen Milestone-Tasks in `backlog/`.
 
 ### M0-Abschluss
 

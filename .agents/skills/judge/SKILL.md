@@ -34,8 +34,10 @@ Nachweise vorhanden sind.
 
 ## Ausgabe
 
-Schreibe das Votum selbst nach `review/judge/{{task-id}}.md`, im Format der
-[Votum-Vorlage](../../../docs/templates/votum.md). Verwende `pass`, `fail`
+Schreibe das Votum selbst als Kommentar mit `--comment` und
+`--comment-author` in den Backlog-Task; ein `review/`-Verzeichnis wird
+nicht geführt. Format: [Votum-Vorlage](../../../docs/templates/review.md).
+Verwende `pass`, `fail`
 oder `fail-mit-Auflagen`; formuliere Auflagen einzeln prüfbar. Melde das
 Votum anschließend an den Auftraggeber zurück. Schreibe Anweisungen und Votum
 auf Deutsch.

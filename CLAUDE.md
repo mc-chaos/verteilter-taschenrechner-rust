@@ -6,8 +6,9 @@ Dieses Projekt wird über eine zentrale Anweisungsdatei gesteuert:
 Bitte lies zuerst `AGENTS.md` und befolge alle dort definierten Regeln. Besonders
 wichtig:
 
-- Jede Arbeit in einem eigenen Feature-Branch; Merge ausschließlich über einen
-  Pull Request nach `main`.
+- Jede Arbeit in einem eigenen Feature-Branch; Merge nach `main`
+  ausschließlich lokal mit `git merge --no-ff` (kein Remote, kein Pull
+  Request).
 - Direkte Pushes auf `main` sind nicht erlaubt (zusätzlich durch den
   `pre-push`-Hook blockiert).
 - Agents und Agent Skills nur unter `.agents/` ablegen (siehe `AGENTS.md`,
