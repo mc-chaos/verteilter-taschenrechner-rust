@@ -39,9 +39,9 @@ receivers:
   # Perzentile der Nginx-Spans liefert zusaetzlich spanmetrics (namespace
   # `traces.span.metrics`, Dimension service.name=calculator-webui-nginx).
   # Netzweg: WebUI und Collector teilen das interne metrics_net
-  # (podman-compose.yml); der Scrape nutzt den WebUI-DNS-Namen. Offen bleibt
-  # die Verengung der Allow-Liste in services/webui/nginx.conf auf das
-  # metrics_net-Subnetz (Schreibhoheit Smith).
+  # (podman-compose.yml, 172.30.77.0/24); der Scrape nutzt den WebUI-DNS-Namen.
+  # /nginx_status erlaubt genau dieses Subnetz
+  # (services/webui/nginx.conf:138, `allow 172.30.77.0/24;`).
   nginx:
     endpoint: http://webui:8080/nginx_status
     collection_interval: 30s
