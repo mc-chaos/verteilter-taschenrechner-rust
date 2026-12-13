@@ -378,6 +378,9 @@ Details: [docs/security.md](docs/security.md).
   `AGENTS.md`.
 - Ab Projektstart hat jede Änderung einen Task; jeder Branch und Worktree
   gehört genau zu einem Task.
+- **Fragen an den Menschen sind Tasks:** Jede Frage oder Entscheidung an
+  den Menschen wird zusätzlich zur Chat-Nachricht als Backlog-Task mit
+  Assignee `Mensch` angelegt, damit sie im Dashboard sichtbar ist.
 - Die Hierarchie lautet Epic → Story → Task → Subtask. Die zulässigen
   Task-Typen sind **ausschließlich** in
   [docs/task-management.md](docs/task-management.md) Abschnitt 4 deklariert.
