@@ -9,6 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added authentication and authorization (M11, `TASK-33.8`)
+  in the WebUI, the frontend BFF, and the backend:
+  Rauthy `0.38.3` is the IdP, with the roles `admin` and
+  `user` and the users `admin`, `user1`, and `user2` (their
+  passwords live only in `config/local-secrets.conf`).
+  `scripts/rauthy-bootstrap.sh` seeds roles, users, and the
+  Browser/BFF, Backend, Operator, and Collector OIDC
+  clients idempotently; service-to-service calls use
+  `client_credentials` with per-client audiences.
+- Added the BFF login in the frontend: Authorization Code
+  with PKCE via the Rauthy login page, an
+  `HttpOnly`/`Secure`/`SameSite` session cookie, and
+  token exchange to the backend audience. The access
+  token stays in memory only. The backend validates
+  `iss`, `exp`, its own `aud`, and `typ` `at+jwt` itself
+  and enforces `owner=sub` server-side.
+- Added the per-user history and single-result access:
+  a `user` sees the newest 10 own entries, an `admin`
+  the union of the newest 10 per user (at most 30 rows);
+  retention keeps the newest 10 only for role `user`.
+  `timeout` results are persisted with status `timeout`.
+  `GET /api/results/{id}` answers uniformly `404` for
+  missing, foreign, or foreign `timeout` entries.
+- Added TLS on port `8443` via the `step-ca` dev CA:
+  nginx terminates TLS, leaf certificates are issued
+  and renewed in the `webui` container (`step ca renew`
+  daemon); the renewal credential comes only from the
+  runtime environment.
+- Added OIDC authentication at the OTLP collector: the
+  OTLP receivers require a valid token; telemetry
+  without one is discarded and the calculation continues.
+- Added the database migrations and roles for M11: a
+  one-off `migrate` service (refinery) adds `owner_sub`,
+  `owner_name`, and `status` (`done`/`error`/`timeout`),
+  assigns ownerless legacy entries to `admin`, and adds
+  the history indexes; DB roles are split into migrator
+  (DDL), frontend (read), and backend (write/retention).
 - Human decision (`TASK-25`): the release tag `v0.1.0`
   has been set on `main`. The human acceptance for
   M10 is now complete: `TASK-11` is `Done`,
@@ -162,6 +199,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Changed the WebUI endpoint from `http://localhost:8080`
+  to `https://localhost:8443` (`WEBUI_PORT` default
+  `8443`, TLS terminated by nginx). Inside the container,
+  `8080` remains only for the collector's
+  `/nginx_status` scrape.
 - Completed milestone M2 (concept and requirements documentation)
   via TASK-3 by human decision after reviewing the existing documents;
   corrected the stale milestone table, M0 closing note, and project
@@ -214,6 +256,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed quoting in `scripts/stack-up.sh
+  --init-local-secrets`: generated values are now written
+  with `%q`, so values containing spaces or special
+  characters remain exactly one word when the file is
+  sourced.
 - Confirmed SOAP `202` responses in the frontend client:
   `calc_core::soap::parse_submit_response` now parses
   `SubmitCalculationResponse`, and only HTTP `202` with status

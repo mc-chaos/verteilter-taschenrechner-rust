@@ -6,19 +6,28 @@
 
 | Dienst | Verantwortung | Ports | Netz |
 |---|---|---|---|
-| `webui` | Statische HTML-, CSS- und JavaScript-Oberfläche mit Nginx; einziger Host-Port | `8080` | `edge_net`, `metrics_net` |
-| `frontend` | REST-API, SOAP-Client, Redis-`XREAD`, PostgreSQL-Verlauf und OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net` |
-| `backend` | SOAP-1.1-Server, WSDL, asynchroner Worker und Redis-Publisher | `8001` | `core_net` |
+| `webui` | Statische WebUI mit Nginx; einziger Host-Port, TLS-Terminator | `8443` (TLS), intern `8080` nur Scrape | `edge_net`, `metrics_net`, `auth_net` |
+| `frontend` | REST-API, BFF-Login, SOAP-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
+| `backend` | SOAP-1.1-Server, Token-Prüfung, Worker, Redis-Publisher | `8001` | `core_net`, `auth_net` |
 | `db` | PostgreSQL-Speicher der Berechnungen und Monitoring-Zugriff | `5432` | `core_net` |
 | `mq` | Redis Streams für Ergebnisse und Fehler | `6379` | `core_net` |
-| `otel-collector` | OTLP-Receiver, PostgreSQL-/Redis-/Nginx-Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | `core_net`, `metrics_net` |
+| `otel-collector` | OTLP-Receiver mit OIDC-Auth, Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | `core_net`, `metrics_net`, `auth_net` |
 | `oteltui` | Terminal-Ansicht für Traces, Metriken und Logs | `4317` | `core_net` |
+| `rauthy` | IdP (Login-Seite, OIDC, Rollen und Nutzer) | intern `8443` | `auth_net` |
+| `step-ca` | Dev-CA für TLS-Leafs und interne HTTPS-Strecken | intern `9000` | `auth_net` |
+| `migrate` | Einmaliger Migrationslauf vor Frontend/Backend | — | `core_net` |
 
 Der Rust-Komponentenvertrag und die Crate-Aufteilung stehen in
 [SPECS.md](SPECS.md#11-rust-stack). Der fachliche Vertrag bleibt unabhängig von
 der Implementierung.
 
 ## Datenfluss
+
+Vor der ersten Berechnung läuft die Anmeldung über die
+Rauthy-Seite; das Frontend (BFF) hält die Session im
+`HttpOnly`-Cookie und tauscht das Token für das Backend.
+Jede Komponente prüft empfangene Tokens selbst, das
+Backend erzwingt `owner=sub` serverseitig.
 
 1. WebUI sendet `POST /api/calculate` als JSON an das Frontend.
 2. Frontend validiert Operanden, vergibt eine UUIDv4 und sendet den Auftrag
@@ -28,8 +37,12 @@ der Implementierung.
 4. Worker berechnet das Ergebnis, committet den Datensatz zuerst in PostgreSQL
     und veröffentlicht ihn danach im Redis-Stream.
 5. Frontend wartet mit `XREAD` auf das Stream-Ergebnis und antwortet der WebUI.
-6. Die letzten zehn Datensätze werden unabhängig davon direkt aus PostgreSQL
-    gelesen, sortiert nach `created_at DESC, id DESC`.
+6. Die Historie wird unabhängig davon je Nutzer aus PostgreSQL
+    gelesen: eigene neueste zehn (`user`) beziehungsweise Union der
+    neuesten zehn je Nutzer, höchstens 30 Zeilen (`admin`).
+
+Ein Wartefenster ohne Stream-Ergebnis wird mit Status
+`timeout` persistiert (`504` zur WebUI).
 
 Der Worker erlaubt standardmäßig 16 gleichzeitige Ausführungen und höchstens
 128 angenommene, noch laufende Tasks. Ein volles Pending-Limit führt zu HTTP
@@ -49,8 +62,14 @@ der vollständige SOAP-/WSDL-Vertrag sind in
 [SPECS.md](SPECS.md#3-http-verträge) und
 [SPECS.md](SPECS.md#4-soap-11-vertrag) verbindlich beschrieben.
 
-- REST: `POST /api/calculate`, `GET /api/history`, `GET /api/health`.
+- REST: `POST /api/calculate`, `GET /api/history`,
+  `GET /api/results/{id}` (Fehlschläge einheitlich `404`),
+  `GET /api/health`. Rechnen, Historie und Einzelabruf
+  verlangen eine Session beziehungsweise ein gültiges Token.
 - Liveness: `GET /healthz` auf Frontend und Backend.
+- Auth über Nginx: `/auth/v1/` an Rauthy (Admin-Pfade
+  `403`), `/auth/login`, `/auth/logout`, `/auth/callback`
+  und `/login/oauth2/code/rauthy` an den BFF.
 - Intern SOAP: `POST /ws/calculator`, `GET /ws/calculator.wsdl`.
 - Browser-OTLP: POST-Routen `/otel/v1/traces`, `/otel/v1/metrics`,
   `/otel/v1/logs`.
@@ -63,20 +82,30 @@ mit parserseitiger Ablehnung von `DOCTYPE` und externen Entitäten verarbeitet.
 Die Tabelle `calculations` enthält `id BIGSERIAL`, eindeutige UUID
 `calculation_id`, beide Operanden als `NUMERIC(24, 10)`, Operator als
 `VARCHAR(1)`, Ergebnis als `NUMERIC(36, 10)` und UTC-Zeitstempel
-`TIMESTAMPTZ`. Constraints validieren Operator und Divisor. Der Index
-`idx_calculations_created_at_desc` sortiert nach `created_at DESC, id DESC`.
+`TIMESTAMPTZ`. Constraints validieren Operator und Divisor. Seit
+M11 kommen `owner_sub` (autoritative Identität aus dem Token),
+`owner_name` (nur Anzeige) und `status` (`done`, `error` oder
+`timeout`) hinzu; Schemaänderungen laufen über versionierte
+Migrationen (`services/db/migrations/`), herrenlose Alt-Einträge
+wurden `admin` zugeordnet. Für die Historie gilt der Index
+`(owner_sub, created_at DESC, id DESC)`.
 Das vollständige Schema steht unter [SPECS.md](SPECS.md#postgresql-schema).
 
 ## Container und Betrieb
 
-Der Compose-Stack hat drei Netze: `edge_net` enthält ausschließlich WebUI und
+Der Compose-Stack hat vier Netze: `edge_net` enthält ausschließlich WebUI und
 Frontend; `core_net` enthält Frontend, Backend, Datenbank, Redis, Collector und
 `oteltui`; das interne `metrics_net` (`172.30.77.0/24`) enthält nur WebUI und
 Collector für den `stub_status`-Scrape (`/nginx_status`, nur aus diesem Netz
-erlaubt) und hat keinen Host-Port. Nur Nginx bindet einen
+erlaubt) und hat keinen Host-Port; das interne `auth_net` ohne Host-Port
+enthält `rauthy`, `step-ca`, `webui`, `frontend`, `backend` und
+`otel-collector`. Nur Nginx bindet einen
 Loopback-Host-Port an den Host
-(`WEBUI_PORT` aus `config/local-secrets.conf`, standardmäßig `8080`;
-intern `8080`). Healthchecks,
+(`WEBUI_PORT` aus `config/local-secrets.conf`, standardmäßig `8443`;
+Nginx lauscht intern auf `8443` TLS und zusätzlich auf `8080` nur
+für den Scrape). Die `step-ca` stellt die Leaf-Zertifikate aus;
+der `webui`-Entrypoint erneuert sie per Renewal-Daemon.
+Healthchecks,
 Abhängigkeiten und Härtung: [SPECS.md](SPECS.md#6-container-topologie-und-härtung).
 
 Der Init-Hook `services/db/01-init.sh` läuft nur beim ersten Start auf
@@ -89,8 +118,8 @@ die `pg_otel`-Extension, die Monitoring-Rolle oder ihre
 über TCP fehlschlägt. `--volumes` löscht unter anderem `calc_pgdata`,
 danach startet der Stack mit frischer Datenbank neu.
 
-Die WebUI bleibt unverändert statisch. Nginx reicht nur API- und festgelegte
-OTLP-Pfade an das Frontend weiter; übrige `/otel/`-Pfade erhalten `404`.
+Die WebUI bleibt unverändert statisch. Nginx reicht API-, Auth- und
+festgelegte OTLP-Pfade weiter; übrige `/otel/`-Pfade erhalten `404`.
 
 ## Observability
 
