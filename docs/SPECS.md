@@ -14,9 +14,10 @@ einer Implementierung ist die Abweichung ein Befund, keine stillschweigende
 
 Das Projekt ist ein praxisnahes Referenz- und Testprojekt für
 Multi-Agent-Orchestrierung, Spec-Driven Development, isolierte Git-Worktrees
-und TDD. Fachlich wird ein verteilter Taschenrechner für anonyme Nutzer mit
-getrennten Containern für WebUI, Frontend, Backend, Datenbank und
-Nachrichtenvermittlung entwickelt. Durchgängige OpenTelemetry-Signale machen
+und TDD. Fachlich wird ein verteilter Taschenrechner für authentifizierte
+Nutzer (Rollen `admin` und `user`, Abschnitt 15) mit getrennten Containern
+für WebUI, Frontend, Backend, Datenbank und Nachrichtenvermittlung
+entwickelt. Durchgängige OpenTelemetry-Signale machen
 die Abläufe bis in die Infrastruktur beobachtbar.
 
 Ziele:
@@ -29,8 +30,9 @@ Ziele:
 - Nur die WebUI exponiert einen Host-Port, gebunden an Loopback. `edge_net`
   enthält ausschließlich WebUI und Frontend; Backend, Datenbank, Redis,
   Collector und `otel-tui` sind nicht vom Host erreichbar.
-- Die WebUI zeigt Eingabe und aktuelles Ergebnis oben sowie die zehn neuesten
-  Berechnungen mit Zeitstempel unten.
+- Die WebUI zeigt Eingabe und aktuelles Ergebnis oben sowie je nach Rolle
+  die neuesten eigenen beziehungsweise — für `admin` — die neuesten
+  Einträge je Nutzer mit Zeitstempel unten (Abschnitt 15).
 - Der Rechenpfad ist asynchron: REST/JSON zum Frontend, SOAP 1.1 zum Backend,
   PostgreSQL-Commit vor Redis-Stream und Ergebnisabholung durch das Frontend.
 - Ein korrelierter Trace verknüpft Browser, Nginx, Frontend, SOAP, Backend,
@@ -40,7 +42,6 @@ Ziele:
 
 Nicht-Ziele:
 
-- Authentifizierung, Benutzerkonten und mandantenfähige Verläufe.
 - Freitext-Formeln, Klammern oder Operator-Präzedenz. Eine Anfrage enthält
   genau zwei Operanden und einen Operator aus `+`, `-`, `*`, `/`.
 - Remote-Repository, Pull Request, externe CI-Runner, Cloud- oder
@@ -146,17 +147,32 @@ Fehlerstatus und verifizierte Antworttexte:
 | `504` | Kein Stream-Ergebnis innerhalb des Wartefensters | `Beim Warten auf das Berechnungsergebnis ist eine Zeitüberschreitung aufgetreten.` |
 | `503` | erforderlicher Dienst im Frontend nicht gebunden | `{Dienstname} ist noch nicht bereit.` |
 
+Ein Timeout-Eintrag wird mit Status `timeout` persistiert
+(Abschnitt 5); er ist nur für den einreichenden Nutzer lesbar
+(Abschnitt 15, FR-06).
+
 ### `GET /api/history`
 
-Erfolg: `200 OK`, JSON-Objekt mit genau dem Feld `items`. `items` enthält bis
-zu zehn Datensätze, neueste zuerst, nach `created_at DESC, id DESC` sortiert.
-Jeder Eintrag verwendet dieselbe Feldreihenfolge wie die Erfolgsantwort von
+Erfolg: `200 OK`, JSON-Objekt mit genau dem Feld `items`. Ein Nutzer mit
+Rolle `user` sieht die neuesten 10 eigenen Einträge, neueste zuerst, nach
+`created_at DESC, id DESC` sortiert. Ein Nutzer mit Rolle `admin` sieht die
+Vereinigung der neuesten 10 Einträge je Nutzer, höchstens 30 Zeilen; diese
+Begrenzung gilt nur für die Anzeige, nicht für die Retention. Jeder Eintrag
+verwendet dieselbe Feldreihenfolge wie die Erfolgsantwort von
 `POST /api/calculate`. Die Daten kommen direkt aus PostgreSQL.
 Nicht explizit behandelte Datenbankfehler werden vom Framework behandelt; ein
 projektspezifisches Fehlerformat dafür ist nicht festgelegt.
 
 Wenn der Reader nicht gebunden ist, antwortet der Endpunkt mit `503` und
 `{"detail":"Historien-Reader ist noch nicht bereit."}`.
+
+### `GET /api/results/{id}`
+
+Der eigene Eintrag ist für den einreichenden Nutzer immer lesbar. Fremde
+Einträge mit Status `done` oder `error` sind nur für Nutzer mit Rolle
+`admin` lesbar; fremde Einträge mit Status `timeout` sind nie lesbar, auch
+nicht für `admin`. Jeder Fehlschlag antwortet einheitlich mit `404` und
+offenbart die Existenz des Eintrags nicht (Abschnitt 15, FR-06).
 
 ### `GET /api/health`
 
@@ -188,7 +204,9 @@ Das Frontend bietet `POST /otel/v1/traces`,
 Content-Types sind `application/json` und `application/x-protobuf`; Parameter
 wie `charset` werden toleriert. Der unveränderte Body und Content-Type werden
 an den entsprechenden Collector-Endpunkt weitergereicht; der Collector-Status
-wird übernommen.
+wird übernommen. Der Endpunkt authentifiziert seine Produzenten per OIDC
+(Abschnitt 15, FR-04); Telemetrie ohne gültiges Token wird still verworfen,
+die Berechnung läuft weiter.
 
 | Status | Bedingung | `detail` |
 |---|---|---|
@@ -371,10 +389,23 @@ CREATE TABLE IF NOT EXISTS calculations (
 
 CREATE INDEX IF NOT EXISTS idx_calculations_created_at_desc
     ON calculations (created_at DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_calculations_owner_created_at_desc
+    ON calculations (owner_sub, created_at DESC, id DESC);
 ```
 
 Der Collector verwendet eine separate Monitoring-Rolle mit `pg_monitor`.
 Anwendungsdatensätze werden nur nach fachlicher Validierung gespeichert.
+
+Mit M11 führt `calculations` zusätzlich `owner_sub` als autoritativen
+Subjekt-Claim des einreichenden Nutzers sowie `status` mit den Werten
+`done`, `error` und `timeout` (Abschnitt 15). `owner_name` dient nur der
+Anzeige. Eine `users`-Tabelle gibt es nicht; der IdP ist die Quelle der
+Wahrheit für Konten und Rollen. Herrenlose Alt-Einträge ohne Eigentümer
+werden dem Nutzer `admin` zugeordnet; gelöscht oder verborgen wird nichts.
+Die Retention auf die neuesten 10 gilt nur für die Rolle `user`; Einträge
+von `admin` bleiben ungetrimmt. Wie ein Cleanup-Job ohne `sub` den
+Eigentümer ermittelt, legt das Feinkonzept fest (Abschnitt 13).
 
 ## 6. Container-Topologie und Härtung
 
@@ -387,9 +418,10 @@ Drei isolierte Bridge-Netze:
   `otel-collector` für den `stub_status`-Scrape auf `/nginx_status`;
   kein Host-Port.
 
-Nur `webui` bindet den Host-Port an Loopback: standardmäßig
-`http://localhost:8080`, intern Port `8080`. Andere Container haben keine
-Host-Port-Bindung.
+Nur `webui` bindet den Host-Port an Loopback. Extern endet der Dienst am
+TLS-Endpunkt `https://localhost:8443` (Abschnitt 15, FR-05); nginx
+terminiert TLS und leitet intern an Port `8080` weiter. Andere Container
+haben keine Host-Port-Bindung.
 
 | Dienst | Image/Version gemäß Referenz | Interner Port | Netz | Healthcheck/Abhängigkeiten |
 |---|---|---|---|---|
@@ -537,7 +569,12 @@ Die Oberfläche ist horizontal geteilt:
   Operatorauswahl `+`, `−`, `×`, `÷`, Button „Berechnen“ und
   Ergebnisanzeige „Aktuelles Ergebnis“.
 - Unteres Panel „Letzte 10 Berechnungen“, neueste zuerst, mit Nummer,
-  Zeitpunkt, Rechnung und Ergebnis.
+  Zeitpunkt, Rechnung und Ergebnis. Angezeigt wird je nach Rolle: `user`
+  sieht die neuesten 10 eigenen Einträge; `admin` sieht die Union der
+  neuesten 10 je Nutzer, höchstens 30 Zeilen (nur Anzeige, Abschnitt 3
+  und Abschnitt 15, FR-06).
+- Die Anmeldung erfolgt ausschließlich über die Login-Seite des IdP
+  (Rauthy); die WebUI hat kein eigenes Login-Formular (FR-01).
 - Unter 820 px stapelt das Eingabeformular die Ergebnis-Konsole unter den
   Eingaben; auf schmalen Ansichten werden Tabellenüberschriften ausgeblendet
   und die Historienzeile umgebrochen.
@@ -579,7 +616,8 @@ Zustände und Texte:
 
 ### Nginx-Regeln
 
-- Einziger Host-Port ist Loopback-Port `8080`; Nginx lauscht intern auf `8080`.
+- Einziger Host-Port ist Loopback-Port `8443`; nginx terminiert TLS auf
+  `https://localhost:8443` und lauscht intern auf `8080` (FR-05).
 - `server_tokens off`; Sicherheitsheader: `X-Content-Type-Options`,
   `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` und
   Content-Security-Policy gemäß Referenzkonfiguration.
@@ -601,7 +639,8 @@ Zustände und Texte:
 - Andere Pfade unter `/otel/` liefern `404`, ohne Fallback auf statische
   Auslieferung.
 - `/healthz` antwortet direkt mit `200`, Text `ok`, ohne Access-Log und ohne
-  Tracing.
+  Tracing. Er bleibt wie `/api/health` unauthentifiziert (dokumentierte
+  Ausnahme, FR-05).
 - HTML-Seiten enthalten ein dynamisch eingesetztes W3C-Trace-Metaelement.
   Startseite und `/index.html` sind `no-store`; Assets `no-cache`.
 - Nginx ersetzt im HTML das leere `otel-traceparent`-Metaelement durch
@@ -671,14 +710,15 @@ Qualität, Hook-Hygiene und Secrets wie dort beschrieben.
   XXE-Abwehr; OTel-Helfer; Workergrenzen, Hooks und Doctor.
 - **Integration:** REST → SOAP `202`/Fault → Worker → DB vor Stream;
   WSDL-Vertrag; Erfolg und DB-Fehlerpfad; Stream-Lesen und 60-s-TTL;
-  Top-10-Sortierung; Trace-Korrelation und OTLP-Gateway. Externe Systeme
-  dürfen kontrolliert durch Fakes/Testdouble ersetzt werden, während echte
-  Verträge zwischen Frontend und Backend laufen.
+  per-User-Top-10-Sortierung; Trace-Korrelation und OTLP-Gateway. Externe
+  Systeme dürfen kontrolliert durch Fakes/Testdouble ersetzt werden,
+  während echte Verträge zwischen Frontend und Backend laufen.
 - **End-to-End:** vollständiger Compose-Stack über den einzigen exponierten
-  Port `http://localhost:8080`; `/api/health`, Layout, alle vier Operatoren,
-  mehr als zehn Berechnungen, exakt zehn neueste Einträge und
-  Null-Division-Sperre. Collector muss angenommene Spans, Metrikpunkte und
-  LogRecords melden, keine fehlgeschlagenen Spans.
+  TLS-Endpunkt `https://localhost:8443`; Browser-Login über die IdP-Seite,
+  `/api/health` (unauthentifiziert), Layout, alle vier Operatoren, mehr als
+  zehn Berechnungen je Nutzer, je Nutzer exakt die neuesten eigenen zehn
+  Einträge und Null-Division-Sperre. Collector muss angenommene Spans,
+  Metrikpunkte und LogRecords melden, keine fehlgeschlagenen Spans.
 - **Shell-Tests:** Bats prüft Doctor- und Hook-Verhalten.
 
 Die Rust-Abbildung der Tests muss ihre Ebene und ihren Vertragsumfang
@@ -757,6 +797,8 @@ Verbindliche Entscheidungen:
   sind nicht festgelegt.
 - Werkzeuge und Konfiguration für das Testen der Rust-Containerimages sind
   nicht festgelegt.
+- Wie ein Cleanup-Job ohne `sub` den Eigentümer für die Retention
+  ermittelt, ist nicht festgelegt; das legt das Feinkonzept fest.
 
 ## 14. Quellen
 
@@ -780,3 +822,69 @@ verlinkte Stand in den Abschnitten oben.
   `docs/principles.md`, `docs/security.md`, `docs/quality.md` und
   `tests/**` (ohne Commit-Pin).
 - Rust-Governance und Toolchain: [AGENTS.md](../AGENTS.md).
+- Authentifizierung, Rollen und per-User-Historie:
+  [PDR-002](pdr-0002-auth-rollen-und-per-user-historie.md).
+- Umsetzung über IdP und TLS:
+  [ADR-002](adr-0002-auth-idp-tls.md).
+
+## 15. Authentifizierung, Rollen und per-User-Historie (M11)
+
+Dieser Abschnitt ist normativ und ergänzt die Abschnitte 1, 3, 5, 6
+und 8 um die Entscheidungen aus
+[PDR-002](pdr-0002-auth-rollen-und-per-user-historie.md) und
+[ADR-002](adr-0002-auth-idp-tls.md). Es gibt die Rollen `admin` und
+`user`; die Rollen kommen aus dem Token des IdP (Rauthy).
+Maßgeblich für Berechtigungen ist serverseitig `owner=sub`; einem
+vom Client übermittelten Eigentümer wird nicht vertraut.
+
+- **FR-01 – Anmeldung über den IdP:** Die einzige Login-Seite ist
+  die Seite des IdP (Rauthy); die WebUI hat kein eigenes
+  Login-Formular. Ein BFF im Frontend hält die Session in einem
+  Cookie mit `HttpOnly`, `Secure` und `SameSite`; das Access-Token
+  bleibt nur im Speicher und wird nicht im `localStorage` abgelegt.
+- **FR-02 – Token-Prüfung je Komponente:** Jede Komponente
+  validiert empfangene Tokens selbst: `iss`, `exp`, die eigene
+  `aud` sowie `typ` `at+jwt`. Ein `id_token` wird nie als
+  Bearer-Token akzeptiert.
+- **FR-03 – Rollen und Eigentum:** Es gibt die Rollen `admin` und
+  `user`; sie kommen aus dem Token. `owner=sub` wird serverseitig
+  erzwungen. Service-zu-Service-Aufrufe nutzen `client_credentials`
+  mit je eigenem Client und eigener Audience.
+- **FR-04 – OTLP-Endpunkt:** Der OTLP-Endpunkt authentifiziert
+  seine Produzenten per OIDC. Telemetrie ohne gültiges Token wird
+  still verworfen; die Berechnung läuft weiter.
+- **FR-05 – TLS-Endpunkt und Health-Ausnahme:** Externer Endpunkt
+  ist `https://localhost:8443` mit Leaf-Zertifikaten der
+  `dev-step-ca`; nginx terminiert TLS. `/healthz` und `/api/health`
+  sind als dokumentierte Ausnahme unauthentifiziert.
+- **FR-06 – Per-User-Historie und Einzelzugriff:** Ein Nutzer sieht
+  die neuesten 10 eigenen Einträge; `admin` sieht die Union der
+  neuesten 10 je Nutzer, höchstens 30 Zeilen (nur Anzeige). Die
+  Retention auf die neuesten 10 gilt nur für die Rolle `user`;
+  Einträge von `admin` bleiben ungetrimmt. Wie ein Cleanup-Job ohne
+  `sub` den Eigentümer ermittelt, bleibt Aufgabe des Feinkonzepts.
+  Timeout-Einträge werden mit Status `timeout` persistiert. Bei
+  `GET /api/results/{id}` ist der eigene Eintrag immer lesbar;
+  fremde `done`- und `error`-Einträge nur als `admin`; fremde
+  `timeout`-Einträge nie. Jeder Fehlschlag antwortet mit derselben
+  `404`, ohne die Existenz des Eintrags offenzulegen.
+
+### Akzeptanz zu FR-01 bis FR-06
+
+- Anmeldung ist nur über die IdP-Seite möglich; ohne Session sind
+  weder Rechnen noch Historie verfügbar. (FR-01)
+- Tokens mit falschem `iss`, abgelaufener `exp`, fremder `aud`,
+  falschem `typ` oder als `id_token` werden je Komponente
+  abgelehnt. (FR-02, FR-03)
+- `user` sieht nur die neuesten 10 eigenen Einträge; `admin` sieht
+  aus der Union je Nutzer höchstens 30 Zeilen. (FR-06)
+- Für `user` bleiben nur die neuesten 10 gespeichert; Einträge von
+  `admin` bleiben ungetrimmt. (FR-06)
+- Fremde `timeout`-Einträge sind auch für `admin` nicht lesbar;
+  fremde `done`- und `error`-Einträge nur als `admin`; Fehlschläge
+  sind einheitlich `404`. (FR-06)
+- Telemetrie ohne gültiges Token wird still verworfen, die
+  Berechnung läuft weiter. (FR-04)
+- Der Stack ist extern nur über `https://localhost:8443`
+  erreichbar; `/healthz` und `/api/health` antworten ohne
+  Anmeldung. (FR-05)
