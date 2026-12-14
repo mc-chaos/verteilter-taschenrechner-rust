@@ -6,7 +6,7 @@ use tokio_postgres::NoTls;
 
 use calc_core::otel::{sqlcommenter_comment, TraceParent};
 
-use crate::ports::{HistoryEntry, HistoryError, HistoryReader};
+use crate::ports::{HistoryEntry, HistoryError, HistoryOwner, HistoryReader};
 
 /// SQL für die zehn neuesten Einträge (docs/SPECS.md §3/§5): sortiert nach
 /// `created_at DESC, id DESC`, begrenzt auf zehn Zeilen. `trim_scale`
@@ -16,6 +16,36 @@ trim_scale(operand_a)::text AS operand_a, operator, \
 trim_scale(operand_b)::text AS operand_b, trim_scale(result)::text AS result, \
 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
 FROM calculations ORDER BY created_at DESC, id DESC LIMIT 10";
+
+/// Anzeige-SQL fuer die Rolle `user`: neueste 10 eigene Eintraege
+/// (`owner_sub = $1`, aus dem Token). Siehe `services/db/queries/history_user.sql`
+/// und docs/design-auth.md Abschnitt 10.
+pub const HISTORY_USER_QUERY: &str = "SELECT calculation_id::text, \
+trim_scale(operand_a)::text AS operand_a, operator, \
+trim_scale(operand_b)::text AS operand_b, trim_scale(result)::text AS result, \
+to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+FROM calculations WHERE owner_sub = $1 \
+ORDER BY created_at DESC, id DESC LIMIT 10";
+
+/// Anzeige-SQL fuer die Rolle `admin`: Union der neuesten 10 je Nutzer,
+/// hoechstens 30 Zeilen. Siehe `services/db/queries/history_admin.sql`.
+pub const HISTORY_ADMIN_QUERY: &str = "SELECT calculation_id::text, \
+trim_scale(operand_a)::text AS operand_a, operator, \
+trim_scale(operand_b)::text AS operand_b, trim_scale(result)::text AS result, \
+to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY owner_sub \
+ORDER BY created_at DESC, id DESC) AS rn FROM calculations) AS ranked \
+WHERE rn <= 10 ORDER BY ranked.created_at DESC, ranked.id DESC LIMIT 30";
+
+/// Einzelabruf-SQL: `$1` ist die calculation_id, `$2` der sub aus dem Token,
+/// `$3` die Admin-Rolle. Eigene Eintraege jeder Art sind lesbar; fremde nur
+/// fuer `admin` und nur mit Status `done`/`error` (fremde `timeout` nie).
+pub const RESULT_QUERY: &str = "SELECT calculation_id::text, \
+trim_scale(operand_a)::text AS operand_a, operator, \
+trim_scale(operand_b)::text AS operand_b, trim_scale(result)::text AS result, \
+to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
+FROM calculations WHERE calculation_id = $1::uuid \
+AND (owner_sub = $2 OR ($3 AND status IN ('done', 'error')))";
 
 /// Liest den Verlauf über einen `deadpool-postgres`-Pool.
 pub struct PostgresHistoryReader {
@@ -52,23 +82,101 @@ impl HistoryReader for PostgresHistoryReader {
             HistoryError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
         })?;
         let mut query = String::from(LATEST_QUERY);
-        if let Some(traceparent) = traceparent {
-            query.push(' ');
-            query.push_str(&sqlcommenter_comment(traceparent));
-        }
+        append_trace(&mut query, traceparent);
         let rows = client.query(query.as_str(), &[]).await.map_err(|err| {
             HistoryError::new(format!("Verlauf konnte nicht gelesen werden: {err}"))
         })?;
-        Ok(rows
-            .iter()
-            .map(|row| HistoryEntry {
-                calculation_id: row.get(0),
-                operand_a: row.get(1),
-                operator: row.get(2),
-                operand_b: row.get(3),
-                result: row.get(4),
-                created_at: row.get(5),
-            })
-            .collect())
+        Ok(entries(&rows))
+    }
+
+    async fn latest_for(
+        &self,
+        owner: &HistoryOwner,
+        traceparent: Option<&TraceParent>,
+    ) -> Result<Vec<HistoryEntry>, HistoryError> {
+        let client = self.pool.get().await.map_err(|err| {
+            HistoryError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
+        })?;
+        let rows = if owner.is_admin {
+            let mut query = String::from(HISTORY_ADMIN_QUERY);
+            append_trace(&mut query, traceparent);
+            client.query(query.as_str(), &[]).await
+        } else {
+            let mut query = String::from(HISTORY_USER_QUERY);
+            append_trace(&mut query, traceparent);
+            client.query(query.as_str(), &[&owner.sub]).await
+        }
+        .map_err(|err| HistoryError::new(format!("Verlauf konnte nicht gelesen werden: {err}")))?;
+        Ok(entries(&rows))
+    }
+
+    async fn find_result(
+        &self,
+        calculation_id: &str,
+        owner: &HistoryOwner,
+    ) -> Result<Option<HistoryEntry>, HistoryError> {
+        let client = self.pool.get().await.map_err(|err| {
+            HistoryError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
+        })?;
+        let rows = client
+            .query(
+                RESULT_QUERY,
+                &[&calculation_id, &owner.sub, &owner.is_admin],
+            )
+            .await
+            .map_err(|err| {
+                HistoryError::new(format!("Einzelabruf konnte nicht gelesen werden: {err}"))
+            })?;
+        Ok(entries(&rows).into_iter().next())
+    }
+}
+
+/// Haengt den `traceparent` als SQLCommenter-Kommentar an, falls vorhanden.
+fn append_trace(query: &mut String, traceparent: Option<&TraceParent>) {
+    if let Some(traceparent) = traceparent {
+        query.push(' ');
+        query.push_str(&sqlcommenter_comment(traceparent));
+    }
+}
+
+/// Bildet Zeilen in derselben Spaltenreihenfolge auf Verlaufseintraege ab.
+fn entries(rows: &[tokio_postgres::Row]) -> Vec<HistoryEntry> {
+    rows.iter()
+        .map(|row| HistoryEntry {
+            calculation_id: row.get(0),
+            operand_a: row.get(1),
+            operator: row.get(2),
+            operand_b: row.get(3),
+            result: row.get(4),
+            created_at: row.get(5),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_query_filters_by_owner_and_limits_ten() {
+        assert!(HISTORY_USER_QUERY.contains("owner_sub = $1"));
+        assert!(HISTORY_USER_QUERY.contains("ORDER BY created_at DESC, id DESC"));
+        assert!(HISTORY_USER_QUERY.contains("LIMIT 10"));
+        assert!(!HISTORY_USER_QUERY.contains("LIMIT 30"));
+    }
+
+    #[test]
+    fn admin_query_is_per_owner_union_capped_at_thirty() {
+        assert!(HISTORY_ADMIN_QUERY.contains("PARTITION BY owner_sub"));
+        assert!(HISTORY_ADMIN_QUERY.contains("rn <= 10"));
+        assert!(HISTORY_ADMIN_QUERY.contains("LIMIT 30"));
+    }
+
+    #[test]
+    fn result_query_enforces_owner_and_admin_status_rules() {
+        assert!(RESULT_QUERY.contains("calculation_id = $1::uuid"));
+        assert!(RESULT_QUERY.contains("owner_sub = $2"));
+        assert!(RESULT_QUERY.contains("$3 AND status IN ('done', 'error')"));
+        assert!(!RESULT_QUERY.contains("timeout"));
     }
 }

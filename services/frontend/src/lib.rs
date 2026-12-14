@@ -2,11 +2,13 @@
 //! PostgreSQL-Verlauf, Health und OTLP-Gateway (TASK-17).
 
 pub mod api;
+pub mod auth;
 pub mod config;
 pub mod db_reader;
 pub mod otel;
 pub mod ports;
 pub mod redis_reader;
+pub mod session;
 pub mod soap_client;
 pub mod telemetry;
 
