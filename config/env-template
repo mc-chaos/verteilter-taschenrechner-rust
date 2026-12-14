@@ -35,10 +35,11 @@ RAUTHY_PUB_URL=<RAUTHY_PUB_URL>
 RAUTHY_INTERNAL_URL=<RAUTHY_INTERNAL_URL>
 
 # Verschluesselungsschluessel von Rauthy (0.38.3). Format wie bei
-# `rauthy generate-enc-key`: ENC_KEYS ist genau ein Eintrag
-# "<key_id>/<32-Byte-Schluessel als Standard-Base64>", ENC_KEY_ACTIVE ist
-# dieselbe key_id. Die key_id muss zu ^[a-zA-Z0-9:_-]{2,20}$ passen (z. B.
-# 16 Hex-Zeichen). Mehrere Eintraege lehnt Rauthy 0.38.3 ab. Beide Werte
+# `rauthy generate-enc-key`: ENC_KEYS ist mindestens ein Eintrag
+# "<key_id>/<32-Byte-Schluessel als Standard-Base64>", mehrere durch
+# Leerzeichen getrennt (Rauthy: 'Format: "<id>/<key> <id>/<key>"');
+# ENC_KEY_ACTIVE ist die id des aktiven Eintrags. Die key_id muss zu
+# ^[a-zA-Z0-9:_-]{2,20}$ passen (z. B. 16 Hex-Zeichen). Beide Werte
 # erzeugt scripts/stack-up.sh --init-local-secrets zufaellig; echte Werte
 # stehen nur in config/local-secrets.conf.
 ENC_KEYS=<ENC_KEYS>

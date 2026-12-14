@@ -108,31 +108,44 @@ random_hex() {
 # ENC_KEYS-Schluessel erwartet ("An encryption key must be exactly 32 bytes
 # long"). random_hex liefert 16 Byte und ist dafuer zu kurz.
 random_base64_32() {
+  local key
   if command -v openssl >/dev/null 2>&1; then
-    openssl rand -base64 32 | tr -d '\n'
+    key="$(openssl rand -base64 32 | tr -d '\n')"
   else
-    head -c 32 /dev/urandom | base64 | tr -d '\n'
+    key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
   fi
+  # Kein stiller Fallback: Ein falsch erzeugter Schluessel faellt hier auf,
+  # statt Rauthy spaeter in einen Crash-Loop zu schicken.
+  if [[ ! "${key}" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+    printf 'FEHLER: Erzeugter ENC_KEYS-Schluessel ist kein 32-Byte-Base64.\n' >&2
+    return 1
+  fi
+  printf '%s' "${key}"
 }
 
 # Prueft ENC_KEYS/ENC_KEY_ACTIVE gegen das Format von Rauthy 0.38.3:
-# genau ein Eintrag "<key_id>/<32-Byte-Schluessel als Standard-Base64>",
-# key_id aus ^[a-zA-Z0-9:_-]{2,20}$, aktiv ist dieselbe key_id. Gibt keine
-# Werte aus.
+# mindestens ein Eintrag "<key_id>/<32-Byte-Schluessel als Standard-Base64>",
+# mehrere durch Leerraum getrennt (Rauthy: 'Format: "<id>/<key> <id>/<key>"'),
+# jede key_id aus ^[a-zA-Z0-9:_-]{2,20}$, ENC_KEY_ACTIVE ist eine dieser ids.
+# Gibt keine Werte aus.
 enc_keyring_valid() {
   local keys="${1:-}" active="${2:-}" entry id key
   local -a entries=()
+  local active_found=false
   [[ -n "${keys}" && -n "${active}" ]] || return 1
+  [[ "${active}" =~ ^[A-Za-z0-9:_-]{2,20}$ ]] || return 1
   read -r -a entries <<<"${keys}"
-  ((${#entries[@]} == 1)) || return 1
-  entry="${entries[0]}"
-  [[ "${entry}" == */* ]] || return 1
-  id="${entry%%/*}"
-  key="${entry#*/}"
-  [[ "${id}" =~ ^[A-Za-z0-9:_-]{2,20}$ ]] || return 1
-  # 32 Byte Standard-Base64 sind immer 44 Zeichen mit genau einem '='.
-  [[ "${key}" =~ ^[A-Za-z0-9+/]{43}=$ ]] || return 1
-  [[ "${id}" == "${active}" ]]
+  ((${#entries[@]} >= 1)) || return 1
+  for entry in "${entries[@]}"; do
+    [[ "${entry}" == */* ]] || return 1
+    id="${entry%%/*}"
+    key="${entry#*/}"
+    [[ "${id}" =~ ^[A-Za-z0-9:_-]{2,20}$ ]] || return 1
+    # 32 Byte Standard-Base64 sind immer 44 Zeichen mit genau einem '='.
+    [[ "${key}" =~ ^[A-Za-z0-9+/]{43}=$ ]] || return 1
+    [[ "${id}" == "${active}" ]] && active_found=true
+  done
+  [[ "${active_found}" == true ]]
 }
 
 resolve_loopback() {
@@ -331,7 +344,10 @@ load_secrets() {
       keys+=("${BASH_REMATCH[1]}")
     fi
   done <"${SECRETS_FILE}"
-  while IFS='=' read -r -d '' key value; do
+  # NUL-getrennte Paare statt "key=value": Der Wert kann selbst '=' tragen
+  # (Base64-Padding in ENC_KEYS). Ein IFS='='-Read wuerde das abschliessende
+  # '=' verschlucken und Rauthy mit einem ungueltigen Schluessel starten.
+  while IFS= read -r -d '' key && IFS= read -r -d '' value; do
     if [[ -z "${!key+x}" ]]; then
       printf -v "${key}" '%s' "${value}"
       export "${key?}"
@@ -342,7 +358,7 @@ load_secrets() {
     source "${SECRETS_FILE}"
     set +a
     for key in "${keys[@]}"; do
-      printf '%s=%s\0' "${key}" "${!key}"
+      printf '%s\0%s\0' "${key}" "${!key}"
     done
   )
 }
