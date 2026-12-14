@@ -788,16 +788,16 @@
         "designer": { "model": [{ "id": "opencode/muse-ember-1.1-free", "variant": "high" }] },
         "fixer": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
         "observer": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
-        "paladin": { "model": [{ "id": "opencode-go/beam-contributor", "variant": "high" }] },
-        "documenter": { "model": [{ "id": "opencode-go/beam-contributor", "variant": "high" }] },
+        "paladin": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
+        "documenter": { "model": [{ "id": "opencode/muse-ember-1.1-free", "variant": "high" }] },
         "validator": { "model": [{ "id": "opencode-go/iceman-contributor-free" }] },
         "judge": { "model": [{ "id": "opencode/muse-ember-1.1-free", "variant": "high" }] },
         "skeptic": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
-        "chronicler": { "model": [{ "id": "opencode-go/beam-contributor", "variant": "high" }] },
+        "chronicler": { "model": [{ "id": "opencode/muse-ember-1.1-free", "variant": "high" }] },
         "fast-generic": { "model": [{ "id": "opencode-go/iceman-contributor-free" }] },
         "smith": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
         "prover": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
-        "warden": { "model": [{ "id": "opencode-go/beam-contributor", "variant": "high" }] }
+        "warden": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] }
       }
     }
   },
@@ -877,6 +877,7 @@
         },
         "bash": {
           "*": "deny",
+          "*codemap.mjs*": "allow",
           "*git worktree*": "allow",
           "*git merge*": "allow",
           "*git branch*": "allow",
@@ -892,6 +893,7 @@
         },
         "shell": {
           "*": "deny",
+          "*codemap.mjs*": "allow",
           "*git worktree*": "allow",
           "*git merge*": "allow",
           "*git branch*": "allow",
