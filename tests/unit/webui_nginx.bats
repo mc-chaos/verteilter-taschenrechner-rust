@@ -12,7 +12,11 @@ setup() {
   setup_webui_paths
 }
 
-@test "AC5: Nginx lauscht intern auf 8080" {
+@test "AC5: Nginx lauscht oeffentlich auf 8443 (TLS) und intern auf 8080 (Metriken)" {
+  # Oeffentliche TLS-Endstelle (SPECS §15, docs/fine-concept-auth.md).
+  assert_nginx_matches 'listen[[:space:]]+8443[[:space:]]+ssl' || return 1
+  # Der Klartext-Port 8080 bleibt nur intern fuer den /nginx_status-Scrape
+  # ueber metrics_net erhalten und ist kein Host-Port.
   assert_nginx_matches 'listen[[:space:]]+8080' || return 1
 }
 
@@ -35,8 +39,11 @@ setup() {
   [ -n "$port_line" ] || fail "WebUI hat keine Portfreigabe" || return 1
   grep -qE '(127\.0\.0\.1|LOOPBACK_BIND)' <<<"$port_line" \
     || fail "WebUI-Port ist nicht an Loopback gebunden: $port_line" || return 1
-  grep -qE '(8080\}|8080):8080' <<<"$port_line" \
-    || fail "WebUI-Port ist nicht 8080->8080 gemappt: $port_line" || return 1
+  grep -qE '(8443\}|8443):8443' <<<"$port_line" \
+    || fail "WebUI-Port ist nicht 8443->8443 gemappt: $port_line" || return 1
+  # 8080 ist nur der interne Metrik-Port und darf nicht am Host erscheinen.
+  ! grep -qE ':8080([}"[:space:]]|$)' <<<"$port_line" \
+    || fail "WebUI exponiert den internen Metrik-Port 8080 am Host: $port_line" || return 1
   ! grep -q '0\.0\.0\.0' <<<"$port_line" \
     || fail "WebUI-Port bindet an alle Adressen: $port_line" || return 1
 }
