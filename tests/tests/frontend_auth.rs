@@ -1514,3 +1514,33 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     let err = client.collector_token().await.expect_err("ohne Client-ID Fehler");
     assert!(err.to_string().contains("OIDC_COLLECTOR_CLIENT_ID"));
 }
+
+// ---------------------------------------------------------------------
+// Endpunkt-Defaults (OF-33.9.13)
+// ---------------------------------------------------------------------
+
+/// Ohne gesetzte `OIDC_*_URL`-Variablen leiten alle Endpunkte vom Issuer ab
+/// und tragen das Rauthy-Pfadpraefix `/auth/v1/oidc/...`. Exakte Gleichheit,
+/// damit ein alter Pfad (`/auth/v1/token`) auffliegt.
+#[test]
+fn oidc_endpoint_defaults_use_auth_v1_oidc_paths() {
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+
+    let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
+
+    for (label, actual, suffix) in [
+        ("Authorization", &config.authorization_endpoint, "oidc/authorize"),
+        ("Token", &config.token_endpoint, "oidc/token"),
+        ("Introspektion", &config.introspection_endpoint, "oidc/introspect"),
+        ("Logout", &config.end_session_endpoint, "oidc/logout"),
+    ] {
+        assert_eq!(
+            actual,
+            &format!("{ISSUER}{suffix}"),
+            "{label}-Default muss unter /auth/v1/oidc/ liegen"
+        );
+    }
+}
