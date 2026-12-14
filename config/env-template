@@ -114,3 +114,24 @@ RAUTHY_BOOTSTRAP_API_KEY=<RAUTHY_BOOTSTRAP_API_KEY>
 RAUTHY_ADMIN_EMAIL=<RAUTHY_ADMIN_EMAIL>
 RAUTHY_USER1_EMAIL=<RAUTHY_USER1_EMAIL>
 RAUTHY_USER2_EMAIL=<RAUTHY_USER2_EMAIL>
+
+# Passwoerter der Testnutzer user1/user2. Nur lokal in
+# config/local-secrets.conf setzen, nie versionieren; die Abnahme
+# (tests/e2e) liest sie als RAUTHY_USER1_PASSWORD/RAUTHY_USER2_PASSWORD.
+RAUTHY_USER1_PASSWORD=<RAUTHY_USER1_PASSWORD>
+RAUTHY_USER2_PASSWORD=<RAUTHY_USER2_PASSWORD>
+
+# --- Abnahme (tests/e2e): optionale E2E-Werte ---
+# Alle Angaben sind optional; ein leerer Wert laesst den betroffenen Test
+# sichtbar ueberspringen, statt falsch gruen zu werden. E2E_BASE_URL setzt
+# scripts/run-e2e.sh selbst auf https://localhost:<WEBUI_PORT>.
+E2E_CLIENT_ID=
+E2E_CLIENT_SECRET=
+E2E_SCOPE=
+E2E_IDP_URL=
+E2E_OIDC_ISSUER=
+E2E_TOKEN_ENDPOINT=
+E2E_ADMIN_TOKEN=
+E2E_USER1_TOKEN=
+E2E_USER2_TOKEN=
+E2E_BACKEND_TOKEN=

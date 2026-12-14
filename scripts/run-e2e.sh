@@ -29,6 +29,7 @@ esac
 MAIN_ROOT="$(cd "${COMMON_DIR}/.." && pwd -P)"
 readonly SCRIPT_DIR GIT_ROOT MAIN_ROOT
 readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
+readonly COMPOSE_FILE="${GIT_ROOT}/podman-compose.yml"
 readonly PROJECT_NAME="verteilter-taschenrechner"
 readonly HEALTH_TIMEOUT=60
 
@@ -43,8 +44,9 @@ usage() {
 Verwendung: scripts/run-e2e.sh [--keep-up] [--help]
 
   Raeumt den Compose-Stack inklusive Volumes ab, baut ihn auf, wartet auf
-  /api/health der WebUI (Port aus config/local-secrets.conf, Standard 8080)
-  und auf die Collector-Bereitschaft, fuehrt die Playwright-E2E-Suite auf dem
+  /api/health der WebUI ueber HTTPS (Port aus config/local-secrets.conf,
+  Standard 8443) und auf die Collector-Bereitschaft, fuehrt die
+  Playwright-E2E-Suite auf dem
   Host aus und baut den Stack anschliessend wieder inklusive Volumes ab. Der
   Exit-Code der Suite wird weitergegeben. Gleichzeitige Laeufe werden ueber
   eine Sperre unter tmp/ verhindert.
@@ -129,10 +131,25 @@ fi
 
 # Der WebUI-Port steht in der lokalen Konfiguration (stack-up.sh hat sie
 # sichergestellt); er wird uebernommen, damit die E2E-Pruefung nicht auf einem
-# festen 8080 haengt. Ohne Eintrag bleibt 8080 der Standard.
+# festen Port haengt. Ohne Eintrag bleibt 8443 der Standard (TLS seit M11).
 webui_port="$(sed -n 's/^WEBUI_PORT=//p' "${SECRETS_FILE}" 2>/dev/null | tail -n 1)"
-webui_port="${webui_port:-8080}"
-HEALTH_URL="http://localhost:${webui_port}/api/health"
+webui_port="${webui_port:-8443}"
+BASE_URL="https://localhost:${webui_port}"
+HEALTH_URL="${BASE_URL}/api/health"
+
+# Seit M11 terminiert nginx TLS mit einem Leaf der Dev-CA step-ca. Den Root
+# holen wir wie stack-up.sh aus dem step-ca-Container; ohne ihn schlaegt jeder
+# curl-Versuch fehl. `--insecure` waere ein blinder Fleck und bleibt bewusst
+# ungenutzt.
+compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
+ca_file="${TMPDIR}/step-ca-root.crt"
+rm -f "${ca_file}"
+podman-compose "${compose_args[@]}" exec -T step-ca \
+  cat /home/step/certs/root_ca.crt >"${ca_file}" 2>/dev/null || true
+if [[ ! -s "${ca_file}" ]]; then
+  printf 'FEHLER: step-ca-Root konnte nicht gelesen werden (%s).\n' "${ca_file}" >&2
+  exit 1
+fi
 
 # Auf Erreichbarkeit von ${HEALTH_URL} UND Collector-Bereitschaft warten: ein
 # erreichbarer Stack mit collector_healthy=false wuerde die E2E-Suite ohne
@@ -143,13 +160,14 @@ collector_ready=false
 health_body=""
 while ((SECONDS < deadline)); do
   if health_body="$(curl --fail --silent --show-error --max-time 2 \
-    "${HEALTH_URL}" 2>/dev/null)" \
+    --cacert "${ca_file}" "${HEALTH_URL}" 2>/dev/null)" \
     && [[ "${health_body}" == *'"collector_healthy":true'* ]]; then
     collector_ready=true
     break
   fi
   sleep 2
 done
+rm -f "${ca_file}"
 if [[ "${collector_ready}" != true ]]; then
   printf 'FEHLER: Collector innerhalb von %s s nicht bereit (%s).\n' \
     "${HEALTH_TIMEOUT}" "${HEALTH_URL}" >&2
@@ -188,6 +206,6 @@ fi
 
 # Playwright-Suite auf dem Host (kein npx im Rust-Container).
 cd "${E2E_DIR}"
-E2E_BASE_URL="http://localhost:${webui_port}" \
+E2E_BASE_URL="${BASE_URL}" \
   PLAYWRIGHT_BROWSERS_PATH="${BROWSERS_PATH}" \
   npx playwright test
