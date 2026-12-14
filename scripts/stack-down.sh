@@ -64,13 +64,33 @@ if [[ ! -s "${SECRETS_FILE}" ]]; then
 fi
 set -a
 : "${LOOPBACK_BIND:=127.0.0.1}"
-: "${WEBUI_PORT:=8080}"
+: "${WEBUI_PORT:=8443}"
 : "${POSTGRES_USER:=stack-down}"
 : "${POSTGRES_PASSWORD:=stack-down}"
 : "${POSTGRES_DB:=stack-down}"
 : "${OTEL_MONITOR_USER:=stack-down}"
 : "${OTEL_MONITOR_PASSWORD:=stack-down}"
 : "${REDIS_PASSWORD:=stack-down}"
+# M11: OIDC, Dev-CA und Migrationsrolle; nur zur Interpolation beim Abbau.
+: "${OIDC_ISSUER:=https://stack-down.invalid/auth/v1/}"
+: "${RAUTHY_PUB_URL:=https://stack-down.invalid/auth/v1/}"
+: "${OIDC_JWKS_URL:=https://stack-down.invalid/auth/v1/jwks}"
+: "${OIDC_AUDIENCE_FRONTEND:=stack-down}"
+: "${OIDC_AUDIENCE_BACKEND:=stack-down}"
+: "${OIDC_AUDIENCE_COLLECTOR:=stack-down}"
+: "${OIDC_CLIENT_ID_BFF:=stack-down}"
+: "${OIDC_CLIENT_SECRET_BFF:=stack-down}"
+: "${OIDC_CLIENT_ID_BACKEND:=stack-down}"
+: "${OIDC_CLIENT_SECRET_BACKEND:=stack-down}"
+: "${OIDC_CLIENT_ID_COLLECTOR:=stack-down}"
+: "${OIDC_CLIENT_SECRET_COLLECTOR:=stack-down}"
+: "${SESSION_SECRET:=stack-down}"
+: "${STEP_CA_URL:=https://stack-down.invalid}"
+: "${STEP_CA_PROVISIONER:=stack-down}"
+: "${STEP_CA_PROVISIONER_PASSWORD:=stack-down}"
+: "${STEP_CA_PASSWORD:=stack-down}"
+: "${DB_MIGRATOR_USER:=stack-down}"
+: "${DB_MIGRATOR_PASSWORD:=stack-down}"
 set +a
 
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}" down --remove-orphans)

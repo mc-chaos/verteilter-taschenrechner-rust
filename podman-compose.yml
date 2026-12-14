@@ -28,9 +28,27 @@ networks:
     ipam:
       config:
         - subnet: 172.30.77.0/24
+  # Internes Auth-Netz ohne Host-Port: Rauthy, step-ca, webui, frontend,
+  # backend und otel-collector. edge_net bleibt bei genau zwei Diensten
+  # (webui + frontend); die Zugehoerigkeit ist ein Vorschlag aus
+  # docs/fine-concept-auth.md Abschnitt 2.8 und dort als offen markiert.
+  auth_net:
+    driver: bridge
+    internal: true
 
 volumes:
   calc_pgdata:
+  # Rauthy-Daten (u. a. Admin-Sub): ohne dieses Volume aendert sich die
+  # admin-Sub bei jedem Neuaufbau (docs/fine-concept-auth.md Abschnitt 11.3).
+  rauthy_data:
+  # CA-Material der step-ca (CA-Schluessel, Provisioner, Passwortdatei). Der
+  # CA-Schluessel wird nie versioniert; er liegt nur in diesem Volume.
+  step_ca_data:
+  # Oeffentliches Leaf-Material fuer nginx: Serverzertifikat, privater
+  # Schluessel und die CA-Root zum Vertrauen der internen HTTPS-Strecken.
+  # Der CA-Schluessel gehoert NICHT hierher
+  # (docs/fine-concept-auth.md Abschnitt 5.3).
+  nginx_certs:
 
 services:
   webui:
@@ -38,11 +56,24 @@ services:
       context: ./services/webui
       dockerfile: Containerfile
     user: "101:101"
+    # Nur Loopback; 8443 statt 8080, weil cap_drop ALL privilegierte Ports
+    # verbietet (ADR-002 Entscheidung 2). Der Container lauscht auf 8443 (TLS)
+    # und zusaetzlich auf 8080 (nur /nginx_status fuer den Collector-Scrape).
     ports:
-      - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8080}:8080"
+      - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8443}:8443"
+    environment:
+      # Fuer den Renewal-Daemon im Entrypoint; Werte nur zur Laufzeit.
+      STEP_CA_URL: "${STEP_CA_URL:?STEP_CA_URL fehlt}"
+      STEP_CA_PROVISIONER: "${STEP_CA_PROVISIONER:?STEP_CA_PROVISIONER fehlt}"
+      STEP_CA_PROVISIONER_PASSWORD: "${STEP_CA_PROVISIONER_PASSWORD:?STEP_CA_PROVISIONER_PASSWORD fehlt}"
+    volumes:
+      # Beschreibbar: step erneuert hier Serverzertifikat und Schluessel,
+      # nginx liest sie. Das Root-Dateisystem bleibt schreibgeschuetzt.
+      - nginx_certs:/etc/nginx/tls
     networks:
       - edge_net
       - metrics_net
+      - auth_net
     read_only: true
     tmpfs:
       - /tmp
@@ -53,6 +84,10 @@ services:
     depends_on:
       frontend:
         condition: service_healthy
+      step-ca:
+        condition: service_started
+      rauthy:
+        condition: service_started
     restart: unless-stopped
 
   frontend:
@@ -69,9 +104,23 @@ services:
       database_url: "postgres://${POSTGRES_USER:?POSTGRES_USER fehlt}:\
         ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
       redis_url: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD fehlt}@mq:6379"
+      # OIDC/BFF (Namen aus config/env-template, Werte aus
+      # config/local-secrets.conf). Das Frontend prueft Tokens selbst und
+      # fuehrt Login, Token-Exchange und den Collector-Abruf aus.
+      OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
+      OIDC_JWKS_URL: "${OIDC_JWKS_URL:?OIDC_JWKS_URL fehlt}"
+      OIDC_AUDIENCE: "${OIDC_AUDIENCE_FRONTEND:?OIDC_AUDIENCE_FRONTEND fehlt}"
+      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID_BFF:?OIDC_CLIENT_ID_BFF fehlt}"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_BFF:?OIDC_CLIENT_SECRET_BFF fehlt}"
+      OIDC_BACKEND_CLIENT_ID: "${OIDC_CLIENT_ID_BACKEND:?OIDC_CLIENT_ID_BACKEND fehlt}"
+      OIDC_BACKEND_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_BACKEND:?OIDC_CLIENT_SECRET_BACKEND fehlt}"
+      OIDC_COLLECTOR_CLIENT_ID: "${OIDC_CLIENT_ID_COLLECTOR:?OIDC_CLIENT_ID_COLLECTOR fehlt}"
+      OIDC_COLLECTOR_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_COLLECTOR:?OIDC_CLIENT_SECRET_COLLECTOR fehlt}"
+      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET fehlt}"
     networks:
       - edge_net
       - core_net
+      - auth_net
     read_only: true
     tmpfs:
       - /tmp
@@ -96,6 +145,12 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+      # Erst nach erfolgreichem Migrationslauf starten (Vorschlag aus
+      # docs/fine-concept-auth.md Abschnitt 2.7).
+      migrate:
+        condition: service_completed_successfully
+      rauthy:
+        condition: service_started
     restart: unless-stopped
 
   backend:
@@ -109,8 +164,17 @@ services:
       database_url: "postgres://${POSTGRES_USER:?POSTGRES_USER fehlt}:\
         ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
       redis_url: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD fehlt}@mq:6379"
+      # Das Backend prueft Tokens selbst (iss, exp, eigene aud, typ) und
+      # setzt owner serverseitig auf sub (ADR-002 Entscheidung 4).
+      OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
+      OIDC_JWKS_URL: "${OIDC_JWKS_URL:?OIDC_JWKS_URL fehlt}"
+      OIDC_AUDIENCE: "${OIDC_AUDIENCE_BACKEND:?OIDC_AUDIENCE_BACKEND fehlt}"
+      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID_BACKEND:?OIDC_CLIENT_ID_BACKEND fehlt}"
+      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_BACKEND:?OIDC_CLIENT_SECRET_BACKEND fehlt}"
+      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET fehlt}"
     networks:
       - core_net
+      - auth_net
     read_only: true
     tmpfs:
       - /tmp
@@ -132,6 +196,10 @@ services:
       mq:
         condition: service_healthy
       otel-collector:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+      rauthy:
         condition: service_started
     restart: unless-stopped
 
@@ -225,12 +293,18 @@ services:
       OTEL_MONITOR_USER: "${OTEL_MONITOR_USER:?OTEL_MONITOR_USER fehlt}"
       OTEL_MONITOR_PASSWORD: "${OTEL_MONITOR_PASSWORD:?OTEL_MONITOR_PASSWORD fehlt}"
       REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD fehlt}"
+      # OIDC-Auth der OTLP-Receiver gegen das IdP-JWKS (ADR-002
+      # Entscheidung 6). Die oidc-Extension ist in Collector Contrib 0.114.0
+      # enthalten; geprueft mit `otelcol-contrib components`.
+      OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
+      OIDC_AUDIENCE_COLLECTOR: "${OIDC_AUDIENCE_COLLECTOR:?OIDC_AUDIENCE_COLLECTOR fehlt}"
     volumes:
       - ./services/otel:/etc/otelcol-contrib:ro,Z
       - ./services/otel/runtime/otel-collector-overlay.yaml:/etc/otelcol-runtime/otel-collector-overlay.yaml:ro,Z
     networks:
       - core_net
       - metrics_net
+      - auth_net
     read_only: true
     cap_drop:
       - ALL
@@ -242,6 +316,8 @@ services:
       mq:
         condition: service_healthy
       oteltui:
+        condition: service_started
+      rauthy:
         condition: service_started
     restart: unless-stopped
 
@@ -260,4 +336,92 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    restart: unless-stopped
+
+  # Einmaliger Migrationslauf (refinery) mit der Migrator-Rolle. Das
+  # Subkommando `migrate` im Backend-Image ist der Vertrag mit der
+  # Smith-Lane; der Dienst endet mit seinem Exit-Code und wird nicht neu
+  # gestartet (ADR-002 Entscheidung 8, docs/fine-concept-auth.md 2.6).
+  migrate:
+    build:
+      context: .
+      dockerfile: services/backend/Containerfile
+    user: "10001:10001"
+    command:
+      - migrate
+    environment:
+      database_url: "postgres://${DB_MIGRATOR_USER:?DB_MIGRATOR_USER fehlt}:\
+        ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
+    networks:
+      - core_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  # Dev-CA fuer die internen HTTPS-Strecken und das nginx-Leaf-Zertifikat.
+  # Der JWK-Provisioner wird ohne ACME angelegt
+  # (ADR-002 Entscheidung 7, PDR-002 D7).
+  step-ca:
+    image: docker.io/smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270
+    environment:
+      # Das offizielle Image initialisiert die CA beim ersten Start aus
+      # DOCKER_STEPCA_INIT_*; die Passwortdatei liegt danach unter
+      # /home/step/secrets/password im CA-Volume.
+      DOCKER_STEPCA_INIT_NAME: "${STEP_CA_NAME:-Rechner Dev CA}"
+      DOCKER_STEPCA_INIT_DNS_NAMES: "localhost,webui,rauthy,step-ca"
+      DOCKER_STEPCA_INIT_ADDRESS: ":9000"
+      DOCKER_STEPCA_INIT_ACME: "false"
+      DOCKER_STEPCA_INIT_PROVISIONER_NAME: "${STEP_CA_PROVISIONER:?STEP_CA_PROVISIONER fehlt}"
+      DOCKER_STEPCA_INIT_PASSWORD: "${STEP_CA_PASSWORD:?STEP_CA_PASSWORD fehlt}"
+    volumes:
+      - step_ca_data:/home/step
+    networks:
+      - auth_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Kein Healthcheck: Das Image garantiert weder curl noch wget im
+    # Laufzeitbild; ein Check auf ein nicht garantiertes Werkzeug waere
+    # unzuverlaessig. Abhaengige Dienste warten auf service_started.
+    restart: unless-stopped
+
+  # Identitaetsanbieter (Rauthy 0.38.3, per Digest gepinnt). Erreichbar nur
+  # intern und ueber nginx (Login-UI/OIDC); Admin-Pfade sperrt nginx mit 403.
+  rauthy:
+    image: ghcr.io/sebadob/rauthy:0.38.3@sha256:f49977b946078400e6e112cfea020d4d242b8fa6f99661dd7e9eef63cf36f69d
+    user: "10001:10001"
+    environment:
+      PUB_URL: "${RAUTHY_PUB_URL:?RAUTHY_PUB_URL fehlt}"
+      # OFFEN: Die Rauthy-Variablen fuer internes TLS (step-ca-Zertifikat),
+      # Datenbank und Verschluesselungsschluessel sind gegen 0.38.3 zu
+      # verifizieren (docs/fine-concept-auth.md Abschnitt 13). Werte gehoeren
+      # ausschliesslich in config/local-secrets.conf.
+    volumes:
+      - rauthy_data:/app/data
+    networks:
+      - auth_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      step-ca:
+        condition: service_started
+    # Kein Healthcheck: Das distroless-Image (Entrypoint /app/rauthy) hat
+    # keine garantierte Shell und damit kein CMD-SHELL-Werkzeug.
     restart: unless-stopped

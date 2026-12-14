@@ -19,8 +19,14 @@ receivers:
     protocols:
       grpc:
         endpoint: 0.0.0.0:4317
+        # Jeder OTLP-Aufruf wird per OIDC authentifiziert (ADR-002
+        # Entscheidung 6); ungueltige Tokens werden still verworfen.
+        auth:
+          authenticator: oidc
       http:
         endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: oidc
 
   postgresql:
     endpoint: db:5432
@@ -111,12 +117,20 @@ extensions:
   health_check:
     endpoint: 0.0.0.0:13133
 
+  # OIDC-Authenticator der OTLP-Receiver. Die oidc-Extension ist in
+  # Collector Contrib 0.114.0 enthalten (geprueft mit `components`); die
+  # Felder issuer_url und audience sind mit `validate` geprueft.
+  oidc:
+    issuer_url: ${env:OIDC_ISSUER}
+    audience: ${env:OIDC_AUDIENCE_COLLECTOR}
+
 service:
   telemetry:
     metrics:
       address: 0.0.0.0:8888
   extensions:
     - health_check
+    - oidc
   pipelines:
     traces:
       receivers:

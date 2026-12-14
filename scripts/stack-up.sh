@@ -6,7 +6,8 @@
 # Startet den kompletten Podman-Compose-Stack. Ohne gueltige lokale
 # Konfiguration bricht das Skript fail-fast ab; mit --init-local-secrets werden
 # zufaellige lokale Passwoerter unter config/local-secrets.conf (chmod 600)
-# erzeugt. Anschliessend wird bis zu 90 Sekunden auf /api/health gewartet.
+# erzeugt. Anschliessend wird bis zu 90 Sekunden auf /api/health ueber HTTPS
+# (mit der step-ca-Root) gewartet.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -116,7 +117,7 @@ init_local_secrets() {
   local loopback
   loopback="$(resolve_loopback)"
 
-  # Reihenfolge wie in config/env-template; genau diese acht Schluessel.
+  # Reihenfolge wie in config/env-template; alle dort gelisteten Schluessel.
   local -a secret_keys
   secret_keys=(
     LOOPBACK_BIND
@@ -127,17 +128,77 @@ init_local_secrets() {
     OTEL_MONITOR_USER
     OTEL_MONITOR_PASSWORD
     REDIS_PASSWORD
+    OIDC_ISSUER
+    RAUTHY_PUB_URL
+    RAUTHY_INTERNAL_URL
+    OIDC_JWKS_URL
+    OIDC_AUDIENCE_FRONTEND
+    OIDC_AUDIENCE_BACKEND
+    OIDC_AUDIENCE_COLLECTOR
+    OIDC_CLIENT_ID_BFF
+    OIDC_CLIENT_SECRET_BFF
+    OIDC_CLIENT_ID_BACKEND
+    OIDC_CLIENT_SECRET_BACKEND
+    OIDC_CLIENT_ID_OPERATOR
+    OIDC_CLIENT_SECRET_OPERATOR
+    OIDC_CLIENT_ID_COLLECTOR
+    OIDC_CLIENT_SECRET_COLLECTOR
+    SESSION_SECRET
+    STEP_CA_NAME
+    STEP_CA_URL
+    STEP_CA_PROVISIONER
+    STEP_CA_PROVISIONER_PASSWORD
+    STEP_CA_PASSWORD
+    DB_MIGRATOR_USER
+    DB_MIGRATOR_PASSWORD
+    DB_FRONTEND_USER
+    DB_FRONTEND_PASSWORD
+    DB_BACKEND_USER
+    DB_BACKEND_PASSWORD
+    RAUTHY_ADMIN_USER
+    RAUTHY_ADMIN_PASSWORD
+    RAUTHY_DB_PASSWORD
   )
 
   declare -A secret_values
   secret_values[LOOPBACK_BIND]="${loopback}"
-  secret_values[WEBUI_PORT]="8080"
+  secret_values[WEBUI_PORT]="8443"
   secret_values[POSTGRES_USER]="calculator"
   secret_values[POSTGRES_PASSWORD]="$(random_hex)"
   secret_values[POSTGRES_DB]="calculator"
   secret_values[OTEL_MONITOR_USER]="otel_monitor"
   secret_values[OTEL_MONITOR_PASSWORD]="$(random_hex)"
   secret_values[REDIS_PASSWORD]="$(random_hex)"
+  secret_values[OIDC_ISSUER]="https://localhost:8443/auth/v1/"
+  secret_values[RAUTHY_PUB_URL]="https://localhost:8443/auth/v1/"
+  secret_values[RAUTHY_INTERNAL_URL]="https://rauthy:8443"
+  secret_values[OIDC_JWKS_URL]="https://localhost:8443/auth/v1/jwks"
+  secret_values[OIDC_AUDIENCE_FRONTEND]="frontend"
+  secret_values[OIDC_AUDIENCE_BACKEND]="backend"
+  secret_values[OIDC_AUDIENCE_COLLECTOR]="otlp-collector"
+  secret_values[OIDC_CLIENT_ID_BFF]="bff"
+  secret_values[OIDC_CLIENT_SECRET_BFF]="$(random_hex)"
+  secret_values[OIDC_CLIENT_ID_BACKEND]="backend"
+  secret_values[OIDC_CLIENT_SECRET_BACKEND]="$(random_hex)"
+  secret_values[OIDC_CLIENT_ID_OPERATOR]="operator"
+  secret_values[OIDC_CLIENT_SECRET_OPERATOR]="$(random_hex)"
+  secret_values[OIDC_CLIENT_ID_COLLECTOR]="collector"
+  secret_values[OIDC_CLIENT_SECRET_COLLECTOR]="$(random_hex)"
+  secret_values[SESSION_SECRET]="$(random_hex)"
+  secret_values[STEP_CA_NAME]="Rechner Dev CA"
+  secret_values[STEP_CA_URL]="https://step-ca:9000"
+  secret_values[STEP_CA_PROVISIONER]="rechner-jwk"
+  secret_values[STEP_CA_PROVISIONER_PASSWORD]="$(random_hex)"
+  secret_values[STEP_CA_PASSWORD]="$(random_hex)"
+  secret_values[DB_MIGRATOR_USER]="migrator"
+  secret_values[DB_MIGRATOR_PASSWORD]="$(random_hex)"
+  secret_values[DB_FRONTEND_USER]="frontend_app"
+  secret_values[DB_FRONTEND_PASSWORD]="$(random_hex)"
+  secret_values[DB_BACKEND_USER]="backend_app"
+  secret_values[DB_BACKEND_PASSWORD]="$(random_hex)"
+  secret_values[RAUTHY_ADMIN_USER]="admin"
+  secret_values[RAUTHY_ADMIN_PASSWORD]="$(random_hex)"
+  secret_values[RAUTHY_DB_PASSWORD]="$(random_hex)"
 
   local key
   for key in "${secret_keys[@]}"; do
@@ -172,6 +233,9 @@ set -a
 source "${SECRETS_FILE}"
 set +a
 
+# Pflichtschluessel: LOOPBACK_BIND und WEBUI_PORT braucht das Skript selbst
+# (Loopback-Guard, Health-URL); alle uebrigen sind die ${VAR:?}-Variablen aus
+# podman-compose.yml.
 required_keys=(
   LOOPBACK_BIND
   WEBUI_PORT
@@ -181,6 +245,25 @@ required_keys=(
   OTEL_MONITOR_USER
   OTEL_MONITOR_PASSWORD
   REDIS_PASSWORD
+  OIDC_ISSUER
+  OIDC_JWKS_URL
+  OIDC_AUDIENCE_FRONTEND
+  OIDC_AUDIENCE_BACKEND
+  OIDC_AUDIENCE_COLLECTOR
+  OIDC_CLIENT_ID_BFF
+  OIDC_CLIENT_SECRET_BFF
+  OIDC_CLIENT_ID_BACKEND
+  OIDC_CLIENT_SECRET_BACKEND
+  OIDC_CLIENT_ID_COLLECTOR
+  OIDC_CLIENT_SECRET_COLLECTOR
+  SESSION_SECRET
+  STEP_CA_URL
+  STEP_CA_PROVISIONER
+  STEP_CA_PROVISIONER_PASSWORD
+  STEP_CA_PASSWORD
+  DB_MIGRATOR_USER
+  DB_MIGRATOR_PASSWORD
+  RAUTHY_PUB_URL
 )
 for key in "${required_keys[@]}"; do
   if [[ -z "${!key:-}" ]]; then
@@ -215,21 +298,32 @@ fi
 printf 'Starte Stack mit podman-compose (Projekt %s) ...\n' "${PROJECT_NAME}"
 podman-compose "${compose_args[@]}" up -d --build
 
-printf 'Warte bis zu %s s auf http://localhost:%s/api/health ...\n' \
-  "${health_timeout}" "${WEBUI_PORT}"
+health_url="https://localhost:${WEBUI_PORT}/api/health"
+# Die TLS-Endstelle ist mit der step-ca signiert; ohne deren Root schlaegt
+# jeder curl-Versuch fehl. Der Root wird aus dem CA-Volume gelesen und bei
+# jedem Versuch erneuert, weil die CA beim ersten Start erst entsteht.
+ca_file="${TMPDIR}/step-ca-root.crt"
+rm -f "${ca_file}"
+
+printf 'Warte bis zu %s s auf %s ...\n' "${health_timeout}" "${health_url}"
 deadline=$((SECONDS + health_timeout))
 health_ok=false
 while ((SECONDS < deadline)); do
-  if curl --fail --silent --show-error --max-time 2 \
-    "http://localhost:${WEBUI_PORT}/api/health" >/dev/null 2>&1; then
+  if podman-compose "${compose_args[@]}" exec -T step-ca \
+    cat /home/step/certs/root_ca.crt >"${ca_file}" 2>/dev/null &&
+    [[ -s "${ca_file}" ]] &&
+    curl --fail --silent --show-error --max-time 2 \
+      --cacert "${ca_file}" "${health_url}" >/dev/null 2>&1; then
     health_ok=true
     break
   fi
   sleep 2
 done
+rm -f "${ca_file}"
 
 if [[ "${health_ok}" != true ]]; then
   printf 'FEHLER: Stack wurde innerhalb von %s s nicht bereit.\n' "${health_timeout}" >&2
+  printf 'Pruefe auch die step-ca-Root (/home/step/certs/root_ca.crt) und das nginx-Leaf-Zertifikat.\n' >&2
   podman-compose "${compose_args[@]}" ps >&2 || true
   podman-compose "${compose_args[@]}" logs --tail=60 >&2 || true
   exit 1
@@ -274,6 +368,6 @@ if [[ "${login_ok}" != true ]]; then
   exit 1
 fi
 
-printf 'Stack ist bereit: http://localhost:%s\n' "${WEBUI_PORT}"
+printf 'Stack ist bereit: https://localhost:%s\n' "${WEBUI_PORT}"
 podman-compose "${compose_args[@]}" ps
 exit 0
