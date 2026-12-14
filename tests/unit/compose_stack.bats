@@ -301,18 +301,22 @@ setup() {
     || return 1
   assert_compose_value services.frontend.environment.OIDC_AUTHORIZE_URL \
     '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize' || return 1
+  # Die Redirect-URIs leiten sich aus WEBUI_PORT ab, statt fest auf 8443
+  # verdrahtet zu sein: Ein anderer Port muss Frontend-Callback und
+  # Rauthy-Registrierung (scripts/rauthy-bootstrap.sh, PUBLIC_ORIGIN)
+  # zusammenhalten. Der :?-Guard bricht ohne WEBUI_PORT ab, statt still 8443
+  # anzunehmen.
+  assert_compose_value services.frontend.environment.OIDC_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/login/oauth2/code/rauthy' \
+    || return 1
+  assert_compose_value services.frontend.environment.OIDC_POST_LOGOUT_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/' || return 1
   assert_compose_value services.frontend.environment.OIDC_TOKEN_URL \
     '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/token' || return 1
   assert_compose_value services.frontend.environment.OIDC_INTROSPECTION_URL \
     '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/introspect' || return 1
   assert_compose_value services.frontend.environment.OIDC_END_SESSION_URL \
     '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/logout' || return 1
-  # Redirect-Ziele liegen ausserhalb von /auth/v1 und kommen aus der
-  # oeffentlichen Origin host:port (RAUTHY_PUB_URL).
-  assert_compose_value services.frontend.environment.OIDC_REDIRECT_URI \
-    'https://${RAUTHY_PUB_URL:?RAUTHY_PUB_URL fehlt}/login/oauth2/code/rauthy' || return 1
-  assert_compose_value services.frontend.environment.OIDC_POST_LOGOUT_REDIRECT_URI \
-    'https://${RAUTHY_PUB_URL:?RAUTHY_PUB_URL fehlt}/' || return 1
   assert_compose_value services.backend.environment.OIDC_AUTHORIZE_URL \
     '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize' || return 1
   assert_compose_value services.backend.environment.OIDC_JWKS_URL \
