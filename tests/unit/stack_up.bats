@@ -83,15 +83,48 @@ SH
   printf 'services: {}\n' >"$FAKE/podman-compose.yml"
   # Kein Debug-Exporter: stack-up.sh setzt keine Pasta-Option.
   printf 'receivers:\n  otlp:\n' >"$FAKE/services/otel/otel-collector-config.yaml"
+  # Vollstaendige Pflichtvariablen aus config/env-template: sonst bricht
+  # stack-up.sh schon an einer fehlenden Variable ab und der Test prueft
+  # nicht mehr seine eigentliche Aussage (DB-Zustand, Login, Mitgliedschaft).
   cat >"$FAKE/config/local-secrets.conf" <<'CONF'
 LOOPBACK_BIND=127.0.0.1
-WEBUI_PORT=8080
+WEBUI_PORT=8443
 POSTGRES_USER=calculator
 POSTGRES_PASSWORD=dummy
 POSTGRES_DB=calculator
 OTEL_MONITOR_USER=otel_monitor
 OTEL_MONITOR_PASSWORD=dummy
 REDIS_PASSWORD=dummy
+OIDC_ISSUER=https://localhost:8443/auth/v1/
+RAUTHY_PUB_URL=https://localhost:8443/auth/v1/
+RAUTHY_INTERNAL_URL=https://rauthy:8443
+OIDC_JWKS_URL=https://localhost:8443/auth/v1/jwks
+OIDC_AUDIENCE_FRONTEND=frontend
+OIDC_AUDIENCE_BACKEND=backend
+OIDC_AUDIENCE_COLLECTOR=otlp-collector
+OIDC_CLIENT_ID_BFF=bff
+OIDC_CLIENT_SECRET_BFF=dummy
+OIDC_CLIENT_ID_BACKEND=backend
+OIDC_CLIENT_SECRET_BACKEND=dummy
+OIDC_CLIENT_ID_OPERATOR=operator
+OIDC_CLIENT_SECRET_OPERATOR=dummy
+OIDC_CLIENT_ID_COLLECTOR=collector
+OIDC_CLIENT_SECRET_COLLECTOR=dummy
+SESSION_SECRET=dummy
+STEP_CA_NAME=Rechner-Dev-CA
+STEP_CA_URL=https://step-ca:9000
+STEP_CA_PROVISIONER=rechner-jwk
+STEP_CA_PROVISIONER_PASSWORD=dummy
+STEP_CA_PASSWORD=dummy
+DB_MIGRATOR_USER=migrator
+DB_MIGRATOR_PASSWORD=dummy
+DB_FRONTEND_USER=frontend_app
+DB_FRONTEND_PASSWORD=dummy
+DB_BACKEND_USER=backend_app
+DB_BACKEND_PASSWORD=dummy
+RAUTHY_ADMIN_USER=admin
+RAUTHY_ADMIN_PASSWORD=dummy
+RAUTHY_DB_PASSWORD=dummy
 CONF
 }
 
