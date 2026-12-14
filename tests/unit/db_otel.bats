@@ -22,9 +22,10 @@ setup() {
 
 @test "M6-T7: Init-Skript aktiviert die pg_otel-Extension (SPECS:390)" {
   required_file "$INIT" || return 1
-  # Positivbeleg fuer den Dateiinhalt: ohne diese Zeile ist die Datei
-  # falsch verdrahtet und der folgende Befund waere irrefuehrend.
-  assert_file_matches "$INIT" 'CREATE TABLE IF NOT EXISTS calculations' || return 1
+  # Verankert am Zeilenanfang: eine auskommentierte Zeile erfuellt das nicht.
+  # Das Tabellenschema gehoert seit M11 den Migrationen
+  # (services/db/migrations/V1__calculations_owner_status.sql) und wird in
+  # db_migrations.bats geprueft, nicht mehr hier.
   assert_file_matches "$INIT" '^[[:space:]]*CREATE EXTENSION IF NOT EXISTS pg_otel;' \
     || return 1
 }
