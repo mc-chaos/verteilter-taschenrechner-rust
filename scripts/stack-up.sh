@@ -513,18 +513,37 @@ if [[ "${ca_ready}" != true ]]; then
 fi
 
 printf 'Verteile CA-Root und stelle Rauthy-Leaf aus ...\n'
+# Alle CA-Verteilungs-Aufrufe laufen als uid 1000, der Eigentuemer von
+# /home/step (step_ca_data) und von step_ca_root/rauthy_tls. Als Root
+# scheitert schon das Lesen von /home/step/certs/root_ca.crt: cap_drop ALL
+# entfernt CAP_DAC_OVERRIDE, und die Datei gehoert step (uid 1000).
+# Kein chmod/chown als Root und keine zusaetzliche Capability: geschrieben
+# wird mit cat/mkdir in Verzeichnisse, die dem aufrufenden Benutzer gehoeren.
+# nginx_certs wird beim Start des step-ca-Containers auf dessen Benutzer
+# (uid 1000) umgehaengt; sobald webui startet, setzt Podman das
+# Volume-Wurzelverzeichnis auf uid 101. Das fruehere `chmod a+rwx` ist damit
+# unnoetig. Bereits vorhandene Dateien bleiben Eigentum von uid 1000 und sind
+# mit 0644 fuer webui/rauthy lesbar.
+#
 # STEP_CA_PROVISIONER_PASSWORD geht ueber stdin statt als `-e NAME=Wert` in
 # die Kommandozeile: ein expliziter Wert stuende sonst in der Prozessliste.
 # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
 if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
-  podman-compose "${compose_args[@]}" exec -T -u 0 \
+  podman-compose "${compose_args[@]}" exec -T -u 1000 \
   -e STEP_CA_PROVISIONER="${STEP_CA_PROVISIONER}" step-ca bash -c '
     set -euo pipefail
     root=/home/step/certs/root_ca.crt
-    install -d -m 0755 /nginx-certs
-    install -m 0644 "${root}" /nginx-certs/ca.crt
-    # webui laeuft als uid 101 und schreibt dort tls.crt/tls.key.
-    chmod a+rwx /nginx-certs
+    mkdir -p /nginx-certs
+    # Auf einem bereits von webui (uid 101) uebernommenen Volume ist das
+    # Wurzelverzeichnis nicht mehr beschreibbar. Ist die vorhandene Root
+    # identisch, ist nichts zu tun.
+    current=""
+    if [ -r /nginx-certs/ca.crt ]; then
+      current="$(cat /nginx-certs/ca.crt)"
+    fi
+    if [ "${current}" != "$(cat "${root}")" ]; then
+      (umask 022; cat "${root}" > /nginx-certs/ca.crt)
+    fi
     mkdir -p /rauthy-tls
     key_name=tls
     key_name="${key_name}.key"
@@ -539,8 +558,8 @@ if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
         --provisioner-password-file "${pw}" \
         --password-file "${pw}" \
         --san rauthy --san localhost
-      install -m 0644 /tmp/rauthy-leaf-cert "/rauthy-tls/tls.crt"
-      install -m 0644 /tmp/rauthy-leaf-key "/rauthy-tls/${key_name}"
+      (umask 022; cat /tmp/rauthy-leaf-cert > "/rauthy-tls/tls.crt")
+      (umask 022; cat /tmp/rauthy-leaf-key > "/rauthy-tls/${key_name}")
       rm -f "${pw}" /tmp/rauthy-leaf-cert /tmp/rauthy-leaf-key
     fi
   '
