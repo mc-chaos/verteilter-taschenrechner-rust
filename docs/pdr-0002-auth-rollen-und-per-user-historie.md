@@ -122,14 +122,17 @@ eigene, fremde und herrenlose Einträge eindeutig.
 - Falsche Rollenzuordnung in D1 würde die Sichtregeln
   D2 und D3 aushebeln.
 
-## Offener Punkt
+## Klärung des offenen Punkts
 
-Die Buchstaben C1/C2/C3 aus der Aufgabenbeschreibung
-(„C1 = B; C2 = C; C3 = B") passen laut Schwesterprojekt
-`Verteilter-Taschenrechner-Java` nicht zu ihrem Stand —
-dort gehören die Buchstaben zu den Fragen Q1–Q4. Die
-inhaltlichen Entscheidungen D2 bis D5 sind konsistent;
-die Buchstaben-Zuordnung wird mit dem Menschen geklärt.
+Die Buchstaben gehören zu den Fragen Q1–Q4; je Frage ist
+Option A gewählt. Die Kennzeichnungen C1–C4 sind keine
+Antwortoptionen, sondern Devil-Gate-Bedingungen mit
+jeweils getroffener Entscheidung (siehe D2 bis D5). Die
+Entscheidungen D2 bis D5 entsprechen dem PDR-001-Auszug
+des Schwesterprojekts `Verteilter-Taschenrechner-Java`.
+Die Umsetzung der Entscheidungen steht in
+[adr-0002-auth-idp-tls.md](adr-0002-auth-idp-tls.md)
+(`TASK-33.4`).
 
 ## Referenzen
 
