@@ -180,6 +180,14 @@ Das Gateway liest Health- und Prometheus-Status parallel. Payloads über
 262144 Byte beantwortet das Frontend mit `413` und der wörtlichen Meldung
 `OTLP-Payload überschreitet das Limit von 262144 Bytes.`
 
+Seit M11 verlangen die OTLP-Receiver (gRPC und HTTP) des
+Collectors eine OIDC-Authentifizierung gegen Rauthy
+(`oidc`-Authentifikator, Audience aus der Umgebung).
+Signale ohne gültiges Token werden verworfen (`401` am
+Receiver); die Berechnung läuft weiter. Ob alle internen
+Produzenten (etwa `pg_otel`) Token senden können, ist offen
+und wird hier nicht behauptet.
+
 Das Frontend betreibt zusätzlich ein TCP-Relay von Port `4317` zum
 Collector-gRPC-Endpunkt. Schlägt der Verbindungsaufbau zum Collector fehl,
 meldet `run_grpc_relay` (`services/frontend/src/otel.rs`) den Fehler an

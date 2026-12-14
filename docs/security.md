@@ -8,21 +8,46 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 ## Exposition und Netzsegmentierung
 
 - Einziger Host-Port ist die WebUI auf Loopback
-  (`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8080`):
-  `http://localhost:8080` im Standardfall.
+  (`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8443`):
+  `https://localhost:8443` im Standardfall. Nginx terminiert TLS
+  mit einem Zertifikat der `step-ca`-Dev-CA; der CA-Schlüssel
+  liegt nur im CA-Volume, nie im Repository.
 - `edge_net` enthält ausschließlich `webui` und `frontend`.
 - `core_net` enthält `frontend`, `backend`, `db`, `mq`, `otel-collector` und
   `oteltui`.
+- `auth_net` (intern, ohne Host-Port) enthält `rauthy`, `step-ca`,
+  `webui`, `frontend`, `backend` und `otel-collector`. Über Nginx
+  sind nur die OIDC-Endpunkte und die Login-UI von Rauthy
+  erreichbar; Rauthy-Admin-Pfade antworten mit `403`.
 - `metrics_net` (intern, `172.30.77.0/24`) enthält nur `webui` und
   `otel-collector`; es hat keinen Host-Port. Vorgesehen ist darüber der
   `stub_status`-Scrape des Collectors, erzwungen ist diese exklusive
   Nutzung nicht: Der Collector bindet OTLP (4317/4318), den Healthcheck
   (13133) und die Prometheus-Metriken (8888) auf `0.0.0.0`, und Nginx
   schützt `/nginx_status` nur per `allow`/`deny` auf das Subnetz.
-- Frontend, Backend, Datenbank, Redis und Collector sind nicht direkt vom Host
-  erreichbar.
-- Nginx gibt nur API- und exakt definierte OTLP-Routen frei. Nicht erlaubte
-  `/otel/`-Pfade liefern `404`.
+- Frontend, Backend, Datenbank, Redis, Collector, `rauthy` und
+  `step-ca` sind nicht direkt vom Host erreichbar.
+- Nginx gibt nur API-, Auth- und exakt definierte OTLP-Routen frei.
+  Nicht erlaubte `/otel/`-Pfade liefern `404`.
+
+## Authentifizierung und Autorisierung (M11)
+
+- Die einzige Login-Seite ist die Rauthy-Seite; Rollen (`admin`,
+  `user`) und Nutzer (`admin`, `user1`, `user2`) führt allein
+  Rauthy. Passwörter stehen nur in `config/local-secrets.conf`.
+- Das Frontend (BFF) hält die Session in einem
+  `HttpOnly`/`Secure`/`SameSite`-Cookie; das Access-Token bleibt
+  nur im Speicher, nie im `localStorage`.
+- Jede Komponente prüft Tokens selbst (`iss`, `exp`, eigene
+  `aud`, `typ` `at+jwt`); ein `id_token` wird nie als
+  Bearer-Token akzeptiert. Das Backend erzwingt `owner=sub`
+  serverseitig und vertraut keinem vom Client gesetzten
+  Eigentümer.
+- Beim Einzelabruf antwortet jeder Fehlschlag einheitlich mit
+  `404`, ohne die Existenz fremder Einträge offenzulegen;
+  fremde `timeout`-Einträge sind auch für `admin` nicht lesbar.
+- Health-Ausnahmen ohne Anmeldung bleiben nur `/healthz` und
+  `/api/health`.
 
 ## Secrets und sensible Daten
 

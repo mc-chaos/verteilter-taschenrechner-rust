@@ -2,7 +2,7 @@
 
 Praxisnahes Referenzprojekt für Spec-Driven Development, TDD und verteilte
 Multi-Agent-Arbeit. Fachlich entsteht ein containerisierter Taschenrechner für
-anonyme Nutzer mit REST nach außen, SOAP zwischen Frontend und Backend,
+Nutzer mit Anmeldung (M11), REST nach außen, SOAP zwischen Frontend und Backend,
 PostgreSQL, Redis Streams und OpenTelemetry.
 
 ## Zweck
@@ -78,11 +78,32 @@ PostgreSQL, and publishes them through Redis Streams.
 ## Nutzung
 
 Die WebUI in `services/webui/` wird von Nginx ausgeliefert; nach dem Start
-des Stacks mit `scripts/stack-up.sh` ist sie unter
-`http://localhost:8080` erreichbar (Standardwert des konfigurierten
-`WEBUI_PORT` aus `config/local-secrets.conf`). Sie sendet zwei
-Dezimaloperanden und einen Operator und zeigt im Verlauf die zehn letzten
-Berechnungen.
+des Stacks ist sie unter `https://localhost:8443` erreichbar (konfigurierter
+`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8443`). Der Browser
+erhält ein Zertifikat der lokalen Dev-CA (`step-ca`); dessen Root muss im
+Browser beziehungsweise Betriebssystem vertraut werden. Rechnen und Verlauf
+setzen eine Anmeldung voraus; angezeigt werden je nach Rolle die eigenen
+beziehungsweise — als `admin` — fremden Einträge.
+
+### Login und Authentifizierung (M11)
+
+- Einzige Login-Seite ist die Rauthy-Seite auf derselben Origin
+  (`https://localhost:8443/auth/v1/`); die WebUI hat kein eigenes
+  Login-Formular. Das Frontend (BFF) führt den Login aus und hält die
+  Session in einem `HttpOnly`/`Secure`/`SameSite`-Cookie.
+- Testnutzer: `admin` (Rolle `admin`), `user1` und `user2` (Rolle
+  `user`). Die Passwörter stehen nur in `config/local-secrets.conf`
+  und werden hier nicht genannt.
+- Startablauf: `scripts/stack-up.sh` startet den Stack inklusive
+  `step-ca`, `rauthy` und dem einmaligen `migrate`-Dienst; der
+  `webui`-Entrypoint stellt das TLS-Leaf-Zertifikat aus der `step-ca`
+  aus und erneuert es laufend (CA-Root liegt im `nginx_certs`-Volume,
+  der CA-Schlüssel nie im Repository). Rollen, Nutzer und
+  OIDC-Clients legt danach getrennt
+  `scripts/rauthy-bootstrap.sh` idempotent an; es muss dort laufen,
+  wo die interne Rauthy-URL auflösbar ist. Details:
+  [docs/adr-0002-auth-idp-tls.md](docs/adr-0002-auth-idp-tls.md) und
+  [docs/fine-concept-auth.md](docs/fine-concept-auth.md).
 
 Vorgeschriebene Cargo-Befehle laufen später ausschließlich durch den
 Toolchain-Wrapper, beispielsweise:
@@ -98,8 +119,8 @@ scripts/cargo.sh test --workspace
 | `crates/calc-core/` | Dezimaldomäne, Validierung, SOAP-Protokoll und OTel-Helfer |
 | `services/backend/` | SOAP-Server, Worker, Datenbank- und Redis-Zugriff (Containerfile) |
 | `services/frontend/` | REST, SOAP-Client, Verlauf und OTLP-Gateway (Containerfile) |
-| `services/webui/` | Statische HTML-, CSS- und JavaScript-WebUI mit Nginx |
-| `services/db/` | PostgreSQL 16.6 mit `pg_otel` (Containerfile) und DB-Initialisierung (`01-init.sh`) |
+| `services/webui/` | Statische WebUI mit Nginx, TLS auf `8443` |
+| `services/db/` | PostgreSQL 16.6, `pg_otel`, Init, Rollen, Migrationen |
 | `services/otel/` | OpenTelemetry-Collector-Konfiguration mit versioniertem Runtime-Overlay (`${env:…}`-Platzhalter) |
 | `tests/` | Eigenständiges Test-Workspace; Testdateien gehören dem Prover |
 | `docs/` | Spezifikation, Architektur, Tests, Governance und weitere Themen |
