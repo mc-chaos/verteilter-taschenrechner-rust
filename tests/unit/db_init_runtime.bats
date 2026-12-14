@@ -141,7 +141,10 @@ SH
 
   # Die Init-Hooks laufen, bevor der Server final startet. Warten, bis
   # pg_otel, Monitor-Rolle und calculations (aus den Migrationen) alle
-  # vorhanden sind (111).
+  # vorhanden sind (111). Achtung: 111 kann noch der temporaere Init-Server
+  # des Entrypoints liefern -- er laeuft ohne TCP-Listener und wird gleich
+  # darauf heruntergefahren. Der Login weiter unten wiederholt deshalb, bis
+  # der finale Server ihn wirklich akzeptiert.
   local deadline=$((SECONDS + 90)) state="" running
   while ((SECONDS < deadline)); do
     state="$(podman exec "$CONTAINER" psql -U calculator -d calculator -tAc \
@@ -161,12 +164,29 @@ SH
   # Auth ueber TCP statt Unix-Socket: POSTGRES_INITDB_ARGS setzt fuer
   # 127.0.0.1 scram-sha-256, damit der Login das Passwort wirklich prueft
   # und nicht am trust des lokalen Sockets vorbeigeht.
-
-  local login=""
-  login="$(podman exec -e PGPASSWORD="$password" "$CONTAINER" \
-    psql -h 127.0.0.1 -U otel_monitor -d calculator -tAc 'SELECT 1' 2>/dev/null)" || true
-  [ "$login" = 1 ] \
-    || { fail "Login der Monitor-Rolle mit OTEL_MONITOR_PASSWORD schlaegt fehl"; return 1; }
+  #
+  # Der Login wird bis zu einer Deadline wiederholt: Nach Zustand 111 kann
+  # der temporaere Init-Server noch antworten (nur Unix-Socket), waehrend der
+  # finale Server erst danach hochkommt. Ohne diese Warteschleife ist der Test
+  # von diesem Neustart-Fenster abhaengig (dieselbe Race-Klasse wie in
+  # db_migrations.bats).
+  local login="" login_output="" login_deadline=$((SECONDS + 90))
+  while ((SECONDS < login_deadline)); do
+    if login_output="$(podman exec -e PGPASSWORD="$password" "$CONTAINER" \
+      psql -h 127.0.0.1 -U otel_monitor -d calculator -tAc 'SELECT 1' 2>&1)" \
+      && [ "$login_output" = 1 ]; then
+      login=1
+      break
+    fi
+    running="$(podman inspect --format '{{.State.Running}}' "$CONTAINER" 2>/dev/null || echo false)"
+    [ "$running" = true ] || break
+    sleep 1
+  done
+  if [ "$login" != 1 ]; then
+    podman logs "$CONTAINER" >&2 || true
+    fail "Login der Monitor-Rolle mit OTEL_MONITOR_PASSWORD schlaegt fehl (letzte Antwort: ${login_output:-leer})"
+    return 1
+  fi
 
   # Gegenprobe: mit falschem Passwort darf der Login nicht gelingen, sonst
   # waere der obige Check wirkungslos.

@@ -127,16 +127,23 @@ services:
       # iss-Claim. Die Endpunkte fuer Container-zu-Container-Aufrufe zeigen
       # dagegen direkt auf Rauthy im auth_net; der Browser nutzt weiter die
       # oeffentliche Origin ueber nginx.
+      # Rauthy 0.38 fuehrt alle OIDC-Endpunkte unter /auth/v1/oidc/ (Discovery:
+      # authorize, token, introspect, logout). OIDC_ISSUER endet auf /auth/v1/,
+      # daher ist er die Basis der Browser-URLs.
       OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
-      OIDC_TOKEN_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token"
-      OIDC_INTROSPECTION_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/introspect"
+      OIDC_AUTHORIZE_URL: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize"
+      OIDC_TOKEN_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/token"
+      OIDC_INTROSPECTION_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/introspect"
+      OIDC_END_SESSION_URL: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/logout"
       # Redirect-URIs des Browser-Logins. Rauthy registriert beim Bootstrap
       # dieselben Werte aus WEBUI_PORT (scripts/rauthy-bootstrap.sh,
       # PUBLIC_ORIGIN); ohne sie faellt das Frontend auf seinen eingebauten
       # 8443-Fallback zurueck und der Callback schlaegt auf jedem anderen Port
       # fehl. Deshalb werden sie hier aus WEBUI_PORT abgeleitet statt fest
       # verdrahtet - und ohne WEBUI_PORT bricht die Interpolation ab, statt
-      # still 8443 anzunehmen.
+      # still 8443 anzunehmen. Die Ziele liegen ausserhalb von /auth/v1 und
+      # muessen exakt den beim Client registrierten URIs entsprechen (Rauthy
+      # lehnt sonst mit "Invalid redirect uri" ab).
       OIDC_REDIRECT_URI: "https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/login/oauth2/code/rauthy"  # yamllint disable-line rule:line-length
       OIDC_POST_LOGOUT_REDIRECT_URI: "https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/"
       OIDC_AUDIENCE_FRONTEND: "${OIDC_AUDIENCE_FRONTEND:?OIDC_AUDIENCE_FRONTEND fehlt}"
@@ -202,9 +209,15 @@ services:
       # Das Backend prueft Tokens selbst (iss, exp, eigene aud, typ) und
       # setzt owner serverseitig auf sub (ADR-002 Entscheidung 4).
       # iss bleibt die oeffentliche Origin; JWKS wird intern geladen.
+      # Alle OIDC-Pfade liegen bei Rauthy 0.38 unter /auth/v1/oidc/ (Discovery);
+      # die Browser-Endpunkte kommen aus OIDC_ISSUER, die internen aus
+      # RAUTHY_INTERNAL_URL.
       OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
-      OIDC_JWKS_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/jwks"
-      OIDC_TOKEN_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token"
+      OIDC_JWKS_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/certs"
+      OIDC_AUTHORIZE_URL: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize"
+      OIDC_TOKEN_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/token"
+      OIDC_INTROSPECTION_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/introspect"
+      OIDC_END_SESSION_URL: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/logout"
       OIDC_AUDIENCE_BACKEND: "${OIDC_AUDIENCE_BACKEND:?OIDC_AUDIENCE_BACKEND fehlt}"
       OIDC_AUDIENCE_COLLECTOR: "${OIDC_AUDIENCE_COLLECTOR:?OIDC_AUDIENCE_COLLECTOR fehlt}"
       OIDC_COLLECTOR_CLIENT_ID: "${OIDC_COLLECTOR_CLIENT_ID:?OIDC_COLLECTOR_CLIENT_ID fehlt}"
