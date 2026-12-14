@@ -10,14 +10,20 @@
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
 
 use calc_core::otel::TraceParent;
 
 use crate::domain::ValidatedCalculation;
-use crate::ports::{operator_symbol, CalculationStore, PublishedResult, ResultPublisher};
+use crate::ports::{
+    operator_symbol, CalculationStore, CompletionStatus, Owner, PublishedResult, ResultPublisher,
+};
 use crate::telemetry::{self, CalculationStatus, ComputeSpan};
+
+/// Standard-Wartefenster auf ein Ergebnis (docs/SPECS.md §5: 5000 ms).
+pub const DEFAULT_RESULT_WAIT: Duration = Duration::from_millis(5000);
 
 /// Grenzen für Worker-Parallelität und Pending-Limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +102,7 @@ pub struct Worker {
     limits: WorkerLimits,
     pending: Arc<AtomicUsize>,
     semaphore: Arc<Semaphore>,
+    result_wait: Duration,
 }
 
 impl Worker {
@@ -103,7 +110,8 @@ impl Worker {
     ///
     /// Generisch über die konkreten Store-/Publisher-Typen, damit Aufrufer
     /// `Arc::clone(&store)` direkt übergeben können und die Unsized-Koerzion
-    /// zu `Arc<dyn …>` innerhalb des Konstruktors erfolgt.
+    /// zu `Arc<dyn …>` innerhalb des Konstruktors erfolgt. Das Wartefenster
+    /// für Ergebnisse ist [`DEFAULT_RESULT_WAIT`].
     pub fn new<S, P>(store: Arc<S>, publisher: Arc<P>, limits: WorkerLimits) -> Self
     where
         S: CalculationStore + 'static,
@@ -115,7 +123,14 @@ impl Worker {
             limits,
             pending: Arc::new(AtomicUsize::new(0)),
             semaphore: Arc::new(Semaphore::new(limits.max_concurrency)),
+            result_wait: DEFAULT_RESULT_WAIT,
         }
+    }
+
+    /// Setzt das Wartefenster, nach dem ein Ergebnis als `timeout` gilt.
+    pub fn with_result_wait(mut self, result_wait: Duration) -> Self {
+        self.result_wait = result_wait;
+        self
     }
 
     /// Verarbeitet eine validierte Berechnung asynchron.
@@ -189,6 +204,106 @@ impl Worker {
             Err(err) => {
                 telemetry::record_calculation(&operator, CalculationStatus::Error);
                 Err(ProcessError::new(err.to_string()))
+            }
+        }
+    }
+
+    /// Verarbeitet eine validierte Berechnung für einen authentifizierten
+    /// Eigentümer.
+    ///
+    /// Wie [`process_one`](Self::process_one), persistiert aber
+    /// `owner_sub`, `owner_name` und den Abschlussstatus. Überschreitet die
+    /// Verarbeitung seit der Annahme das Wartefenster, wird der Eintrag mit
+    /// Status `timeout` gespeichert und nicht mehr veröffentlicht: Der
+    /// wartende Aufrufer hat bereits abgebrochen, der Eintrag ist nur für den
+    /// Eigentümer lesbar. Schlägt nach erfolgreichem Store die
+    /// Veröffentlichung fehl, wird der gespeicherte Eintrag auf `error`
+    /// gesetzt.
+    pub async fn process_one_owned(
+        &self,
+        calc: ValidatedCalculation,
+        traceparent: Option<&str>,
+        owner: Owner,
+        accepted_at: Instant,
+    ) -> Result<(), ProcessError> {
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| ProcessError::new("Der Worker wurde beendet."))?;
+
+        let operator = operator_symbol(calc.operator()).to_string();
+        let trace_parent = traceparent.and_then(TraceParent::parse);
+        let result = {
+            let _span =
+                ComputeSpan::start_in_trace(calc.calculation_id(), &operator, trace_parent.clone());
+            match calc.compute() {
+                Ok(result) => result,
+                Err(err) => {
+                    telemetry::record_calculation(&operator, CalculationStatus::Rejected);
+                    let _ = self
+                        .publisher
+                        .publish_error(calc.calculation_id(), traceparent)
+                        .await;
+                    return Err(ProcessError::new(err.to_string()));
+                }
+            }
+        };
+
+        let timed_out = accepted_at.elapsed() >= self.result_wait;
+        let status = if timed_out {
+            CompletionStatus::Timeout
+        } else {
+            CompletionStatus::Done
+        };
+        let stored = match self
+            .store
+            .insert_owned(&calc, &result, &owner, status)
+            .await
+        {
+            Ok(stored) => stored,
+            Err(err) => {
+                telemetry::record_calculation(&operator, CalculationStatus::Error);
+                let _ = self
+                    .publisher
+                    .publish_error(calc.calculation_id(), traceparent)
+                    .await;
+                return Err(ProcessError::new(err.to_string()));
+            }
+        };
+
+        if timed_out {
+            telemetry::record_calculation(&operator, CalculationStatus::Error);
+            return Ok(());
+        }
+
+        let entry = PublishedResult {
+            calculation_id: calc.calculation_id().to_string(),
+            operand_a: calc.operand_a().to_canonical_string(),
+            operator: operator_symbol(calc.operator()).to_string(),
+            operand_b: calc.operand_b().to_canonical_string(),
+            result: result.to_canonical_string(),
+            created_at: stored.created_at.clone(),
+            traceparent: traceparent.map(str::to_string),
+        };
+
+        match self.publisher.publish_result(&entry).await {
+            Ok(()) => {
+                telemetry::record_calculation(&operator, CalculationStatus::Ok);
+                Ok(())
+            }
+            Err(err) => {
+                telemetry::record_calculation(&operator, CalculationStatus::Error);
+                match self
+                    .store
+                    .set_status(calc.calculation_id(), CompletionStatus::Error)
+                    .await
+                {
+                    Ok(()) => Err(ProcessError::new(err.to_string())),
+                    Err(status_err) => Err(ProcessError::new(format!(
+                        "{err}; Status konnte nicht auf error gesetzt werden: {status_err}"
+                    ))),
+                }
             }
         }
     }

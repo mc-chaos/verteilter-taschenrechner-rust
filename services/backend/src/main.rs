@@ -6,12 +6,14 @@
 //! herunter (Signal plus `Worker::shutdown`, das laufende Tasks abwartet).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::net::TcpListener;
 
 use calc_backend::adapters::{PostgresStore, RedisPublisher};
+use calc_backend::auth::{AuthConfig, TokenValidator};
 use calc_backend::config::Config;
-use calc_backend::server::{router, AppState};
+use calc_backend::server::{router_with_auth, AppState};
 use calc_backend::worker::{Worker, WorkerLimits};
 
 #[tokio::main]
@@ -52,14 +54,32 @@ async fn main() {
         }
     };
 
-    let worker = Arc::new(Worker::new(
-        Arc::new(store),
-        Arc::new(publisher),
-        WorkerLimits {
-            max_concurrency: config.worker_max_concurrency,
-            max_pending: config.worker_max_pending,
-        },
-    ));
+    let worker = Arc::new(
+        Worker::new(
+            Arc::new(store),
+            Arc::new(publisher),
+            WorkerLimits {
+                max_concurrency: config.worker_max_concurrency,
+                max_pending: config.worker_max_pending,
+            },
+        )
+        .with_result_wait(Duration::from_millis(config.result_wait_timeout_ms)),
+    );
+
+    let mut auth_config = AuthConfig::new(
+        config.oidc_issuer.clone(),
+        config.oidc_jwks_url.clone(),
+        config.oidc_audience.clone(),
+    );
+    auth_config.roles_claim = config.oidc_roles_claim.clone();
+    auth_config.name_claim = config.oidc_name_claim.clone();
+    let validator = match TokenValidator::new(auth_config, config.oidc_ca_cert_path.as_deref()) {
+        Ok(validator) => Arc::new(validator),
+        Err(err) => {
+            eprintln!("Token-Validierung konnte nicht eingerichtet werden: {err}");
+            std::process::exit(1);
+        }
+    };
 
     let state = AppState {
         worker: Some(Arc::clone(&worker)),
@@ -74,7 +94,7 @@ async fn main() {
         }
     };
 
-    axum::serve(listener, router(state))
+    axum::serve(listener, router_with_auth(state, validator))
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("Server konnte nicht gestartet werden");

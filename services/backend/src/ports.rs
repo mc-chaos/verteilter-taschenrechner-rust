@@ -30,6 +30,41 @@ pub struct StoredCalculation {
     pub created_at: String,
 }
 
+/// Eigentümer-Kontext einer Berechnung aus dem geprüften Token.
+///
+/// `sub` ist der autoritative Subjekt-Claim, `name` dient nur der Anzeige.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owner {
+    /// Autoritativer Subjekt-Claim.
+    pub sub: String,
+    /// Anzeigename (Claim oder `sub`).
+    pub name: String,
+    /// `true`, wenn das Token die Rolle `admin` trägt.
+    pub is_admin: bool,
+}
+
+/// Abschlussstatus eines `calculation`-Eintrags (docs/design-auth.md §9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionStatus {
+    /// Berechnung erfolgreich abgeschlossen.
+    Done,
+    /// Berechnung oder Veröffentlichung fehlgeschlagen.
+    Error,
+    /// Kein Ergebnis im Wartefenster; nur für den Eigentümer lesbar.
+    Timeout,
+}
+
+impl CompletionStatus {
+    /// Datenbankwert des Status.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CompletionStatus::Done => "done",
+            CompletionStatus::Error => "error",
+            CompletionStatus::Timeout => "timeout",
+        }
+    }
+}
+
 /// Zu veröffentlichendes Ergebnis für den Redis-Stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishedResult {
@@ -114,6 +149,38 @@ pub trait CalculationStore: Send + Sync {
     ) -> Result<StoredCalculation, StoreError> {
         let _ = traceparent;
         self.insert(calc, result).await
+    }
+
+    /// Persistiert eine Berechnung mit Eigentümer und Abschlussstatus.
+    ///
+    /// Die Standardimplementierung lehnt ab: Ein Adapter, der nur
+    /// [`insert`](Self::insert) kennt, darf Eigentümer und Status nicht
+    /// stillschweigend verwerfen. `PostgresStore` überschreibt sie.
+    async fn insert_owned(
+        &self,
+        calc: &ValidatedCalculation,
+        result: &Decimal,
+        owner: &Owner,
+        status: CompletionStatus,
+    ) -> Result<StoredCalculation, StoreError> {
+        let _ = (calc, result, owner, status);
+        Err(StoreError::new(
+            "Dieser Store unterstützt keine eigentümerbezogene Persistenz.".to_string(),
+        ))
+    }
+
+    /// Setzt den Status eines bereits gespeicherten Eintrags.
+    ///
+    /// Die Standardimplementierung lehnt ab; `PostgresStore` überschreibt sie.
+    async fn set_status(
+        &self,
+        calculation_id: &str,
+        status: CompletionStatus,
+    ) -> Result<(), StoreError> {
+        let _ = (calculation_id, status);
+        Err(StoreError::new(
+            "Dieser Store unterstützt keine Statusänderung.".to_string(),
+        ))
     }
 }
 
