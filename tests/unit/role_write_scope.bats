@@ -95,13 +95,38 @@ write_msg() {
   [ "$status" -eq 0 ]
 }
 
-@test "F-40: orchestrator darf src/a/codemap.md nicht schreiben" {
+@test "F-40: orchestrator darf src/a/codemap.md in beliebiger Tiefe schreiben" {
   stage_file src/a/codemap.md
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Rolle 'orchestrator': 1 Datei(en) innerhalb der Schreibhoheit."* ]]
+}
+
+@test "F-40: orchestrator darf services/webui/codemap.md schreiben" {
+  stage_file services/webui/codemap.md
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Rolle 'orchestrator': 1 Datei(en) innerhalb der Schreibhoheit."* ]]
+}
+
+@test "F-40: orchestrator darf codemap.md.bak nicht schreiben" {
+  stage_file codemap.md.bak
   write_msg "Role: orchestrator"
   run bash "$HOOK" "$FIXTURE/msg"
   [ "$status" -eq 1 ]
   [[ "$output" == *"darf diese Pfade nicht schreiben"* ]]
-  [[ "$output" == *"src/a/codemap.md"* ]]
+  [[ "$output" == *"codemap.md.bak"* ]]
+}
+
+@test "F-40: smith darf docs/codemap.md nicht schreiben" {
+  stage_file docs/codemap.md
+  write_msg "Role: smith"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"darf diese Pfade nicht schreiben"* ]]
+  [[ "$output" == *"docs/codemap.md"* ]]
 }
 
 @test "F-40: orchestrator darf src/main.rs nicht schreiben" {
