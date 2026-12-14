@@ -28,6 +28,9 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 - [PDR-0002](pdr-0002-auth-rollen-und-per-user-historie.md)
   — Authentifizierung, Rollen und per-User-Historie
   (`TASK-33.3`).
+- [ADR-0002](adr-0002-auth-idp-tls.md)
+  — AuthN/AuthZ, IdP, TLS und per-User-Historie
+  (`TASK-33.4`).
 
 ## Dokumentationspaket M10 (AC4)
 
