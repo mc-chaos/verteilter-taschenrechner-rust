@@ -501,9 +501,12 @@ if [[ "${ca_ready}" != true ]]; then
 fi
 
 printf 'Verteile CA-Root und stelle Rauthy-Leaf aus ...\n'
+# STEP_CA_PROVISIONER_PASSWORD geht ueber stdin statt als `-e NAME=Wert` in
+# die Kommandozeile: ein expliziter Wert stuende sonst in der Prozessliste.
 # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
-if ! podman-compose "${compose_args[@]}" exec -T -u 0 \
-  -e STEP_CA_PROVISIONER -e STEP_CA_PROVISIONER_PASSWORD step-ca bash -c '
+if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
+  podman-compose "${compose_args[@]}" exec -T -u 0 \
+  -e STEP_CA_PROVISIONER="${STEP_CA_PROVISIONER}" step-ca bash -c '
     set -euo pipefail
     root=/home/step/certs/root_ca.crt
     install -d -m 0755 /nginx-certs /step-ca-root
@@ -517,7 +520,7 @@ if ! podman-compose "${compose_args[@]}" exec -T -u 0 \
     if [ ! -s "/rauthy-tls/${key_name}" ] ||
       step certificate needs-renewal --expires-in 2h "/rauthy-tls/${key_name}"; then
       pw="$(mktemp /tmp/rauthy-pw.XXXXXX)"
-      printf "%s" "${STEP_CA_PROVISIONER_PASSWORD}" >"${pw}"
+      cat >"${pw}"
       step ca certificate rauthy /tmp/rauthy-leaf-cert /tmp/rauthy-leaf-key \
         --ca-url https://localhost:9000 \
         --root "${root}" \
@@ -546,7 +549,7 @@ deadline=$((SECONDS + DB_READY_TIMEOUT))
 while ((SECONDS < deadline)); do
   # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
   if podman-compose "${compose_args[@]}" run --rm -T --no-deps --build \
-    -e RAUTHY_INTERNAL_URL --entrypoint sh frontend -c '
+    -e RAUTHY_INTERNAL_URL="${RAUTHY_INTERNAL_URL}" --entrypoint sh frontend -c '
       curl --silent --show-error --fail --max-time 2 \
         --cacert "${OIDC_CA_CERT_PATH}" \
         "${RAUTHY_INTERNAL_URL}/auth/v1/.well-known/openid-configuration" >/dev/null
@@ -570,9 +573,11 @@ fi
 admin_sub="${ADMIN_SUB:-}"
 if [[ -z "${admin_sub}" && -n "${RAUTHY_BOOTSTRAP_API_KEY:-}" ]]; then
   printf 'Ermittle Admin-Sub ueber die Rauthy-Admin-API ...\n'
+  # Der API-Key bleibt bewusst ohne Wert (`-e NAME`): Er wird im Compose-File
+  # nicht interpoliert, und der Wert soll nicht in der Prozessliste stehen.
   # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
   admin_users="$(podman-compose "${compose_args[@]}" run --rm -T --no-deps \
-    -e RAUTHY_BOOTSTRAP_API_KEY -e RAUTHY_INTERNAL_URL \
+    -e RAUTHY_BOOTSTRAP_API_KEY -e RAUTHY_INTERNAL_URL="${RAUTHY_INTERNAL_URL}" \
     --entrypoint sh frontend -c '
       curl --silent --show-error --fail --max-time 10 \
         --cacert "${OIDC_CA_CERT_PATH}" \
