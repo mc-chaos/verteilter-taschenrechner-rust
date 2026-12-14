@@ -1,10 +1,16 @@
 //! Binär des Backends `calc-backend`.
 //!
-//! Baut die Konfiguration, die echten Adapter (`PostgresStore`,
-//! `RedisPublisher`) und den Worker auf, bindet den axum-Router an die
-//! konfigurierte Adresse und fährt bei `SIGINT`/`SIGTERM` kontrolliert
-//! herunter (Signal plus `Worker::shutdown`, das laufende Tasks abwartet).
+//! Ohne Argument startet der Server: Er baut die Konfiguration, die echten
+//! Adapter (`PostgresStore`, `RedisPublisher`) und den Worker auf, bindet den
+//! axum-Router an die konfigurierte Adresse und fährt bei `SIGINT`/`SIGTERM`
+//! kontrolliert herunter (Signal plus `Worker::shutdown`, das laufende Tasks
+//! abwartet).
+//!
+//! Mit dem Subkommando `migrate` führt das Binär stattdessen die SQL-
+// Migrationen aus `MIGRATIONS_DIR` gegen `database_url` aus und beendet sich;
+// es startet dabei keinen Server.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,11 +19,43 @@ use tokio::net::TcpListener;
 use calc_backend::adapters::{PostgresStore, RedisPublisher};
 use calc_backend::auth::{AuthConfig, TokenValidator};
 use calc_backend::config::Config;
+use calc_backend::migrate::{self, DEFAULT_MIGRATIONS_DIR};
 use calc_backend::server::{router_with_auth, AppState};
 use calc_backend::worker::{Worker, WorkerLimits};
 
 #[tokio::main]
 async fn main() {
+    match std::env::args().nth(1).as_deref() {
+        None => run_server().await,
+        Some("migrate") => run_migrate().await,
+        Some(other) => {
+            eprintln!("Unbekanntes Subkommando {other:?}. Erlaubt ist nur: migrate.");
+            std::process::exit(2);
+        }
+    }
+}
+
+/// Führt die SQL-Migrationen aus und beendet den Prozess.
+async fn run_migrate() {
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("Konfiguration ungültig: {err}");
+            std::process::exit(1);
+        }
+    };
+    let migrations_dir = std::env::var("MIGRATIONS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(DEFAULT_MIGRATIONS_DIR));
+
+    if let Err(err) = migrate::run(&config.database_url, &migrations_dir).await {
+        eprintln!("Migration fehlgeschlagen: {err}");
+        std::process::exit(1);
+    }
+}
+
+/// Startet den SOAP-Server, bis ein Beendigungssignal kommt.
+async fn run_server() {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(err) => {

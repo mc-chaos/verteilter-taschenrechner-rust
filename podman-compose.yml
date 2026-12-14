@@ -359,7 +359,11 @@ services:
       context: .
       dockerfile: services/backend/Containerfile
     user: "10001:10001"
+    # Das Image hat CMD ["calc-backend"] und keinen Entrypoint. Ein blosses
+    # `command: [migrate]` wuerde daher das Programm `migrate` starten. Das
+    # Binary wird explizit mit dem Subkommando aufgerufen.
     command:
+      - calc-backend
       - migrate
     environment:
       database_url: "postgres://${DB_MIGRATOR_USER:?DB_MIGRATOR_USER fehlt}:\
