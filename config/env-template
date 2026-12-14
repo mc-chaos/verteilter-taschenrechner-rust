@@ -6,9 +6,14 @@
 LOOPBACK_BIND=<LOOPBACK_BIND>
 
 # Einziger zum Host exponierter Port der WebUI (TLS, Standard 8443).
-# WEBUI_PORT, OIDC_ISSUER und RAUTHY_PUB_URL gehoeren zusammen: Wer den Port
-# aendert (z. B. 8444, weil 8443 belegt ist), setzt alle gemeinsam. Der
-# Container-Port bleibt intern 8443.
+# WEBUI_PORT, OIDC_ISSUER, RAUTHY_PUB_URL und RP_ORIGIN gehoeren zusammen: Wer
+# den Port aendert (z. B. 8444, weil 8443 belegt ist), setzt alle gemeinsam.
+# Der Container-Port bleibt intern 8443.
+# OIDC_REDIRECT_URI und OIDC_POST_LOGOUT_REDIRECT_URI stehen bewusst nicht in
+# dieser Datei: Sie sind keine eigenen Werte, sondern werden von
+# podman-compose aus WEBUI_PORT abgeleitet
+# (https://localhost:${WEBUI_PORT}/login/oauth2/code/rauthy bzw.
+# https://localhost:${WEBUI_PORT}/) und muessen zum Rauthy-Bootstrap passen.
 WEBUI_PORT=<WEBUI_PORT>
 
 # PostgreSQL-Zugangsdaten der Anwendungsdatenbank.

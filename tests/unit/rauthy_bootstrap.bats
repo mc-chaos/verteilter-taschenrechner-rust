@@ -55,6 +55,9 @@ RAUTHY_INTERNAL_URL=https://rauthy:8443
 RAUTHY_ADMIN_EMAIL=admin@example.invalid
 RAUTHY_USER1_EMAIL=user1@example.invalid
 RAUTHY_USER2_EMAIL=user2@example.invalid
+# Pflicht: das Skript bildet die oeffentliche Origin aus dem WebUI-Port; es
+# gibt keinen stillen 8443-Fallback mehr.
+WEBUI_PORT=8443
 OIDC_CLIENT_ID_BFF=browser
 OIDC_CLIENT_ID_BACKEND=backend
 OIDC_CLIENT_ID_OPERATOR=operator
@@ -198,6 +201,17 @@ SH
   [ "$status" -eq 1 ] || { fail "Lauf endete mit $status statt 1: $output"; return 1; }
   grep -qF 'Umgebungsvariable RAUTHY_BOOTSTRAP_API_KEY ist nicht gesetzt.' <<<"$output" \
     || { fail "Meldung nennt die Variable nicht: $output"; return 1; }
+}
+
+@test "M11-T33.8.2: WEBUI_PORT ist Pflicht und wird mit Namen gemeldet" {
+  sed -i '/^WEBUI_PORT=/d' "$FAKE/config/local-secrets.conf"
+  # -u, damit ein im Host exportierter Port den Fall nicht gruen faerbt.
+  run env -u WEBUI_PORT PATH="$STUB_BIN:$PATH" \
+    bash "$FAKE/scripts/rauthy-bootstrap.sh"
+  [ "$status" -eq 1 ] || { fail "Lauf endete mit $status statt 1: $output"; return 1; }
+  grep -qF 'Umgebungsvariable WEBUI_PORT ist nicht gesetzt.' <<<"$output" \
+    || { fail "Meldung nennt WEBUI_PORT nicht: $output"; return 1; }
+  [ ! -s "$CALL_LOG" ] || { fail "Trotz fehlendem Port wurde die API aufgerufen: $(cat "$CALL_LOG")"; return 1; }
 }
 
 @test "M11-T33.8.2: RAUTHY_INTERNAL_URL mit /auth/v1 wird abgelehnt" {

@@ -126,6 +126,12 @@ printf 'Raeume alten Stack ab (Projekt %s) ...\n' "${PROJECT_NAME}"
 if [[ -f "${SECRETS_FILE}" ]]; then
   "${GIT_ROOT}/scripts/stack-up.sh"
 else
+  # Ohne Port kann stack-up.sh keine Konfiguration erzeugen. Ist der Port
+  # nicht exportiert und aus OIDC_ISSUER nicht ableitbar, gilt der
+  # dokumentierte Stack-Standard 8443.
+  if [[ -z "${WEBUI_PORT:-}" && -z "${OIDC_ISSUER:-}" ]]; then
+    WEBUI_PORT=8443
+  fi
   "${GIT_ROOT}/scripts/stack-up.sh" --init-local-secrets
 fi
 

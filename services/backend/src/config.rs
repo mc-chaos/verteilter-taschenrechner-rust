@@ -26,8 +26,8 @@ const DEFAULT_SOAP_ENDPOINT: &str = "http://backend:8001/ws/calculator";
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8001";
 /// Standard-Issuer des IdP (ADR-002).
 const DEFAULT_OIDC_ISSUER: &str = "https://localhost:8443/auth/v1/";
-/// Standard-JWKS-Endpunkt; der exakte Rauthy-Pfad ist zu verifizieren.
-const DEFAULT_OIDC_JWKS_URL: &str = "https://localhost:8443/auth/v1/.well-known/jwks.json";
+/// Standard-JWKS-Endpunkt (Rauthy 0.38: `/auth/v1/oidc/certs`).
+const DEFAULT_OIDC_JWKS_URL: &str = "https://localhost:8443/auth/v1/oidc/certs";
 /// Standard-Audience des Backends (ADR-002).
 const DEFAULT_OIDC_AUDIENCE: &str = "backend";
 /// Standard-Claim der Rollen.

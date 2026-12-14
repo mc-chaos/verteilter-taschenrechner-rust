@@ -484,6 +484,19 @@ async fn config_from_map_defaults_overrides_and_invalid_values() {
     );
 }
 
+/// Ohne `OIDC_JWKS_URL` zeigt der Default auf den Rauthy-Certs-Endpunkt
+/// `/auth/v1/oidc/certs` statt auf einen geratenen Well-Known-Pfad.
+#[test]
+fn config_default_jwks_url_uses_oidc_certs_path() {
+    let empty: HashMap<String, String> = HashMap::new();
+    let config = Config::from_map(&empty).expect("leere Map liefert Defaults");
+    assert_eq!(config.oidc_issuer, "https://localhost:8443/auth/v1/");
+    assert_eq!(
+        config.oidc_jwks_url,
+        "https://localhost:8443/auth/v1/oidc/certs"
+    );
+}
+
 /// `from_env` liest exakt `WORKER_MAX_CONCURRENCY` und `WORKER_MAX_PENDING`.
 /// Der Test kontrolliert seine Voraussetzungen selbst: Er entfernt beide
 /// Variablen, setzt sie explizit und räumt am Ende auf. Kein anderer Test

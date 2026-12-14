@@ -219,10 +219,10 @@ setup() {
     "$(printf 'OIDC_AUDIENCE_COLLECTOR\nOIDC_ISSUER\nOTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nREDIS_PASSWORD')" \
     || return 1
   assert_compose_keys services.frontend.environment \
-    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUDIENCE_FRONTEND\nOIDC_CA_CERT_PATH\nOIDC_CLIENT_ID_BFF\nOIDC_CLIENT_SECRET_BFF\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
+    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUDIENCE_FRONTEND\nOIDC_AUTHORIZE_URL\nOIDC_CA_CERT_PATH\nOIDC_CLIENT_ID_BFF\nOIDC_CLIENT_SECRET_BFF\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_END_SESSION_URL\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_POST_LOGOUT_REDIRECT_URI\nOIDC_REDIRECT_URI\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.backend.environment \
-    "$(printf 'OIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_CA_CERT_PATH\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
+    "$(printf 'OIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUTHORIZE_URL\nOIDC_CA_CERT_PATH\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_END_SESSION_URL\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_JWKS_URL\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.webui.environment \
     "$(printf 'STEP_CA_PROVISIONER\nSTEP_CA_PROVISIONER_PASSWORD\nSTEP_CA_URL')" \
@@ -294,17 +294,39 @@ setup() {
   assert_compose_value services.step-ca.volumes.3 "rauthy_tls:/rauthy-tls" || return 1
 
   # Interne IdP-Endpunkte laufen ueber die Container-URL, der Issuer bleibt
-  # die oeffentliche Origin.
+  # die oeffentliche Origin. Rauthy 0.38 fuehrt alle OIDC-Endpunkte unter
+  # /auth/v1/oidc/; OIDC_ISSUER endet auf /auth/v1/ und ist die Basis der
+  # Browser-URLs.
   assert_compose_value services.frontend.environment.OIDC_ISSUER '${OIDC_ISSUER:?OIDC_ISSUER fehlt}' \
     || return 1
+  assert_compose_value services.frontend.environment.OIDC_AUTHORIZE_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize' || return 1
+  # Die Redirect-URIs leiten sich aus WEBUI_PORT ab, statt fest auf 8443
+  # verdrahtet zu sein: Ein anderer Port muss Frontend-Callback und
+  # Rauthy-Registrierung (scripts/rauthy-bootstrap.sh, PUBLIC_ORIGIN)
+  # zusammenhalten. Der :?-Guard bricht ohne WEBUI_PORT ab, statt still 8443
+  # anzunehmen.
+  assert_compose_value services.frontend.environment.OIDC_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/login/oauth2/code/rauthy' \
+    || return 1
+  assert_compose_value services.frontend.environment.OIDC_POST_LOGOUT_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/' || return 1
   assert_compose_value services.frontend.environment.OIDC_TOKEN_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/token' || return 1
   assert_compose_value services.frontend.environment.OIDC_INTROSPECTION_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/introspect' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/introspect' || return 1
+  assert_compose_value services.frontend.environment.OIDC_END_SESSION_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/logout' || return 1
+  assert_compose_value services.backend.environment.OIDC_AUTHORIZE_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize' || return 1
   assert_compose_value services.backend.environment.OIDC_JWKS_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/jwks' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/certs' || return 1
   assert_compose_value services.backend.environment.OIDC_TOKEN_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/token' || return 1
+  assert_compose_value services.backend.environment.OIDC_INTROSPECTION_URL \
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/introspect' || return 1
+  assert_compose_value services.backend.environment.OIDC_END_SESSION_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/logout' || return 1
 
   # Verbindungs-URLs beziehen die Zugangsdaten nur per Interpolation, und die
   # Anwendung nutzt ihre DB-Rolle statt des postgres-Superusers.
