@@ -11,6 +11,8 @@
 setup() {
   ROOT="$(cd "${BATS_TEST_FILENAME%/*}/../.." && pwd)"
   SCRIPT="$ROOT/scripts/check-markdownlint.sh"
+  # tmp/ ist gitignoriert und fehlt im frischen Checkout.
+  mkdir -p "$ROOT/tmp"
   FIXTURE="$(mktemp -d "$ROOT/tmp/bats-markdownlint-XXXXXX")"
   cd "$FIXTURE" || return 1
   git init -q .

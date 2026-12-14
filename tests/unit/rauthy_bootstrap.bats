@@ -15,6 +15,8 @@
 setup() {
   ROOT="$(cd "${BATS_TEST_FILENAME%/*}/../.." && pwd)"
   SCRIPT="$ROOT/scripts/rauthy-bootstrap.sh"
+  # tmp/ ist gitignoriert und fehlt im frischen Checkout.
+  mkdir -p "$ROOT/tmp"
   FAKE="$(mktemp -d "$ROOT/tmp/bats-rauthy-XXXXXX")"
   STUB_BIN="$FAKE/bin"
   STATE_DIR="$FAKE/state"
