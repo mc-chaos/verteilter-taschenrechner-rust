@@ -201,7 +201,8 @@ setup() {
     || return 1
   assert_compose_keys services.migrate.environment \
     "$(printf 'MIGRATIONS_DIR\ndatabase_url')" || return 1
-  assert_compose_keys services.rauthy.environment "PUB_URL" || return 1
+  assert_compose_keys services.rauthy.environment \
+    "$(printf 'ENC_KEYS\nENC_KEY_ACTIVE\nHQL_NODE_ID\nHQL_SECRET_API\nHQL_SECRET_RAFT\nPUB_URL\nRP_ID\nRP_ORIGIN\nTLS_GENERATE_SELF_SIGNED')" || return 1
   assert_compose_absent services.oteltui.environment || return 1
 
   # Secret-Schluessel werden ausschliesslich interpoliert, nie literal gesetzt.
@@ -223,6 +224,15 @@ setup() {
   assert_compose_matches services.step-ca.environment.DOCKER_STEPCA_INIT_PASSWORD "$pattern" \
     || return 1
   assert_compose_matches services.rauthy.environment.PUB_URL "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.ENC_KEYS "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.ENC_KEY_ACTIVE "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.HQL_SECRET_RAFT "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.HQL_SECRET_API "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.HQL_NODE_ID "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.RP_ID "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.RP_ORIGIN "$pattern" || return 1
+  # Nicht-geheimer Literal-Wert: Rauthy erzeugt ohne Zertifikate selbstsignierte TLS-Dateien.
+  assert_compose_value services.rauthy.environment.TLS_GENERATE_SELF_SIGNED "true" || return 1
 
   # Verbindungs-URLs beziehen die Zugangsdaten nur per Interpolation.
   assert_compose_matches services.frontend.environment.database_url '\$\{POSTGRES_PASSWORD' || return 1

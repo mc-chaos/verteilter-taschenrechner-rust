@@ -99,6 +99,13 @@ OIDC_ISSUER=https://localhost:8443/auth/v1/
 RAUTHY_PUB_URL=https://localhost:8443/auth/v1/
 RAUTHY_INTERNAL_URL=https://rauthy:8443
 OIDC_JWKS_URL=https://localhost:8443/auth/v1/jwks
+ENC_KEYS=dummy-key-id/ZHVtbXktMzItYnl0ZS1rZXktZm9yLXRlc3RzPT0=
+ENC_KEY_ACTIVE=dummy-key-id
+HQL_SECRET_RAFT=dummy
+HQL_SECRET_API=dummy
+HQL_NODE_ID=1
+RP_ID=localhost
+RP_ORIGIN=https://localhost:8443
 OIDC_AUDIENCE_FRONTEND=frontend
 OIDC_AUDIENCE_BACKEND=backend
 OIDC_AUDIENCE_COLLECTOR=otlp-collector
