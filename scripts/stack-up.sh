@@ -170,8 +170,18 @@ init_local_secrets() {
   local loopback
   loopback="$(resolve_loopback)"
   # Port und Issuer gehoeren zusammen: Ein vor dem Aufruf exportierter Wert
-  # (z. B. WEBUI_PORT=8444 fuer die Abnahme) gewinnt gegen den Standard.
-  local webui_port="${WEBUI_PORT:-8443}"
+  # (z. B. WEBUI_PORT=8444 fuer die Abnahme) gewinnt. Fehlt er, wird der Port
+  # aus OIDC_ISSUER abgeleitet; ohne beides bricht das Skript ab, statt still
+  # 8443 zu nehmen.
+  local webui_port="${WEBUI_PORT:-}"
+  if [[ -z "${webui_port}" && "${OIDC_ISSUER:-}" =~ ^https?://[^/]+:([0-9]+)(/|$) ]]; then
+    webui_port="${BASH_REMATCH[1]}"
+  fi
+  if [[ -z "${webui_port}" ]]; then
+    printf 'FEHLER: WEBUI_PORT fehlt und ist aus OIDC_ISSUER nicht ableitbar.\n' >&2
+    printf '        Bitte WEBUI_PORT setzen (z. B. 8444).\n' >&2
+    exit 1
+  fi
   local oidc_issuer="${OIDC_ISSUER:-https://localhost:${webui_port}/auth/v1/}"
   local enc_key enc_key_id
   enc_key="$(random_base64_32)"
@@ -523,6 +533,14 @@ for key in "${required_keys[@]}"; do
     exit 1
   fi
 done
+
+# OIDC_ISSUER ist im Compose-File die Basis der Browser-Endpunkte
+# (${OIDC_ISSUER}oidc/...). Der abschliessende Schraegstrich ist deshalb
+# Pflicht; ohne ihn entstuende still eine falsche URL.
+if [[ "${OIDC_ISSUER}" != */auth/v1/ ]]; then
+  printf 'FEHLER: OIDC_ISSUER muss auf /auth/v1/ enden (ist: %s).\n' "${OIDC_ISSUER}" >&2
+  exit 1
+fi
 
 # Guard: LOOPBACK_BIND darf nur eine Loopback-Adresse sein, damit die WebUI
 # niemals an eine externe Adresse gebunden wird.

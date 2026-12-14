@@ -178,6 +178,7 @@ require_env \
   RAUTHY_ADMIN_EMAIL \
   RAUTHY_USER1_EMAIL \
   RAUTHY_USER2_EMAIL \
+  WEBUI_PORT \
   OIDC_CLIENT_ID_BFF \
   OIDC_CLIENT_ID_BACKEND \
   OIDC_CLIENT_ID_OPERATOR \
@@ -192,7 +193,7 @@ case "${RAUTHY_INTERNAL_URL}" in
     ;;
 esac
 readonly API_BASE="${RAUTHY_INTERNAL_URL%/}/auth/v1"
-readonly PUBLIC_ORIGIN="https://localhost:${WEBUI_PORT:-8443}"
+readonly PUBLIC_ORIGIN="https://localhost:${WEBUI_PORT}"
 
 # Explizite CA-Pruefung, wenn der Aufrufer das step-ca-Root bereitstellt
 # (--via-compose setzt OIDC_CA_CERT_PATH). Sonst gilt der System-Truststore
