@@ -14,18 +14,27 @@
 # alle uebrigen Werte kommen ausschliesslich aus der Umgebung beziehungsweise
 # config/local-secrets.conf, nie aus diesem Skript.
 #
-# TLS: die interne Rauthy-Strecke nutzt ein step-ca-Zertifikat. Die CA-Root
-# wird ueber den System-Truststore oder CURL_CA_BUNDLE/SSL_CERT_FILE vertraut;
-# dieses Skript verwendet bewusst kein `curl -k`.
+# TLS: die interne Rauthy-Strecke nutzt ein step-ca-Zertifikat. Ist
+# OIDC_CA_CERT_PATH gesetzt, wird sie mit `curl --cacert` geprueft; sonst
+# vertraut curl dem System-Truststore oder CURL_CA_BUNDLE/SSL_CERT_FILE.
+# Dieses Skript verwendet bewusst kein `curl -k`.
 #
 # Vor dem ersten API-Aufruf wartet das Skript auf den OIDC-Discovery-Endpunkt
 # von Rauthy. Ein Timeout oder eine Fehlerantwort der API beendet es mit
-# Exit-Code 1 und einer Meldung auf stderr. Das Skript muss dort laufen, wo
-# RAUTHY_INTERNAL_URL aufloesbar ist (Compose-Netz oder podman exec).
+# Exit-Code 1 und einer Meldung auf stderr. RAUTHY_INTERNAL_URL ist nur im
+# Compose-Netz aufloesbar; `--via-compose` startet das Skript deshalb in einem
+# fluechtigen step-ca-Container (bash, curl, jq) im auth_net. Ohne die Option
+# muss das Skript dort laufen, wo RAUTHY_INTERNAL_URL aufloesbar ist
+# (Compose-Netz oder podman exec).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GIT_ROOT="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
+# In einem Container gibt es kein git; der Aufrufer uebergibt dann GIT_ROOT.
+if [[ -n "${GIT_ROOT:-}" ]]; then
+  GIT_ROOT="$(cd "${GIT_ROOT}" && pwd -P)"
+else
+  GIT_ROOT="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
+fi
 readonly SCRIPT_DIR GIT_ROOT
 readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
 readonly HEALTH_TIMEOUT_DEFAULT=60
@@ -41,9 +50,13 @@ die() {
 
 usage() {
   cat <<'USAGE'
-Verwendung: scripts/rauthy-bootstrap.sh [--timeout SEKUNDEN] [--help]
+Verwendung: scripts/rauthy-bootstrap.sh [--timeout SEKUNDEN] [--via-compose] [--help]
 
   --timeout SEKUNDEN  Wartezeit auf Rauthy-Health (Standard: 60).
+  --via-compose       Das Skript in einem fluechtigen Container im Compose-Netz
+                      ausfuehren (RAUTHY_INTERNAL_URL ist vom Host aus nicht
+                      aufloesbar). Braucht podman-compose und den laufenden
+                      Stack.
   --help              Diese Hilfe anzeigen.
 
 Das Skript liest seine Werte aus config/local-secrets.conf (siehe
@@ -53,6 +66,7 @@ USAGE
 }
 
 health_timeout="${HEALTH_TIMEOUT_DEFAULT}"
+via_compose=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -60,6 +74,9 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || die "--timeout erwartet einen Wert."
       health_timeout="$2"
       shift
+      ;;
+    --via-compose)
+      via_compose=true
       ;;
     -h | --help)
       usage
@@ -97,6 +114,57 @@ if [[ -z "${OIDC_COLLECTOR_CLIENT_SECRET:-}" && -n "${OIDC_CLIENT_SECRET_COLLECT
   OIDC_COLLECTOR_CLIENT_SECRET="${OIDC_CLIENT_SECRET_COLLECTOR}"
 fi
 
+# RAUTHY_INTERNAL_URL ist nur im Compose-Netz aufloesbar. --via-compose startet
+# dieses Skript in einem fluechtigen step-ca-Container (bash, curl, jq) im
+# auth_net; das Repo wird als read-only Kopie in ein temporaeres Verzeichnis
+# gemountet, damit kein Host-Pfad umgelabelt wird. Das innere Skript liest die
+# Secrets aus der Kopie, nicht aus der Prozessliste.
+BOOTSTRAP_TMPDIR=""
+cleanup_bootstrap_tmpdir() {
+  if [[ -n "${BOOTSTRAP_TMPDIR}" ]]; then
+    rm -rf "${BOOTSTRAP_TMPDIR}"
+  fi
+}
+
+run_via_compose() {
+  command -v podman-compose >/dev/null 2>&1 \
+    || die "podman-compose fehlt fuer --via-compose."
+  [[ -f "${GIT_ROOT}/podman-compose.yml" ]] \
+    || die "${GIT_ROOT}/podman-compose.yml fehlt."
+
+  # podman-compose interpoliert die ganze Compose-Datei, auch den nicht
+  # gestarteten rauthy-Service. Die beiden Werte werden deshalb wie in
+  # stack-up.sh aus dem Token abgeleitet (hier ohne Zugriffsliste, weil sie
+  # im step-ca-Container ungenutzt sind).
+  local name="${RAUTHY_BOOTSTRAP_API_KEY%%\$*}"
+  local secret="${RAUTHY_BOOTSTRAP_API_KEY#*\$}"
+  : "${BOOTSTRAP_API_KEY:=$(printf '%s' '{"name":"'"${name}"'","exp":null,"access":[]}' | base64 | tr -d '\n')}"
+  : "${BOOTSTRAP_API_KEY_SECRET:=${secret}}"
+  export BOOTSTRAP_API_KEY BOOTSTRAP_API_KEY_SECRET
+
+  BOOTSTRAP_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/rauthy-bootstrap.XXXXXX")"
+  trap cleanup_bootstrap_tmpdir EXIT
+  mkdir -p "${BOOTSTRAP_TMPDIR}/scripts" "${BOOTSTRAP_TMPDIR}/config"
+  cp "${SCRIPT_DIR}/rauthy-bootstrap.sh" "${BOOTSTRAP_TMPDIR}/scripts/"
+  cp "${SECRETS_FILE}" "${BOOTSTRAP_TMPDIR}/config/local-secrets.conf"
+  chmod 600 "${BOOTSTRAP_TMPDIR}/config/local-secrets.conf"
+
+  log "Starte Bootstrap im Compose-Netz (step-ca-Container)."
+  # -u 0:0: Im rootless Podman ist Container-root der Host-Nutzer; nur so kann
+  # der fluechtige Mount (mktemp, Modus 0700) gelesen werden.
+  podman-compose -f "${GIT_ROOT}/podman-compose.yml" -p verteilter-taschenrechner \
+    run --rm -T --no-deps -u 0:0 --entrypoint bash \
+    -e GIT_ROOT="${BOOTSTRAP_TMPDIR}" \
+    -e OIDC_CA_CERT_PATH="${OIDC_CA_CERT_PATH:-/step-ca-root/ca.crt}" \
+    -v "${BOOTSTRAP_TMPDIR}:${BOOTSTRAP_TMPDIR}:ro,Z" \
+    step-ca "${BOOTSTRAP_TMPDIR}/scripts/rauthy-bootstrap.sh" --timeout "${health_timeout}"
+}
+
+if [[ "${via_compose}" == true ]]; then
+  run_via_compose
+  exit 0
+fi
+
 require_env() {
   local name
   for name in "$@"; do
@@ -126,12 +194,21 @@ esac
 readonly API_BASE="${RAUTHY_INTERNAL_URL%/}/auth/v1"
 readonly PUBLIC_ORIGIN="https://localhost:${WEBUI_PORT:-8443}"
 
+# Explizite CA-Pruefung, wenn der Aufrufer das step-ca-Root bereitstellt
+# (--via-compose setzt OIDC_CA_CERT_PATH). Sonst gilt der System-Truststore
+# beziehungsweise CURL_CA_BUNDLE/SSL_CERT_FILE.
+CURL_TLS_ARGS=()
+if [[ -n "${OIDC_CA_CERT_PATH:-}" ]]; then
+  CURL_TLS_ARGS=(--cacert "${OIDC_CA_CERT_PATH}")
+fi
+
 wait_for_rauthy() {
   local url="${API_BASE}/.well-known/openid-configuration"
   local deadline=$((SECONDS + health_timeout))
   log "Warte auf Rauthy (${url}, max. ${health_timeout}s)."
   while ((SECONDS < deadline)); do
     if curl --silent --show-error --fail --max-time 5 \
+      "${CURL_TLS_ARGS[@]}" \
       --output /dev/null "${url}" 2>/dev/null; then
       log "Rauthy ist erreichbar."
       return 0
@@ -147,6 +224,7 @@ api_request() {
   local body="${3-}"
   local -a args=(
     --silent --show-error --max-time "${CURL_MAX_TIME}"
+    "${CURL_TLS_ARGS[@]}"
     --request "${method}"
     --header "Authorization: API-Key ${RAUTHY_BOOTSTRAP_API_KEY}"
     --header 'Accept: application/json'
@@ -249,7 +327,7 @@ bff_body="$(client_common | jq -c \
   --arg aud_backend "${OIDC_AUDIENCE_BACKEND}" \
   --arg aud_collector "${OIDC_AUDIENCE_COLLECTOR}" \
   '. + {
-    id: $id, name: "Browser/BFF",
+    id: $id, name: "Browser BFF",
     redirect_uris: [$redirect],
     post_logout_redirect_uris: [$logout],
     allowed_origins: [$origin],

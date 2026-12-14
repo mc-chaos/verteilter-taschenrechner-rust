@@ -123,6 +123,12 @@ extensions:
   oidc:
     issuer_url: ${env:OIDC_ISSUER}
     audience: ${env:OIDC_AUDIENCE_COLLECTOR}
+    # Die oeffentliche Issuer-Origin ist im Container-Netz nicht erreichbar;
+    # issuer-proxy lauscht auf localhost:<WEBUI_PORT> und reicht an Rauthy
+    # weiter (siehe podman-compose.yml). Dieses Root macht das step-ca-Leaf
+    # dieses internen Pfads vertrauenswuerdig, ohne die Issuer-Pruefung
+    # abzuschalten.
+    issuer_ca_path: /etc/ssl/step-ca/ca.crt
 
 service:
   telemetry:

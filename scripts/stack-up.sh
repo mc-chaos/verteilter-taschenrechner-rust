@@ -104,6 +104,12 @@ random_hex() {
   fi
 }
 
+# 64 Hex-Zeichen: Rauthy 0.38.3 verlangt fuer BOOTSTRAP_API_KEY_SECRET
+# mindestens API_KEY_LENGTH (64) Zeichen und bricht sonst beim Start ab.
+random_secret_64() {
+  printf '%s%s' "$(random_hex)" "$(random_hex)"
+}
+
 # 32 zufaellige Bytes als Base64: genau das Format, das Rauthy fuer einen
 # ENC_KEYS-Schluessel erwartet ("An encryption key must be exactly 32 bytes
 # long"). random_hex liefert 16 Byte und ist dafuer zu kurz.
@@ -272,10 +278,13 @@ init_local_secrets() {
   secret_values[RAUTHY_ADMIN_PASSWORD]="$(random_hex)"
   secret_values[RAUTHY_DB_PASSWORD]="$(random_hex)"
   # Der Admin-API-Key fuer scripts/rauthy-bootstrap.sh und die Admin-Sub-
-  # Ermittlung in stack-up. ADMIN_SUB selbst wird bewusst nicht vorbelegt:
+  # Ermittlung in stack-up. Rauthy erwartet den Header
+  # `Authorization: API-Key <name>$<secret>`; der Wert ist deshalb der
+  # vollstaendige Token, nicht nur das Secret. Das Secret hat 64 Zeichen
+  # (Rauthy-Mindestlaenge). ADMIN_SUB selbst wird bewusst nicht vorbelegt:
   # Er entsteht erst beim Rauthy-Bootstrap und wird zur Laufzeit ueber die
   # Admin-API gelesen (siehe admin_sub weiter unten).
-  secret_values[RAUTHY_BOOTSTRAP_API_KEY]="${RAUTHY_BOOTSTRAP_API_KEY:-$(random_hex)}"
+  secret_values[RAUTHY_BOOTSTRAP_API_KEY]="${RAUTHY_BOOTSTRAP_API_KEY:-bootstrap\$$(random_secret_64)}"
   secret_values[RAUTHY_ADMIN_EMAIL]="${RAUTHY_ADMIN_EMAIL:-admin@localhost}"
   secret_values[RAUTHY_USER1_EMAIL]="${RAUTHY_USER1_EMAIL:-user1@localhost}"
   secret_values[RAUTHY_USER2_EMAIL]="${RAUTHY_USER2_EMAIL:-user2@localhost}"
@@ -380,6 +389,70 @@ if grep -q '<' "${SECRETS_FILE}"; then
 fi
 
 load_secrets
+
+# Migration und Ableitung des Bootstrap-API-Keys. Rauthy 0.38.3 erwartet
+# `Authorization: API-Key <name>$<secret>` und fuer den Start
+# BOOTSTRAP_API_KEY (base64-JSON eines ApiKeyRequest) plus
+# BOOTSTRAP_API_KEY_SECRET (Klartext, mindestens 64 Zeichen). In
+# config/local-secrets.conf steht nur der vollstaendige Token.
+migrate_bootstrap_api_key() {
+  local current="${RAUTHY_BOOTSTRAP_API_KEY:-}"
+  [[ -n "${current}" ]] || return 0
+
+  local name secret
+  if [[ "${current}" == *'$'* ]]; then
+    name="${current%%\$*}"
+    secret="${current#*\$}"
+  else
+    name=bootstrap
+    secret="${current}"
+  fi
+
+  local new_value=""
+  if [[ "${name}" =~ ^[a-zA-Z0-9_/-]{2,24}$ ]] && ((${#secret} >= 64)); then
+    new_value="${name}\$${secret}"
+  else
+    # Altbestand (nur Secret oder zu kurzes Secret): Rauthy lehnt das ab.
+    # Ein neuer Token ist unschaedlich, weil der Key bei jedem Start ueber
+    # den Bootstrap abgeglichen wird.
+    printf 'WARNUNG: RAUTHY_BOOTSTRAP_API_KEY hat nicht das Format <name>$<secret> mit mindestens 64 Zeichen Secret; er wird neu erzeugt.\n' >&2
+    new_value="bootstrap\$$(random_secret_64)"
+  fi
+
+  if [[ "${new_value}" != "${current}" ]]; then
+    local tmp line
+    tmp="$(mktemp "${SECRETS_FILE}.tmp.XXXXXX")"
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+      if [[ "${line}" == RAUTHY_BOOTSTRAP_API_KEY=* ]]; then
+        printf 'RAUTHY_BOOTSTRAP_API_KEY=%q\n' "${new_value}"
+      else
+        printf '%s\n' "${line}"
+      fi
+    done <"${SECRETS_FILE}" >"${tmp}"
+    chmod 600 "${tmp}"
+    mv "${tmp}" "${SECRETS_FILE}"
+    RAUTHY_BOOTSTRAP_API_KEY="${new_value}"
+    export RAUTHY_BOOTSTRAP_API_KEY
+  fi
+}
+
+derive_bootstrap_api_key() {
+  local name="${RAUTHY_BOOTSTRAP_API_KEY%%\$*}"
+  local secret="${RAUTHY_BOOTSTRAP_API_KEY#*\$}"
+  local json
+  command -v base64 >/dev/null 2>&1 \
+    || { printf 'FEHLER: base64 fehlt, BOOTSTRAP_API_KEY kann nicht gebildet werden.\n' >&2; exit 1; }
+  json="$(printf '%s' \
+    '{"name":"'"${name}"'","exp":null,"access":[{"group":"Roles","access_rights":["read","create"]},{"group":"Users","access_rights":["read","create"]},{"group":"Clients","access_rights":["read","create"]}]}')"
+  BOOTSTRAP_API_KEY="$(printf '%s' "${json}" | base64 | tr -d '\n')"
+  BOOTSTRAP_API_KEY_SECRET="${secret}"
+  export BOOTSTRAP_API_KEY BOOTSTRAP_API_KEY_SECRET
+}
+
+if [[ -n "${RAUTHY_BOOTSTRAP_API_KEY:-}" ]]; then
+  migrate_bootstrap_api_key
+  derive_bootstrap_api_key
+fi
 
 # Einmalige Migration der Collector-Credential-Namen aus M11-Vorversionen.
 # Compose nutzt genau einen Namen (OIDC_COLLECTOR_CLIENT_ID/_SECRET); alte
@@ -647,6 +720,28 @@ printf '%s\n' "${ca_root}" | write_volume_file step_ca_root ca.crt || {
   exit 1
 }
 
+# Die WebUI laeuft als uid 101 und muss in nginx_certs das nginx-Leaf
+# ausstellen und erneuern koennen. Das Volume-Wurzelverzeichnis gehoert nach
+# dem CA-Init uid 1000 (step-ca); write_volume_file schreibt nur Dateien.
+# `podman unshare chown` betritt denselben User-Namespace und aendert nur das
+# Verzeichnis, nicht die 0644 lesbare ca.crt.
+nginx_certs_mp="$(podman volume inspect --format '{{.Mountpoint}}' \
+  "${PROJECT_NAME}_nginx_certs" 2>/dev/null)" || {
+  printf 'FEHLER: nginx_certs-Volume fehlt.\n' >&2
+  exit 1
+}
+if [[ -n "${nginx_certs_mp}" ]]; then
+  podman unshare chown 101:101 "${nginx_certs_mp}" || {
+    printf 'FEHLER: nginx_certs konnte nicht an uid 101 uebergeben werden.\n' >&2
+    exit 1
+  }
+else
+  # Nur im Stub-Kontext (Tests) liefert podman volume inspect Erfolg ohne
+  # Pfad. Die WebUI prueft die Schreibbarkeit ihres TLS-Verzeichnisses selbst
+  # und bricht mit einer klaren Meldung ab.
+  printf 'WARNUNG: nginx_certs-Mountpoint nicht ermittelbar; chown uebersprungen.\n' >&2
+fi
+
 # Nur wenn im step-ca-Container ein neues Leaf entstanden ist, wird es aus
 # /tmp geholt und ueber podman unshare in rauthy_tls abgelegt.
 key_ext=key
@@ -703,18 +798,25 @@ fi
 admin_sub="${ADMIN_SUB:-}"
 if [[ -z "${admin_sub}" && -n "${RAUTHY_BOOTSTRAP_API_KEY:-}" ]]; then
   printf 'Ermittle Admin-Sub ueber die Rauthy-Admin-API ...\n'
-  # Der API-Key bleibt bewusst ohne Wert (`-e NAME`): Er wird im Compose-File
-  # nicht interpoliert, und der Wert soll nicht in der Prozessliste stehen.
+  # Der API-Key geht ueber stdin in den Container, nicht ueber -e NAME=WERT
+  # (podman-compose 1.6 kennt kein `-e NAME` ohne Wert, und der Wert soll
+  # nicht in der Prozessliste stehen).
   # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
-  admin_users="$(podman-compose "${compose_args[@]}" run --rm -T --no-deps \
-    -e RAUTHY_BOOTSTRAP_API_KEY -e RAUTHY_INTERNAL_URL="${RAUTHY_INTERNAL_URL}" \
-    --entrypoint sh frontend -c '
-      curl --silent --show-error --fail --max-time 10 \
-        --cacert "${OIDC_CA_CERT_PATH}" \
-        -H "Authorization: API-Key ${RAUTHY_BOOTSTRAP_API_KEY}" \
-        "${RAUTHY_INTERNAL_URL}/auth/v1/users"
-    ' 2>/dev/null)" || admin_users=""
+  admin_users="$(printf '%s\n' "${RAUTHY_BOOTSTRAP_API_KEY}" |
+    podman-compose "${compose_args[@]}" run --rm -T --no-deps \
+      -e RAUTHY_INTERNAL_URL="${RAUTHY_INTERNAL_URL}" \
+      --entrypoint sh frontend -c '
+        IFS= read -r RAUTHY_BOOTSTRAP_API_KEY
+        export RAUTHY_BOOTSTRAP_API_KEY
+        curl --silent --show-error --fail --max-time 10 \
+          --cacert "${OIDC_CA_CERT_PATH}" \
+          -H "Authorization: API-Key ${RAUTHY_BOOTSTRAP_API_KEY}" \
+          "${RAUTHY_INTERNAL_URL}/auth/v1/users"
+      ' 2>/dev/null)" || admin_users=""
   if [[ -n "${admin_users}" ]]; then
+    # Rauthy 0.38.3 liefert GET /users als UserResponseSimple mit dem Feld
+    # `id` (der OIDC-Sub). `sub`/`uid` gibt es dort nicht; ein fehlendes `id`
+    # ist ein harter Fehler und kein stiller Fallback auf einen anderen Namen.
     admin_sub="$(printf '%s' "${admin_users}" |
       RAUTHY_ADMIN_EMAIL="${RAUTHY_ADMIN_EMAIL:-}" python3 -c '
 import json, os, sys
@@ -722,8 +824,13 @@ email = os.environ.get("RAUTHY_ADMIN_EMAIL", "").lower()
 users = json.load(sys.stdin)
 for user in users:
     if (user.get("email") or "").lower() == email:
-        print(user.get("id") or user.get("sub") or user.get("uid") or "")
+        uid = user.get("id")
+        if not isinstance(uid, str) or not uid:
+            sys.exit("Nutzer gefunden, aber Feld id fehlt oder ist leer")
+        print(uid)
         break
+else:
+    sys.exit("Kein Nutzer mit RAUTHY_ADMIN_EMAIL gefunden")
 ' 2>/dev/null)" || admin_sub=""
   fi
   if [[ -z "${admin_sub}" ]]; then
@@ -737,10 +844,28 @@ if [[ -n "${admin_sub}" ]]; then
   printf 'app.admin_sub fuer migrate gesetzt.\n'
 fi
 
+# Migrationen laufen bewusst hier und nicht ueber eine depends_on-Bedingung:
+# podman-compose uebersetzt `service_completed_successfully` in ein
+# `--requires`, das nur laufende Container akzeptiert. Der Migrationslauf
+# endet aber mit 0; danach verweigert podman den Start der abhaengigen
+# Dienste mit "container state improper".
+printf 'Fuehre Datenbankmigrationen aus ...\n'
+if ! podman-compose "${compose_args[@]}" run --rm -T --build migrate; then
+  printf 'FEHLER: Migrationen fehlgeschlagen.\n' >&2
+  exit 1
+fi
+
 printf 'Starte restlichen Stack mit podman-compose (Projekt %s) ...\n' "${PROJECT_NAME}"
 podman-compose "${compose_args[@]}" up -d --build
 
-health_url="https://localhost:${WEBUI_PORT}/api/health"
+health_url="https://webui:${WEBUI_PORT}/api/health"
+# Die WebUI hoert auf dem Host-Port; ihr Leaf ist auf DNS:webui ausgestellt.
+# --resolve verbindet daher webui mit dem Loopback, statt die Hostnamen-
+# Pruefung mit -k abzuschalten. Der Hostname in URL und Zertifikat bleibt gleich.
+resolve_addr="${LOOPBACK_BIND}"
+if [[ "${resolve_addr}" == *:* ]]; then
+  resolve_addr="[${resolve_addr}]"
+fi
 # Die TLS-Endstelle ist mit der step-ca signiert; ohne deren Root schlaegt
 # jeder curl-Versuch fehl. Der Root wird aus dem CA-Volume gelesen und bei
 # jedem Versuch erneuert, weil die CA beim ersten Start erst entsteht.
@@ -755,6 +880,7 @@ while ((SECONDS < deadline)); do
     cat /home/step/certs/root_ca.crt >"${ca_file}" 2>/dev/null &&
     [[ -s "${ca_file}" ]] &&
     curl --fail --silent --show-error --max-time 2 \
+      --resolve "webui:${WEBUI_PORT}:${resolve_addr}" \
       --cacert "${ca_file}" "${health_url}" >/dev/null 2>&1; then
     health_ok=true
     break
