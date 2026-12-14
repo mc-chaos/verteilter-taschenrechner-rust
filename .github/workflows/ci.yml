@@ -86,8 +86,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bats python3-yaml
+      - name: markdownlint-cli projektlokal installieren
+        run: >
+          npm install --no-save --ignore-scripts
+          --prefix "${RUNNER_TEMP}/markdownlint"
+          "markdownlint-cli@${MARKDOWNLINT_VERSION}"
       - name: bats tests/unit
-        run: bats tests/unit
+        run: |
+          export PATH="${RUNNER_TEMP}/markdownlint/node_modules/.bin:${PATH}"
+          bats tests/unit
 
   rust:
     name: Rust (fmt, clippy, test) und doctor
