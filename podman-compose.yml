@@ -130,6 +130,15 @@ services:
       OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
       OIDC_TOKEN_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token"
       OIDC_INTROSPECTION_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/introspect"
+      # Redirect-URIs des Browser-Logins. Rauthy registriert beim Bootstrap
+      # dieselben Werte aus WEBUI_PORT (scripts/rauthy-bootstrap.sh,
+      # PUBLIC_ORIGIN); ohne sie faellt das Frontend auf seinen eingebauten
+      # 8443-Fallback zurueck und der Callback schlaegt auf jedem anderen Port
+      # fehl. Deshalb werden sie hier aus WEBUI_PORT abgeleitet statt fest
+      # verdrahtet - und ohne WEBUI_PORT bricht die Interpolation ab, statt
+      # still 8443 anzunehmen.
+      OIDC_REDIRECT_URI: "https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/login/oauth2/code/rauthy"  # yamllint disable-line rule:line-length
+      OIDC_POST_LOGOUT_REDIRECT_URI: "https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/"
       OIDC_AUDIENCE_FRONTEND: "${OIDC_AUDIENCE_FRONTEND:?OIDC_AUDIENCE_FRONTEND fehlt}"
       OIDC_AUDIENCE_BACKEND: "${OIDC_AUDIENCE_BACKEND:?OIDC_AUDIENCE_BACKEND fehlt}"
       OIDC_AUDIENCE_COLLECTOR: "${OIDC_AUDIENCE_COLLECTOR:?OIDC_AUDIENCE_COLLECTOR fehlt}"
