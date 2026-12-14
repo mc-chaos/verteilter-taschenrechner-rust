@@ -237,5 +237,5 @@ abgenommenen Stand wird ein Tag `v0.1.0` gesetzt
   gesetzt (Commit `b153b25`, Entscheidung `TASK-25`). Die
   menschliche Abnahme steht damit weiter aus und wird durch
   den gesetzten Tag nicht ersetzt.
-- [ ] Der Stack ist bei Bedarf mit `scripts/stack-down.sh`
+- [x] Der Stack ist bei Bedarf mit `scripts/stack-down.sh`
   heruntergefahren.
