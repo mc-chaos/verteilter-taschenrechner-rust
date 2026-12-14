@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::{Body, Bytes, HttpBody};
-use axum::extract::{FromRequest, Request, State};
+use axum::extract::{Extension, FromRequest, Path, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::from_fn_with_state;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
@@ -17,10 +18,11 @@ use calc_core::otel::{SpanLink, TraceParent};
 use calc_core::soap::SubmitCalculationRequest;
 use calc_core::{CalcError, Decimal, Operand};
 
+use crate::auth::{require_session, AuthState, Authenticated};
 use crate::otel::OtelGateway;
 use crate::ports::{
-    HealthChecker, HistoryEntry, HistoryReader, ResultReader, Signal, SoapClient, SoapError,
-    StreamOutcome,
+    HealthChecker, HistoryEntry, HistoryOwner, HistoryReader, ResultReader, Signal, SoapClient,
+    SoapError, StreamOutcome,
 };
 use crate::telemetry::{self, RequestOutcome};
 
@@ -118,6 +120,42 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// Baut den authentifizierten Router des BFF.
+///
+/// `/api/calculate`, `/api/history` und `/api/results/{id}` verlangen eine
+/// Session; `/auth/login`, der Callback und `/auth/logout` bilden den
+/// OIDC-Ablauf. `/healthz`, `/api/health` und die OTLP-Pfade bleiben wie
+/// bisher offen (docs/SPECS.md §15, FR-05).
+pub fn router_with_auth(state: AppState, auth: AuthState) -> Router {
+    let protected = Router::new()
+        .route("/api/calculate", post(calculate_authenticated))
+        .route("/api/history", get(history_authenticated))
+        .route("/api/results/{id}", get(result_handler))
+        .route_layer(from_fn_with_state(auth.clone(), require_session));
+
+    let auth_pages: Router<AppState> = Router::new()
+        .route("/auth/login", get(crate::auth::login_handler))
+        .route("/auth/callback", get(crate::auth::callback_handler))
+        .route(
+            "/login/oauth2/code/rauthy",
+            get(crate::auth::callback_handler),
+        )
+        .route("/auth/logout", get(crate::auth::logout_handler));
+
+    let open: Router<AppState> = Router::new()
+        .route("/api/health", get(health_handler))
+        .route("/healthz", get(healthz_handler))
+        .route("/otel/v1/traces", post(otel_traces_handler))
+        .route("/otel/v1/metrics", post(otel_metrics_handler))
+        .route("/otel/v1/logs", post(otel_logs_handler));
+
+    protected
+        .merge(auth_pages)
+        .merge(open)
+        .layer(Extension(auth))
+        .with_state(state)
+}
+
 /// Zeichnet den Zähler `calculator.frontend.requests` beim Verlassen des
 /// Handlers auf. Standard ist `rejected`; Erfolgs- und Infrastrukturpfade
 /// setzen ihr Ergebnis explizit.
@@ -149,9 +187,36 @@ impl Drop for RequestGuard {
     }
 }
 
-/// Behandelt `POST /api/calculate`.
+/// Behandelt `POST /api/calculate` (ohne Session, fuer den bestehenden
+/// Router-Vertrag).
 async fn calculate_handler(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    calculate_inner(state, None, None, headers, body).await
+}
+
+/// Behandelt `POST /api/calculate` mit Session.
+async fn calculate_authenticated(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthState>,
+    Extension(authenticated): Extension<Authenticated>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    calculate_inner(state, Some(&auth), Some(&authenticated), headers, body).await
+}
+
+/// Gemeinsame Berechnungslogik.
+///
+/// Mit `authenticated` wird der User-Token vor dem SOAP-Aufruf gegen einen
+/// Backend-Token getauscht (Audience `backend`, `sub` bleibt erhalten). Der
+/// Eigentuemer kommt nie aus dem Request.
+async fn calculate_inner(
+    state: AppState,
+    auth: Option<&AuthState>,
+    authenticated: Option<&Authenticated>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -242,7 +307,43 @@ async fn calculate_handler(
         operand_b: operand_b.to_canonical_string(),
     };
 
-    match soap_client.submit(&request, traceparent.as_deref()).await {
+    let backend_token = match authenticated {
+        Some(authenticated) => {
+            let Some(auth) = auth else {
+                request_metrics.set_outcome(RequestOutcome::Error);
+                return detail_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Der Auth-Zustand fehlt für den Token-Austausch.",
+                );
+            };
+            match auth
+                .oidc
+                .exchange_for_backend(&authenticated.access_token)
+                .await
+            {
+                Ok(token) => Some(token),
+                Err(err) => {
+                    request_metrics.set_outcome(RequestOutcome::Error);
+                    return detail_response(
+                        StatusCode::BAD_GATEWAY,
+                        &format!("Der Token-Austausch mit dem Backend ist fehlgeschlagen: {err}"),
+                    );
+                }
+            }
+        }
+        None => None,
+    };
+
+    let submit_result = match backend_token.as_deref() {
+        Some(token) => {
+            soap_client
+                .submit_authenticated(&request, traceparent.as_deref(), token)
+                .await
+        }
+        None => soap_client.submit(&request, traceparent.as_deref()).await,
+    };
+
+    match submit_result {
         Ok(()) => {}
         Err(SoapError::Fault(text)) => {
             return detail_response(
@@ -324,6 +425,74 @@ async fn history_handler(State(state): State<AppState>, headers: HeaderMap) -> R
             &format!("Historienabruf fehlgeschlagen: {err}"),
         ),
     }
+}
+
+/// Behandelt `GET /api/history` mit Session: eigene Eintraege (max. 10)
+/// beziehungsweise Admin-Union (max. 30).
+async fn history_authenticated(
+    State(state): State<AppState>,
+    Extension(authenticated): Extension<Authenticated>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(reader) = &state.history_reader else {
+        return detail_response(StatusCode::SERVICE_UNAVAILABLE, HISTORY_UNBOUND_DETAIL);
+    };
+    let trace_parent = headers
+        .get("traceparent")
+        .and_then(|value| value.to_str().ok())
+        .and_then(TraceParent::parse);
+    let owner = HistoryOwner::new(
+        &authenticated.identity.sub,
+        authenticated.identity.is_admin(),
+    );
+    match reader.latest_for(&owner, trace_parent.as_ref()).await {
+        Ok(entries) => {
+            let items: Vec<String> = entries.iter().map(entry_json).collect();
+            json_response(
+                StatusCode::OK,
+                format!("{{\"items\":[{}]}}", items.join(",")),
+            )
+        }
+        Err(err) => detail_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Historienabruf fehlgeschlagen: {err}"),
+        ),
+    }
+}
+
+/// Behandelt `GET /api/results/{id}`.
+///
+/// Eigene Eintraege jeder Art sind lesbar; fremde `done`/`error` nur als
+/// `admin`; fremde `timeout` nie. Jeder Fehlschlag ist einheitlich `404`
+/// (docs/SPECS.md §15, FR-06).
+async fn result_handler(
+    State(state): State<AppState>,
+    Extension(authenticated): Extension<Authenticated>,
+    Path(id): Path<String>,
+) -> Response {
+    if Uuid::parse_str(&id).is_err() {
+        return result_not_found();
+    }
+    let Some(reader) = &state.history_reader else {
+        return detail_response(StatusCode::SERVICE_UNAVAILABLE, HISTORY_UNBOUND_DETAIL);
+    };
+    let owner = HistoryOwner::new(
+        &authenticated.identity.sub,
+        authenticated.identity.is_admin(),
+    );
+    match reader.find_result(&id, &owner).await {
+        Ok(Some(entry)) => json_response(StatusCode::OK, entry_json(&entry)),
+        Ok(None) => result_not_found(),
+        Err(err) => detail_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Der Einzelabruf ist fehlgeschlagen: {err}"),
+        ),
+    }
+}
+
+/// Einheitliche `404`-Antwort ohne Existenz-Offenbarung.
+fn result_not_found() -> Response {
+    detail_response(StatusCode::NOT_FOUND, "Der Eintrag wurde nicht gefunden.")
 }
 
 /// Behandelt `GET /api/health`.

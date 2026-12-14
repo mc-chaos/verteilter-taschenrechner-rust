@@ -44,14 +44,13 @@ impl HttpSoapClient {
             backend_soap_url,
         })
     }
-}
 
-#[async_trait]
-impl SoapClient for HttpSoapClient {
-    async fn submit(
+    /// Sendet den Envelope, optional mit Bearer-Token fuer das Backend.
+    async fn send(
         &self,
         request: &SubmitCalculationRequest,
         traceparent: Option<&str>,
+        bearer_token: Option<&str>,
     ) -> Result<(), SoapError> {
         let envelope = build_submit_envelope(request);
         let mut builder = self
@@ -62,6 +61,9 @@ impl SoapClient for HttpSoapClient {
             .body(envelope);
         if let Some(traceparent) = traceparent {
             builder = builder.header("traceparent", traceparent);
+        }
+        if let Some(token) = bearer_token {
+            builder = builder.header("Authorization", format!("Bearer {token}"));
         }
 
         let response = builder
@@ -94,6 +96,26 @@ impl SoapClient for HttpSoapClient {
                 "Unerwarteter Backend-Status: {status}"
             )))
         }
+    }
+}
+
+#[async_trait]
+impl SoapClient for HttpSoapClient {
+    async fn submit(
+        &self,
+        request: &SubmitCalculationRequest,
+        traceparent: Option<&str>,
+    ) -> Result<(), SoapError> {
+        self.send(request, traceparent, None).await
+    }
+
+    async fn submit_authenticated(
+        &self,
+        request: &SubmitCalculationRequest,
+        traceparent: Option<&str>,
+        bearer_token: &str,
+    ) -> Result<(), SoapError> {
+        self.send(request, traceparent, Some(bearer_token)).await
     }
 }
 

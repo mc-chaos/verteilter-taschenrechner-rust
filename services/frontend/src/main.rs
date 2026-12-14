@@ -11,7 +11,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::net::TcpListener;
 
-use calc_frontend::api::{router, AppState};
+use calc_frontend::api::{router_with_auth, AppState};
+use calc_frontend::auth::{AuthConfig, AuthState, HttpOidcClient};
 use calc_frontend::config::Config;
 use calc_frontend::db_reader::PostgresHistoryReader;
 use calc_frontend::otel::{run_grpc_relay_with_restart, HttpOtelForwarder, OtelGateway};
@@ -28,6 +29,24 @@ async fn main() {
             std::process::exit(1);
         }
     };
+
+    // Authentifizierung ist Pflicht: Ohne Issuer, Client-ID und
+    // Session-Secret startet der BFF nicht (kein stiller Fallback).
+    let auth_config = match AuthConfig::from_env() {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("Authentifizierungs-Konfiguration ungültig: {err}");
+            std::process::exit(1);
+        }
+    };
+    let oidc = match HttpOidcClient::new(Arc::new(auth_config.clone())) {
+        Ok(client) => Arc::new(client),
+        Err(err) => {
+            eprintln!("OIDC-Client konnte nicht erstellt werden: {err}");
+            std::process::exit(1);
+        }
+    };
+    let auth = AuthState::new(auth_config, oidc);
 
     // OTLP-Export für Traces, Metriken und Logs. Scheitert der Aufbau, läuft
     // der Dienst mit der In-Process-Telemetrie weiter; der Fehler ist sichtbar.
@@ -108,7 +127,7 @@ async fn main() {
         }
     };
 
-    axum::serve(listener, router(state))
+    axum::serve(listener, router_with_auth(state, auth))
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("Server konnte nicht gestartet werden");

@@ -113,15 +113,53 @@ error_type!(RedisError);
 error_type!(HistoryError);
 error_type!(ForwardError);
 
-/// Sendet Berechnungsaufträge per SOAP an das Backend.
+/// Serverseitig ermittelter Eigentuemer-Kontext fuer Historien-Abfragen.
+///
+/// `sub` stammt aus dem geprueften Token, nie aus dem Request
+/// (docs/SPECS.md §15, FR-03/FR-06).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryOwner {
+    /// Autoritativer Subjekt-Claim.
+    pub sub: String,
+    /// `true`, wenn die Rolle `admin` im Token steht.
+    pub is_admin: bool,
+}
+
+impl HistoryOwner {
+    /// Erzeugt den Eigentuemer-Kontext.
+    pub fn new(sub: impl Into<String>, is_admin: bool) -> Self {
+        Self {
+            sub: sub.into(),
+            is_admin,
+        }
+    }
+}
+
+/// Sendet Berechnungsauftraege per SOAP an das Backend.
 #[async_trait]
 pub trait SoapClient: Send + Sync {
-    /// Sendet einen Auftrag; das Ergebnis kommt ausschließlich über den Stream.
+    /// Sendet einen Auftrag; das Ergebnis kommt ausschliesslich ueber den Stream.
     async fn submit(
         &self,
         request: &SubmitCalculationRequest,
         traceparent: Option<&str>,
     ) -> Result<(), SoapError>;
+
+    /// Sendet einen Auftrag mit Bearer-Token an das Backend.
+    ///
+    /// Die Standardimplementierung meldet den fehlenden Auth-Support
+    /// ausdruecklich, statt das Token still zu verwerfen.
+    async fn submit_authenticated(
+        &self,
+        request: &SubmitCalculationRequest,
+        traceparent: Option<&str>,
+        bearer_token: &str,
+    ) -> Result<(), SoapError> {
+        let _ = (request, traceparent, bearer_token);
+        Err(SoapError::Transport(
+            "Der SOAP-Client unterstützt keine authentifizierten Aufrufe.".to_string(),
+        ))
+    }
 }
 
 /// Liest Stream-Ergebnisse per Redis-XREAD.
@@ -145,6 +183,38 @@ pub trait HistoryReader: Send + Sync {
     ) -> Result<Vec<HistoryEntry>, HistoryError> {
         let _ = traceparent;
         self.latest().await
+    }
+
+    /// Liefert die für `owner` sichtbaren Einträge.
+    ///
+    /// Rolle `user`: die neuesten 10 eigenen; Rolle `admin`: Union der
+    /// neuesten 10 je Nutzer, hoechstens 30 Zeilen (docs/SPECS.md §15,
+    /// FR-06). Die Standardimplementierung meldet fehlenden Support
+    /// ausdruecklich, statt ungefiltert zu antworten.
+    async fn latest_for(
+        &self,
+        owner: &HistoryOwner,
+        traceparent: Option<&TraceParent>,
+    ) -> Result<Vec<HistoryEntry>, HistoryError> {
+        let _ = (owner, traceparent);
+        Err(HistoryError::new(
+            "Der Historien-Reader unterstützt keine Eigentümer-Filterung.".to_string(),
+        ))
+    }
+
+    /// Liest einen einzelnen Eintrag, wenn `owner` ihn sehen darf.
+    ///
+    /// `None` steht fuer „nicht vorhanden oder nicht sichtbar“ und wird
+    /// einheitlich als `404` beantwortet (docs/SPECS.md §15, FR-06).
+    async fn find_result(
+        &self,
+        calculation_id: &str,
+        owner: &HistoryOwner,
+    ) -> Result<Option<HistoryEntry>, HistoryError> {
+        let _ = (calculation_id, owner);
+        Err(HistoryError::new(
+            "Der Historien-Reader unterstützt keinen Einzelabruf.".to_string(),
+        ))
     }
 }
 
