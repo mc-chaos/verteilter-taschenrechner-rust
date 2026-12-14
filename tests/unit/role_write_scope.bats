@@ -12,6 +12,8 @@
 setup() {
   ROOT="$(cd "${BATS_TEST_FILENAME%/*}/../.." && pwd)"
   HOOK="$ROOT/.githooks/hooks/commit-msg/060-role-write-scope"
+  # tmp/ ist gitignoriert und fehlt im frischen Checkout.
+  mkdir -p "$ROOT/tmp"
   FIXTURE="$(mktemp -d "$ROOT/tmp/bats-role-scope-XXXXXX")"
   cd "$FIXTURE" || return 1
   git init -q .
