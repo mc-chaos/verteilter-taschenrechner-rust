@@ -162,3 +162,87 @@ NODE
   grep -qE 'content=["'"'"']{2}' <<<"$meta" \
     || fail "Das Trace-Metaelement muss leer sein (content=\"\"): $meta" || return 1
 }
+
+@test "Auth: 401 leitet auf /auth/login um und jeder API-Aufruf prueft das" {
+  local js fetches guards
+  js="$(js_text)" || return 1
+
+  grep -qE 'LOGIN_PATH[[:space:]]*=[[:space:]]*"/auth/login"' <<<"$js" \
+    || fail "Kein LOGIN_PATH /auth/login im JS" || return 1
+  grep -qE 'status[[:space:]]*===[[:space:]]*401' <<<"$js" \
+    || fail "Keine 401-Erkennung im JS" || return 1
+  grep -qF 'window.location.assign(LOGIN_PATH)' <<<"$js" \
+    || fail "401 leitet nicht auf /auth/login um" || return 1
+
+  # Jeder tracedFetch-Aufruf behandelt die 401-Antwort.
+  fetches="$(grep -c 'await tracedFetch(' <<<"$js")"
+  guards="$(grep -cE 'if[[:space:]]*\(isUnauthorized\(response\)\)' <<<"$js")"
+  [ "$fetches" -ge 1 ] || { fail "Keine tracedFetch-Aufrufe gefunden"; return 1; }
+  [ "$guards" -eq "$fetches" ] \
+    || fail "Nur $guards von $fetches API-Aufrufen behandeln 401" || return 1
+}
+
+@test "Sicherheit: WebUI speichert keine Tokens in localStorage/sessionStorage" {
+  local js
+  js="$(js_text)" || return 1
+  ! grep -qE '(localStorage|sessionStorage)' <<<"$js" \
+    || fail "WebUI-JS nutzt localStorage/sessionStorage" || return 1
+}
+
+@test "API-Aufrufe senden credentials: same-origin ohne Token-Credentials" {
+  local js fetches creds
+  js="$(js_text)" || return 1
+
+  fetches="$(grep -c 'await tracedFetch(' <<<"$js")"
+  creds="$(grep -c 'credentials: "same-origin"' <<<"$js")"
+  [ "$fetches" -ge 1 ] || { fail "Keine tracedFetch-Aufrufe gefunden"; return 1; }
+  [ "$creds" -eq "$fetches" ] \
+    || fail "Nur $creds von $fetches Aufrufen nutzen credentials: same-origin" || return 1
+
+  ! grep -qE 'credentials:[[:space:]]*"(include|omit)"' <<<"$js" \
+    || fail "Abweichende credentials-Option gefunden" || return 1
+}
+
+@test "Verlauf: Anzeige ist rollenabhaengig (Nutzer 10, Admin bis 30)" {
+  local js
+  js="$(js_text)" || return 1
+
+  grep -qE 'USER_HISTORY_LIMIT[[:space:]]*=[[:space:]]*10' <<<"$js" \
+    || fail "Kein Nutzer-Limit 10" || return 1
+  grep -qE 'ADMIN_HISTORY_LIMIT[[:space:]]*=[[:space:]]*30' <<<"$js" \
+    || fail "Kein Admin-Limit 30" || return 1
+  grep -qE 'rows\.length[[:space:]]*>[[:space:]]*USER_HISTORY_LIMIT' <<<"$js" \
+    || fail "Anzeige unterscheidet nicht nach gelieferter Rollenmenge" || return 1
+  grep -qF 'Admin-Ansicht' <<<"$js" \
+    || fail "Keine Admin-Ansicht im Verlaufstitel" || return 1
+
+  # Kein clientseitiges Kappen auf 10: die API begrenzt rollenabhaengig.
+  ! grep -qE 'slice\(0,[[:space:]]*10\)' <<<"$js" \
+    || fail "Verlauf wird clientseitig auf 10 gekappt" || return 1
+}
+
+@test "Einzelabruf: 404 zeigt eine einheitliche Meldung ohne Existenz-Offenbarung" {
+  local js
+  js="$(js_text)" || return 1
+
+  grep -qF 'RESULT_NOT_FOUND_MESSAGE = "Der Eintrag wurde nicht gefunden."' <<<"$js" \
+    || fail "Keine einheitliche 404-Meldung" || return 1
+  grep -qE 'response\.status[[:space:]]*===[[:space:]]*404' <<<"$js" \
+    || fail "Keine 404-Behandlung im Einzelabruf" || return 1
+  grep -A2 -F 'response.status === 404' <<<"$js" \
+    | grep -qF 'showRecordDetail(RESULT_NOT_FOUND_MESSAGE)' \
+    || fail "404-Zweig nutzt nicht die einheitliche Meldung" || return 1
+
+  # Kein eigener 403-Zweig, der fremde Existenz verraten koennte.
+  ! grep -qE 'status[[:space:]]*===[[:space:]]*403' <<<"$js" \
+    || fail "403 wird getrennt von 404 behandelt" || return 1
+
+  # Die Meldung interpoliert weder ID noch Status.
+  grep -qF 'const RESULT_NOT_FOUND_MESSAGE' <<<"$js" \
+    && ! grep -qE 'RESULT_NOT_FOUND_MESSAGE[[:space:]]*=.*\$\{' <<<"$js" \
+    || fail "404-Meldung interpoliert Laufzeitwerte" || return 1
+
+  required_file "$WEBUI/index.html" || return 1
+  grep -qF 'id="record-detail"' "$WEBUI/index.html" \
+    || fail "Kein Detailbereich fuer die Meldung im HTML" || return 1
+}

@@ -147,3 +147,70 @@ setup() {
   grep -q '\$otel_span_id' <<<"$flat" \
     || fail "Die Span-ID wird nicht eingesetzt" || return 1
 }
+
+@test "Auth: /auth/v1/ wird an Rauthy durchgereicht" {
+  local pattern='location[[:space:]]+/auth/v1/'
+  assert_location_contains "$pattern" 'proxy_pass https://rauthy:8443' || return 1
+  assert_location_matches "$pattern" 'proxy_ssl_verify[[:space:]]+on' || return 1
+  # Der Pfad bleibt unveraendert, der Client-Host wird weitergegeben.
+  assert_location_matches "$pattern" 'proxy_set_header[[:space:]]+Host[[:space:]]+\$host' || return 1
+}
+
+@test "Auth: Admin-Pfade unter /auth/v1/ liefern 403 statt Durchreichung" {
+  local pattern='location[[:space:]]+~.*auth/v1.*admin'
+  assert_location_matches "$pattern" 'return[[:space:]]+403' || return 1
+
+  local block
+  block="$(location_block "$pattern")"
+  [ -n "$block" ] || { fail "Keine Admin-Sperre unter /auth/v1/"; return 1; }
+
+  local name
+  for name in admin users roles clients; do
+    grep -qF -- "$name" <<<"$block" \
+      || fail "Admin-Pfad $name ist nicht gesperrt" || return 1
+  done
+
+  # Die gesperrten Pfade werden nicht doch an Rauthy weitergeleitet.
+  ! grep -q 'proxy_pass' <<<"$block" \
+    || fail "Admin-Pfade werden trotz 403 weitergeleitet" || return 1
+}
+
+@test "Auth: BFF-Pfade /auth/login|logout|callback gehen an das Frontend" {
+  local pattern='location.*login.*logout.*callback'
+  local block
+  block="$(location_block "$pattern")"
+  [ -n "$block" ] || { fail "Kein BFF-Block fuer login/logout/callback"; return 1; }
+
+  assert_location_contains "$pattern" 'proxy_pass http://frontend:8000' || return 1
+
+  local path
+  for path in login logout callback; do
+    grep -qF -- "$path" <<<"$block" \
+      || fail "BFF-Pfad $path fehlt" || return 1
+  done
+
+  # Diese Pfade sind BFF-Session und kein Rauthy-Proxy.
+  ! grep -q 'proxy_pass https://rauthy' <<<"$block" \
+    || fail "BFF-Pfade werden an Rauthy statt an das Frontend geroutet" || return 1
+}
+
+@test "OTLP: Authorization-Header wird unveraendert durchgereicht" {
+  local path pattern block
+  for path in /otel/v1/traces /otel/v1/metrics /otel/v1/logs; do
+    pattern="location[[:space:]]*=[[:space:]]*$path"
+    assert_location_matches "$pattern" 'proxy_set_header[[:space:]]+Authorization[[:space:]]+\$http_authorization' || return 1
+    block="$(location_block "$pattern")"
+    # Kein fest einprogrammierter Token und kein Umschreiben des Headers.
+    ! grep -qE 'Authorization[[:space:]]+["'"'"']?[Bb]earer' <<<"$block" \
+      || fail "Authorization wird in $path fest gesetzt statt durchgereicht" || return 1
+  done
+}
+
+@test "OTLP: eigene Rate-Limit-Zone ist definiert und angewandt" {
+  assert_nginx_matches 'limit_req_zone[^;]*zone=otel_limit' || return 1
+  local path pattern
+  for path in /otel/v1/traces /otel/v1/metrics /otel/v1/logs; do
+    pattern="location[[:space:]]*=[[:space:]]*$path"
+    assert_location_matches "$pattern" 'limit_req[[:space:]]+zone=otel_limit' || return 1
+  done
+}

@@ -17,6 +17,13 @@ const HISTORY_ERROR_MESSAGE = "Die letzten Berechnungen konnten nicht geladen we
 const CALCULATION_ERROR_MESSAGE = "Die Berechnung konnte nicht ausgeführt werden.";
 const INVALID_RESULT_MESSAGE = "Die Berechnung hat kein gültiges Ergebnis geliefert.";
 const SERVICE_UNREACHABLE_MESSAGE = "Der Rechendienst ist momentan nicht erreichbar.";
+// Jeder Fehlschlag des Einzelabrufs zeigt dieselbe Meldung: weder Existenz
+// noch Status eines fremden Eintrags werden offengelegt.
+const RESULT_NOT_FOUND_MESSAGE = "Der Eintrag wurde nicht gefunden.";
+const RESULT_UNAVAILABLE_MESSAGE = "Der Eintrag konnte nicht geladen werden.";
+const LOGIN_PATH = "/auth/login";
+const USER_HISTORY_LIMIT = 10;
+const ADMIN_HISTORY_LIMIT = 30;
 
 const operatorSymbols = { "+": "+", "-": "−", "*": "×", "/": "÷" };
 
@@ -31,6 +38,8 @@ const currentResult = document.getElementById("current-result");
 const errorBanner = document.getElementById("error-banner");
 const recordsBody = document.getElementById("records-body");
 const recordsEmpty = document.getElementById("records-empty");
+const recordsTitle = document.getElementById("records-title");
+const recordDetail = document.getElementById("record-detail");
 
 let isLoading = false;
 
@@ -92,6 +101,16 @@ async function readJson(response) {
   }
 }
 
+function redirectToLogin() {
+  // Die Session haelt der BFF im HttpOnly-Cookie; die WebUI speichert keine
+  // Tokens. Nach dem Login leitet der BFF-Callback zurueck auf "/".
+  window.location.assign(LOGIN_PATH);
+}
+
+function isUnauthorized(response) {
+  return response.status === 401;
+}
+
 function formatTimestamp(timestamp) {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) {
@@ -125,8 +144,80 @@ function renderRecord(item, index) {
   result.className = "record-result";
   result.textContent = `= ${item.result}`;
 
-  row.append(recordIndex, timestamp, expression, result);
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "record-open";
+  open.textContent = "Details";
+  open.setAttribute("aria-label", `Details zu Berechnung ${index + 1} anzeigen`);
+  open.addEventListener("click", () => {
+    void openRecord(item.calculation_id, open);
+  });
+
+  row.append(recordIndex, timestamp, expression, result, open);
   return row;
+}
+
+function showRecordDetail(message) {
+  recordDetail.textContent = message;
+  recordDetail.hidden = false;
+}
+
+function formatRecordDetail(item) {
+  const fields = [
+    item.operand_a,
+    item.operator,
+    item.operand_b,
+    item.result,
+    item.created_at,
+  ];
+  if (fields.some((value) => value === undefined || value === null)) {
+    return null;
+  }
+  const symbol = operatorSymbols[item.operator] || item.operator;
+  return `${formatTimestamp(item.created_at)} · ${item.operand_a} ${symbol} ${item.operand_b} = ${item.result}`;
+}
+
+// Einzelabruf eines Eintrags. Jeder Fehlschlag zeigt dieselbe Meldung; ein
+// 404 unterscheidet nicht zwischen fremd, nicht vorhanden oder Timeout.
+async function openRecord(calculationId, trigger) {
+  if (!calculationId) {
+    showError(INVALID_HISTORY_MESSAGE);
+    return;
+  }
+
+  recordDetail.hidden = true;
+  trigger.setAttribute("aria-busy", "true");
+  try {
+    const response = await tracedFetch(
+      `/api/results/${encodeURIComponent(calculationId)}`,
+      { method: "GET", credentials: "same-origin" },
+      "records.result",
+    );
+    if (isUnauthorized(response)) {
+      redirectToLogin();
+      return;
+    }
+    if (response.status === 404) {
+      showRecordDetail(RESULT_NOT_FOUND_MESSAGE);
+      return;
+    }
+
+    const data = await readJson(response);
+    if (!response.ok) {
+      showError(apiErrorMessage(data, RESULT_UNAVAILABLE_MESSAGE));
+      return;
+    }
+    const detail = data ? formatRecordDetail(data) : null;
+    if (!detail) {
+      showError(INVALID_HISTORY_MESSAGE);
+      return;
+    }
+    showRecordDetail(detail);
+  } catch {
+    showError(RESULT_UNAVAILABLE_MESSAGE);
+  } finally {
+    trigger.setAttribute("aria-busy", "false");
+  }
 }
 
 async function loadRecentRecords(parentContext = null) {
@@ -139,10 +230,14 @@ async function loadRecentRecords(parentContext = null) {
   try {
     const response = await tracedFetch(
       "/api/history",
-      { method: "GET" },
+      { method: "GET", credentials: "same-origin" },
       "records.load",
       parentContext,
     );
+    if (isUnauthorized(response)) {
+      redirectToLogin();
+      return;
+    }
     const data = await readJson(response);
 
     if (!response.ok) {
@@ -156,8 +251,15 @@ async function loadRecentRecords(parentContext = null) {
       return;
     }
 
-    const rows = data.items.slice(0, 10).map(renderRecord);
+    // Die API begrenzt selbst: 10 eigene Eintraege fuer `user`, bis zu 30
+    // Zeilen (Union der neuesten 10 je Nutzer) fuer `admin`. Die WebUI zeigt
+    // genau die gelieferte Antwort und filtert nicht clientseitig.
+    const rows = data.items.map(renderRecord);
     recordsBody.replaceChildren(...rows);
+    recordsTitle.textContent =
+      rows.length > USER_HISTORY_LIMIT
+        ? `Berechnungsverlauf (Admin-Ansicht, bis ${ADMIN_HISTORY_LIMIT})`
+        : "Letzte 10 Berechnungen";
     recordsEmpty.textContent = "Noch keine Berechnungen vorhanden.";
     recordsEmpty.hidden = rows.length > 0;
   } catch {
@@ -201,6 +303,7 @@ async function submitCalculation() {
         "/api/calculate",
         {
           method: "POST",
+          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             operand_a: validation.first,
@@ -211,6 +314,10 @@ async function submitCalculation() {
         "calculator.calculate",
         calcContext,
       );
+      if (isUnauthorized(response)) {
+        redirectToLogin();
+        return;
+      }
       const data = await readJson(response);
 
       if (!response.ok) {
