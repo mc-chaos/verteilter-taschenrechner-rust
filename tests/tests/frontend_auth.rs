@@ -34,8 +34,8 @@ use calc_core::otel::TraceParent;
 use calc_core::soap::SubmitCalculationRequest;
 use calc_frontend::api::{router_with_auth, AppState};
 use calc_frontend::auth::{
-    form_encode, AuthConfig, AuthError, AuthState, HttpOidcClient, Introspection, OidcClient,
-    TokenSet,
+    form_encode, AuthConfig, AuthError, AuthState, Authenticated, HttpOidcClient, Identity,
+    Introspection, OidcClient, TokenSet,
 };
 use calc_frontend::db_reader::{HISTORY_ADMIN_QUERY, HISTORY_USER_QUERY, RESULT_QUERY};
 use calc_frontend::ports::{
@@ -201,6 +201,17 @@ fn id_token(nonce: &str) -> String {
     )
 }
 
+/// Backend-Access-Token (JWT) mit frei waehlbarem Subjekt und Audience.
+fn backend_token(sub: &str, aud: &str) -> String {
+    let exp = unix_now() + 3600;
+    token(
+        "{\"alg\":\"RS256\",\"typ\":\"at+jwt\"}",
+        &format!(
+            "{{\"sub\":\"{sub}\",\"iss\":\"{ISSUER}\",\"aud\":\"{aud}\",\"exp\":{exp}}}"
+        ),
+    )
+}
+
 // ---------------------------------------------------------------------
 // Fakes
 // ---------------------------------------------------------------------
@@ -213,8 +224,10 @@ struct FakeOidc {
     exchanged_codes: Mutex<Vec<(String, String)>>,
     backend_subjects: Mutex<Vec<String>>,
     client_credential_calls: Mutex<usize>,
-    backend_token: String,
+    backend_token: Mutex<String>,
     service_token: String,
+    /// Antwort des naechsten Refresh; `None` meldet einen Fehler.
+    refresh_result: Mutex<Option<TokenSet>>,
 }
 
 impl FakeOidc {
@@ -229,8 +242,9 @@ impl FakeOidc {
             exchanged_codes: Mutex::new(Vec::new()),
             backend_subjects: Mutex::new(Vec::new()),
             client_credential_calls: Mutex::new(0),
-            backend_token: "backend-token".to_string(),
+            backend_token: Mutex::new("backend-token".to_string()),
             service_token: "service-token".to_string(),
+            refresh_result: Mutex::new(None),
         }
     }
 }
@@ -251,7 +265,11 @@ impl OidcClient for FakeOidc {
     }
 
     async fn refresh(&self, _refresh_token: &str) -> Result<TokenSet, AuthError> {
-        Err(AuthError::new("Refresh wird in diesem Test nicht verwendet."))
+        self.refresh_result
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| AuthError::new("Refresh wird in diesem Test nicht verwendet."))
     }
 
     async fn introspect(&self, _token: &str) -> Result<Introspection, AuthError> {
@@ -263,7 +281,7 @@ impl OidcClient for FakeOidc {
             .lock()
             .unwrap()
             .push(subject_token.to_string());
-        Ok(self.backend_token.clone())
+        Ok(self.backend_token.lock().unwrap().clone())
     }
 
     async fn client_credentials(&self) -> Result<String, AuthError> {
@@ -304,10 +322,19 @@ fn session(sub: &str, roles: &[&str]) -> Session {
 
 /// Legt die Session an und liefert das signierte `calc_session`-Cookie-Paar.
 fn cookie_for(auth: &AuthState, session: Session) -> String {
+    cookie_and_id_for(auth, session).0
+}
+
+/// Wie [`cookie_for`], gibt aber zusaetzlich die Session-ID zurueck, damit
+/// der Test den gespeicherten Zustand nach dem Request pruefen kann.
+fn cookie_and_id_for(auth: &AuthState, session: Session) -> (String, String) {
     let id = auth.sessions.insert(session);
-    format!(
-        "calc_session={}",
-        sign_session(&auth.config.session_secret, &id)
+    (
+        format!(
+            "calc_session={}",
+            sign_session(&auth.config.session_secret, &id)
+        ),
+        id,
     )
 }
 
@@ -1124,4 +1151,366 @@ async fn http_oidc_client_requests_token_exchange_and_client_credentials() {
         "client_credentials trägt keinen subject_token: {credentials}"
     );
     assert!(credentials.contains(&format!("audience={}", form_encode("backend"))));
+}
+
+// ---------------------------------------------------------------------
+// Sicherheits-Review-Fixes (M1, M3, M4, M5, N4, N7, N9)
+// ---------------------------------------------------------------------
+
+/// M1: Fremde `timeout`-Eintraege sind in der Admin-Historie ausgefiltert,
+/// eigene bleiben sichtbar. Die SQL-Konstante ist ohne PostgreSQL das
+/// einzige beobachtbare Interface.
+#[test]
+fn admin_history_query_hides_foreign_timeouts_but_keeps_own() {
+    for required in ["PARTITION BY owner_sub", "rn <= 10", "LIMIT 30"] {
+        assert!(
+            HISTORY_ADMIN_QUERY.contains(required),
+            "Admin-Historie verliert ihre Begrenzung {required}: {HISTORY_ADMIN_QUERY}"
+        );
+    }
+    assert!(
+        HISTORY_ADMIN_QUERY.contains("(owner_sub = $1 OR status <> 'timeout')"),
+        "Admin-Historie muss fremde Timeouts filtern und eigene behalten: {HISTORY_ADMIN_QUERY}"
+    );
+    let own = HISTORY_ADMIN_QUERY.find("owner_sub = $1").unwrap();
+    let timeout = HISTORY_ADMIN_QUERY.find("status <> 'timeout'").unwrap();
+    assert!(
+        own < timeout,
+        "die eigene Historie muss vor der Timeout-Bedingung stehen (OR)"
+    );
+}
+
+fn internal_history_error() -> HistoryError {
+    HistoryError::new(
+        "intern: Verbindung zu postgres://app:streng-geheim@db fehlgeschlagen".to_string(),
+    )
+}
+
+/// DB-Fehler in allen drei Lesepfaden.
+struct FakeFailingHistory;
+
+#[async_trait]
+impl HistoryReader for FakeFailingHistory {
+    async fn latest(&self) -> Result<Vec<HistoryEntry>, HistoryError> {
+        Err(internal_history_error())
+    }
+
+    async fn latest_for(
+        &self,
+        _owner: &HistoryOwner,
+        _traceparent: Option<&TraceParent>,
+    ) -> Result<Vec<HistoryEntry>, HistoryError> {
+        Err(internal_history_error())
+    }
+
+    async fn find_result(
+        &self,
+        _calculation_id: &str,
+        _owner: &HistoryOwner,
+    ) -> Result<Option<HistoryEntry>, HistoryError> {
+        Err(internal_history_error())
+    }
+}
+
+/// N4: Ein DB-Fehler wird als generische 503 beantwortet; interne Details
+/// (Verbindungsdaten, Passwort) gelangen nicht in die Antwort.
+#[tokio::test]
+async fn database_errors_return_generic_503_without_internal_details() {
+    let auth = auth_state(Arc::new(FakeOidc::new()));
+    let cookie = cookie_for(&auth, session(USER_SUB, &["user"]));
+    let app = router_with_auth(history_state(Arc::new(FakeFailingHistory)), auth);
+
+    let response = app
+        .clone()
+        .oneshot(get_cookie("/api/history", &cookie))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = body_string(response).await;
+    assert_eq!(detail_of(&body), "Der Verlauf ist derzeit nicht verfügbar.");
+    for leaked in ["postgres", "streng-geheim", "intern"] {
+        assert!(!body.contains(leaked), "Antwort verraet {leaked}: {body}");
+    }
+
+    let response = app
+        .oneshot(get_cookie(&format!("/api/results/{OWN_DONE}"), &cookie))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = body_string(response).await;
+    assert_eq!(detail_of(&body), "Der Einzelabruf ist derzeit nicht verfügbar.");
+    for leaked in ["postgres", "streng-geheim", "intern"] {
+        assert!(!body.contains(leaked), "Antwort verraet {leaked}: {body}");
+    }
+}
+
+/// N7: Die Debug-Ausgaben von Session, TokenSet und Authenticated enthalten
+/// keine Tokens, aber die Praesenz-Angabe.
+#[test]
+fn debug_output_of_session_token_set_and_authenticated_redacts_tokens() {
+    let session = Session {
+        sub: USER_SUB.to_string(),
+        name: "User Eins".to_string(),
+        roles: vec!["user".to_string()],
+        access_token: "access-geheim".to_string(),
+        refresh_token: Some("refresh-geheim".to_string()),
+        id_token: Some("id-geheim".to_string()),
+        expires_at: 1,
+    };
+    let text = format!("{session:?}");
+    for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
+        assert!(!text.contains(secret), "Session-Debug zeigt {secret}: {text}");
+    }
+    assert!(text.contains("<gesetzt>"), "Praesenz fehlt: {text}");
+
+    let tokens = TokenSet {
+        access_token: "access-geheim".to_string(),
+        refresh_token: Some("refresh-geheim".to_string()),
+        id_token: Some("id-geheim".to_string()),
+        expires_in: 300,
+    };
+    let text = format!("{tokens:?}");
+    for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
+        assert!(!text.contains(secret), "TokenSet-Debug zeigt {secret}: {text}");
+    }
+    assert!(text.contains("300"), "expires_in ist kein Geheimnis: {text}");
+
+    let authenticated = Authenticated {
+        identity: Identity {
+            sub: USER_SUB.to_string(),
+            name: "User Eins".to_string(),
+            roles: vec!["user".to_string()],
+        },
+        access_token: "access-geheim".to_string(),
+    };
+    let text = format!("{authenticated:?}");
+    assert!(
+        !text.contains("access-geheim"),
+        "Authenticated-Debug zeigt das Access-Token: {text}"
+    );
+    assert!(text.contains(USER_SUB), "die Identitaet bleibt sichtbar: {text}");
+    assert!(text.contains("<gesetzt>"), "Praesenz fehlt: {text}");
+}
+
+/// M3: Ein abgelaufener Token wird erneuert, und die Claims des neuen Tokens
+/// ersetzen die veralteten Rollen der Session.
+#[tokio::test]
+async fn refresh_adopts_roles_from_renewed_access_token() {
+    let oidc = Arc::new(FakeOidc::new());
+    *oidc.refresh_result.lock().unwrap() = Some(TokenSet {
+        access_token: access_token(USER_SUB, &["admin"]),
+        refresh_token: None,
+        id_token: None,
+        expires_in: 300,
+    });
+    let auth = auth_state(oidc);
+    let mut expired = session(USER_SUB, &["user"]);
+    expired.expires_at = 0;
+    expired.refresh_token = Some("refresh-1".to_string());
+    let (cookie, id) = cookie_and_id_for(&auth, expired);
+
+    let fake = Arc::new(FakeHistory {
+        user_entries: entries(1, "user-"),
+        admin_entries: entries(1, "admin-"),
+        seen: Mutex::new(Vec::new()),
+    });
+    let app = router_with_auth(history_state(fake.clone()), auth.clone());
+
+    let response = app
+        .oneshot(get_cookie("/api/history", &cookie))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let seen = fake.seen.lock().unwrap().clone();
+    assert_eq!(
+        seen[0],
+        HistoryOwner::new(USER_SUB, true),
+        "die erneuerte Admin-Rolle muss den Request erreichen"
+    );
+    let stored = auth.sessions.get(&id).expect("Session bleibt gespeichert");
+    assert_eq!(stored.roles, vec!["admin".to_string()]);
+    assert!(
+        !stored.roles.iter().any(|role| role == "user"),
+        "die veraltete Rolle muss ersetzt, nicht ergaenzt werden"
+    );
+}
+
+/// M4: Ein ausgetauschter Backend-Token mit fremdem Subjekt oder fremder
+/// Audience wird abgelehnt, bevor das Backend aufgerufen wird.
+#[tokio::test]
+async fn calculate_rejects_exchanged_token_with_foreign_subject_or_audience() {
+    let oidc = Arc::new(FakeOidc::new());
+    let auth = auth_state(oidc.clone());
+    let cookie = cookie_for(&auth, session(USER_SUB, &["user"]));
+    let soap = Arc::new(FakeSoap::default());
+    let state = AppState {
+        soap_client: Some(soap.clone()),
+        result_reader: Some(Arc::new(FakeStreamReader)),
+        ..empty_state()
+    };
+    let app = router_with_auth(state, auth);
+
+    let request_body = "{\"operand_a\":\"1\",\"operator\":\"+\",\"operand_b\":\"2\"}";
+    for (label, token) in [
+        ("fremdes Subjekt", backend_token("user-2", "backend")),
+        ("fremde Audience", backend_token(USER_SUB, "frontend")),
+    ] {
+        *oidc.backend_token.lock().unwrap() = token;
+        let response = app
+            .clone()
+            .oneshot(post_cookie("/api/calculate", &cookie, request_body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY, "{label}");
+        let body = body_string(response).await;
+        assert!(
+            body.contains("ungültigen Token"),
+            "{label}: Meldung fehlt: {body}"
+        );
+        detail_of(&body);
+    }
+
+    assert!(
+        soap.authenticated_tokens.lock().unwrap().is_empty(),
+        "ein ungueltiger Token darf das Backend nie erreichen"
+    );
+    assert_eq!(*soap.plain_calls.lock().unwrap(), 0);
+}
+
+/// Endpunkt der Introspektion; die Antwort ist per Mutex steuerbar.
+async fn introspection_endpoint(AxumState(body): AxumState<Arc<Mutex<String>>>) -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        body.lock().unwrap().clone(),
+    )
+        .into_response()
+}
+
+/// N9: Eine aktive Introspektions-Antwort ohne (oder mit leerem) `sub` ist
+/// ein Fehler; eine inaktive Antwort ohne sub bleibt gueltig.
+#[tokio::test(flavor = "multi_thread")]
+async fn http_oidc_client_rejects_active_introspection_without_sub() {
+    let body = Arc::new(Mutex::new(String::new()));
+    let app = Router::new()
+        .route("/introspect", post(introspection_endpoint))
+        .with_state(body.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("lokaler IdP-Listener");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    map.insert(
+        "OIDC_INTROSPECTION_URL".to_string(),
+        format!("http://{addr}/introspect"),
+    );
+    let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
+    let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
+
+    for missing in ["{\"active\":true}", "{\"active\":true,\"sub\":\"   \"}"] {
+        *body.lock().unwrap() = missing.to_string();
+        let err = client
+            .introspect("opaker-token")
+            .await
+            .expect_err("aktive Antwort ohne sub muss scheitern");
+        assert!(
+            err.to_string().contains("sub-Claim"),
+            "Fehler nennt nicht den sub-Claim: {err}"
+        );
+    }
+
+    *body.lock().unwrap() = "{\"active\":false}".to_string();
+    let inactive = client.introspect("opaker-token").await.expect("inaktiv ist gueltig");
+    assert!(!inactive.active);
+    assert_eq!(inactive.sub, None);
+
+    *body.lock().unwrap() = "{\"active\":true,\"sub\":\"user-1\"}".to_string();
+    let active = client.introspect("opaker-token").await.expect("aktiver Token mit sub");
+    assert!(active.active);
+    assert_eq!(active.sub.as_deref(), Some("user-1"));
+}
+
+/// Token-Endpunkt, der die Form-Bodies aufzeichnet und einen Collector-Token liefert.
+async fn collector_token_endpoint(
+    AxumState(seen): AxumState<Arc<Mutex<Vec<String>>>>,
+    body: Bytes,
+) -> Response {
+    seen.lock()
+        .unwrap()
+        .push(String::from_utf8_lossy(&body).into_owned());
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        "{\"access_token\":\"collector-token\",\"token_type\":\"Bearer\",\"expires_in\":300}",
+    )
+        .into_response()
+}
+
+/// M5: Der Collector-Token wird per `client_credentials` mit der Audience
+/// `otlp-collector` und dem Collector-Client angefordert.
+#[tokio::test(flavor = "multi_thread")]
+async fn http_oidc_client_requests_collector_token_with_client_credentials() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/token", post(collector_token_endpoint))
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("lokaler IdP-Listener");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    map.insert("OIDC_TOKEN_URL".to_string(), format!("http://{addr}/token"));
+    map.insert(
+        "OIDC_COLLECTOR_CLIENT_ID".to_string(),
+        "collector".to_string(),
+    );
+    map.insert(
+        "OIDC_COLLECTOR_CLIENT_SECRET".to_string(),
+        "collector-secret".to_string(),
+    );
+    map.insert(
+        "OIDC_AUDIENCE_COLLECTOR".to_string(),
+        "otlp-collector".to_string(),
+    );
+    let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
+    let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
+
+    assert_eq!(client.collector_token().await.expect("Collector-Token"), "collector-token");
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 1);
+    let body = &bodies[0];
+    for expected in [
+        "grant_type=client_credentials",
+        "audience=otlp-collector",
+        "client_id=collector",
+        "client_secret=collector-secret",
+    ] {
+        assert!(body.contains(expected), "Collector-Request ohne {expected}: {body}");
+    }
+
+    // Ohne Collector-Client-ID ist der Token nicht beschaffbar; der Fehler
+    // wird gemeldet statt still einen leeren Bearer zu senden.
+    let mut incomplete = HashMap::new();
+    incomplete.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    incomplete.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    incomplete.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    let config = AuthConfig::from_map(&incomplete).expect("Testkonfiguration");
+    let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
+    let err = client.collector_token().await.expect_err("ohne Client-ID Fehler");
+    assert!(err.to_string().contains("OIDC_COLLECTOR_CLIENT_ID"));
 }

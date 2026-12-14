@@ -344,6 +344,41 @@ history_user() {
   [ -z "$(history_user user-unbekannt)" ]
 }
 
+# history_admin <owner_sub>: fuehrt die Abfrage mit gebundenem Parameter aus.
+# PREPARE/EXECUTE haelt $1 als echten Parameter; eine Textsubstitution wuerde
+# die Bindung nicht pruefen. -q unterdrueckt den PREPARE-Command-Tag.
+history_admin() {
+  local sql
+  sql="$(cat "$QUERIES/history_admin.sql")"
+  sql="${sql%;}"
+  exec_psql -- -q -tA \
+    -c "PREPARE q(text) AS ${sql}; EXECUTE q('$1');"
+}
+
+# seed_status <owner> <name> <status>: ein Eintrag mit aktuellem Zeitstempel.
+seed_status() {
+  exec_psql -- -c "
+    INSERT INTO calculations
+      (calculation_id, operand_a, operator, operand_b, result,
+       created_at, owner_sub, owner_name, status)
+    VALUES (gen_random_uuid(), 1, '+', 1, 2, now(), '$1', '$2', '$3');"
+}
+
+# selected_ids <rows>: die calculation_ids der Ergebniszeilen als SQL-Liste.
+selected_ids() {
+  cut -d'|' -f1 <<<"$1" | sed "s/.*/'&'/" | paste -sd, -
+}
+
+# count_selected <rows> <bedingung>: zaehlt die gelieferten Zeilen, die in
+# calculations zur Bedingung passen. Die Abfrage liefert selbst keinen
+# Eigentuemer, deshalb wird ueber die calculation_id zurueckgejoint.
+count_selected() {
+  local ids
+  ids="$(selected_ids "$1")"
+  [ -n "$ids" ] || { echo 0; return 0; }
+  scalar "SELECT count(*) FROM calculations WHERE calculation_id IN ($ids) AND $2"
+}
+
 @test "M11-33.8.3: history_admin vereinigt je Nutzer hoechstens 10 Zeilen und deckelt bei 30" {
   start_pg
   run migrate_all
@@ -352,11 +387,20 @@ history_user() {
   seed_owner user-b B-name 3 10 || return 1
 
   local rows
-  rows="$(exec_psql -- -tA -f /sql/queries/history_admin.sql)"
+  rows="$(history_admin user-a)"
   # Union: A wird auf 10 gekappt, B vollstaendig aufgenommen.
   [ "$(grep -c . <<<"$rows")" -eq 13 ]
-  [ "$(grep -cF 'A-name' <<<"$rows")" -eq 10 ]
-  [ "$(grep -cF 'B-name' <<<"$rows")" -eq 3 ]
+  [ "$(count_selected "$rows" "owner_sub = 'user-a'")" -eq 10 ]
+  [ "$(count_selected "$rows" "owner_sub = 'user-b'")" -eq 3 ]
+
+  # Der eigene timeout bleibt sichtbar, ein fremder wird ausgefiltert
+  # (docs/SPECS.md §15, FR-06); fremdes done bleibt sichtbar.
+  seed_status user-a A-timeout timeout || return 1
+  seed_status user-b B-timeout timeout || return 1
+  rows="$(history_admin user-a)"
+  [ "$(count_selected "$rows" "owner_sub = 'user-a' AND status = 'timeout'")" -eq 1 ]
+  [ "$(count_selected "$rows" "owner_sub = 'user-b' AND status = 'timeout'")" -eq 0 ]
+  [ "$(count_selected "$rows" "owner_sub = 'user-b' AND status = 'done'")" -eq 3 ]
 
   # Vier Nutzer mit je 12 Zeilen: 40 Kandidaten, das LIMIT 30 schneidet ab.
   exec_psql -- -c 'TRUNCATE calculations' || return 1
@@ -365,10 +409,12 @@ history_user() {
   seed_owner user-c C-name 12 2 || return 1
   seed_owner user-d D-name 12 3 || return 1
 
-  rows="$(exec_psql -- -tA -f /sql/queries/history_admin.sql)"
+  rows="$(history_admin user-a)"
   [ "$(grep -c . <<<"$rows")" -eq 30 ]
-  # Kein Nutzer mehr als 10 Zeilen (Spalte 2 ist owner_sub).
-  [ "$(awk -F'|' '{c[$2]++} END {for (o in c) if (c[o] > m) m = c[o]; print m}' <<<"$rows")" -eq 10 ]
+  # Kein Nutzer mehr als 10 Zeilen.
+  local ids
+  ids="$(selected_ids "$rows")"
+  [ "$(scalar "SELECT max(c) FROM (SELECT count(*) AS c FROM calculations WHERE calculation_id IN ($ids) GROUP BY owner_sub) AS s")" -eq 10 ]
 }
 
 @test "M11-33.8.3: retention_user trimmt nur den aufrufenden Nutzer auf 10 und ist idempotent" {

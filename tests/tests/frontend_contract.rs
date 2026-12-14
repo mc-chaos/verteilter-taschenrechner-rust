@@ -76,13 +76,17 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::body::{Body, Bytes};
-use axum::http::{header, Request};
+use axum::extract::State as AxumState;
+use axum::http::{header, Request, StatusCode};
 use axum::response::Response;
+use axum::routing::post;
+use axum::Router;
+use tokio::net::TcpListener;
 use calc_core::soap::SubmitCalculationRequest;
 use calc_frontend::api::{router, AppState};
 use calc_frontend::config::Config;
 use calc_frontend::db_reader::LATEST_QUERY;
-use calc_frontend::otel::OtelGateway;
+use calc_frontend::otel::{HttpOtelForwarder, OtelGateway};
 use calc_frontend::ports::{
     ForwardError, HealthChecker, HistoryEntry, HistoryError, HistoryReader, OtelForwarder,
     RedisError, ResultReader, Signal, SoapClient, SoapError, StreamOutcome, StreamResult,
@@ -429,6 +433,8 @@ impl HealthChecker for FakeHealth {
 /// liefert einen festen Upstream-Status oder einen Verbindungsfehler.
 struct FakeForwarder {
     calls: Arc<Mutex<Vec<(String, String, Vec<u8>)>>>,
+    /// Authorization-Header je Aufruf (None = kein Header).
+    authorizations: Arc<Mutex<Vec<Option<String>>>>,
     status: u16,
     fail_message: Option<String>,
 }
@@ -456,6 +462,20 @@ impl OtelForwarder for FakeForwarder {
             None => Ok(self.status),
         }
     }
+
+    async fn forward_with_authorization(
+        &self,
+        signal: Signal,
+        content_type: &str,
+        body: &[u8],
+        authorization: Option<&str>,
+    ) -> Result<u16, ForwardError> {
+        self.authorizations
+            .lock()
+            .unwrap()
+            .push(authorization.map(str::to_string));
+        self.forward(signal, content_type, body).await
+    }
 }
 
 fn otel_state(
@@ -464,6 +484,7 @@ fn otel_state(
 ) -> (AppState, Arc<FakeForwarder>) {
     let forwarder = Arc::new(FakeForwarder {
         calls: Arc::new(Mutex::new(Vec::new())),
+        authorizations: Arc::new(Mutex::new(Vec::new())),
         status,
         fail_message: fail_message.map(str::to_string),
     });
@@ -1539,5 +1560,105 @@ async fn calculate_soap_read_timeout_returns_502_within_three_seconds() {
     assert!(
         detail.starts_with(SOAP_TRANSPORT_PREFIX),
         "502-Detail muss die spezifizierte Transportmeldung tragen: {detail}"
+    );
+}
+// ---------------------------------------------------------------------
+// M5: Authorization auf dem Weg zum Collector
+// ---------------------------------------------------------------------
+
+/// Nimmt einen OTLP-Request an und zeichnet den Authorization-Header auf.
+async fn capture_authorization(
+    AxumState(seen): AxumState<Arc<Mutex<Vec<Option<String>>>>>,
+    headers: axum::http::HeaderMap,
+) -> (StatusCode, &'static str) {
+    seen.lock().unwrap().push(
+        headers
+            .get(header::AUTHORIZATION)
+            .map(|value| value.to_str().unwrap().to_string()),
+    );
+    (StatusCode::OK, "ok")
+}
+
+/// Das Gateway reicht den Authorization-Header des Aufrufers an den
+/// Forwarder weiter; ohne Header bleibt er leer.
+#[tokio::test(flavor = "multi_thread")]
+async fn otel_gateway_passes_caller_authorization_to_forwarder() {
+    let (state, forwarder) = otel_state(200, None);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/otel/v1/traces")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::AUTHORIZATION, "Bearer caller-token")
+        .body(Body::from("{}"))
+        .unwrap();
+    let response = router(state).oneshot(request).await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(
+        *forwarder.authorizations.lock().unwrap(),
+        vec![Some("Bearer caller-token".to_string())]
+    );
+
+    let (state, forwarder) = otel_state(200, None);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/otel/v1/logs")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    let response = router(state).oneshot(request).await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(*forwarder.authorizations.lock().unwrap(), vec![None]);
+}
+
+/// Der HTTP-Forwarder setzt den Authorization-Header: Aufrufer-Header hat
+/// Vorrang, sonst der hinterlegte Collector-Token, sonst keiner.
+#[tokio::test(flavor = "multi_thread")]
+async fn http_otel_forwarder_sends_authorization_header() {
+    let seen: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/v1/traces", post(capture_authorization))
+        .with_state(seen.clone());
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("lokaler Collector-Listener");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let forwarder = HttpOtelForwarder::new(format!("http://{addr}")).expect("Forwarder");
+    let status = forwarder
+        .forward_with_authorization(Signal::Traces, "application/json", b"{}", Some("Bearer caller"))
+        .await
+        .expect("Weiterleitung");
+    assert_eq!(status, 200);
+
+    let with_token = HttpOtelForwarder::new(format!("http://{addr}"))
+        .expect("Forwarder")
+        .with_collector_token("collector-token");
+    assert_eq!(
+        with_token
+            .forward(Signal::Traces, "application/json", b"{}")
+            .await
+            .expect("Weiterleitung"),
+        200
+    );
+
+    let plain = HttpOtelForwarder::new(format!("http://{addr}")).expect("Forwarder");
+    assert_eq!(
+        plain
+            .forward(Signal::Traces, "application/json", b"{}")
+            .await
+            .expect("Weiterleitung"),
+        200
+    );
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            Some("Bearer caller".to_string()),
+            Some("Bearer collector-token".to_string()),
+            None,
+        ]
     );
 }
