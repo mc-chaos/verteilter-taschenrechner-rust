@@ -87,7 +87,6 @@ set -a
 : "${SESSION_SECRET:=stack-down}"
 : "${STEP_CA_URL:=https://stack-down.invalid}"
 : "${STEP_CA_PROVISIONER:=stack-down}"
-: "${STEP_CA_PROVISIONER_PASSWORD:=stack-down}"
 : "${STEP_CA_PASSWORD:=stack-down}"
 : "${DB_MIGRATOR_USER:=stack-down}"
 : "${DB_MIGRATOR_PASSWORD:=stack-down}"

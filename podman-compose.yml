@@ -73,9 +73,13 @@ services:
       - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8443}:8443"
     environment:
       # Fuer den Renewal-Daemon im Entrypoint; Werte nur zur Laufzeit.
+      # Das Provisioner-Passwort ist eine Alias-Schreibweise des einen
+      # CA-Passworts (STEP_CA_PASSWORD): Der Entrypoint liest den Namen
+      # STEP_CA_PROVISIONER_PASSWORD, der Wert kommt aus derselben Quelle wie
+      # beim CA-Init (DOCKER_STEPCA_INIT_PASSWORD) und in stack-up.sh.
       STEP_CA_URL: "${STEP_CA_URL:?STEP_CA_URL fehlt}"
       STEP_CA_PROVISIONER: "${STEP_CA_PROVISIONER:?STEP_CA_PROVISIONER fehlt}"
-      STEP_CA_PROVISIONER_PASSWORD: "${STEP_CA_PROVISIONER_PASSWORD:?STEP_CA_PROVISIONER_PASSWORD fehlt}"
+      STEP_CA_PROVISIONER_PASSWORD: "${STEP_CA_PASSWORD:?STEP_CA_PASSWORD fehlt}"
     volumes:
       # Beschreibbar: step erneuert hier Serverzertifikat und Schluessel,
       # nginx liest sie. Das Root-Dateisystem bleibt schreibgeschuetzt.
