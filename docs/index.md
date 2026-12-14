@@ -25,6 +25,9 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
   Entscheidungsvorlage für einen Menschen.
 - [findings.md](findings.md) — Findings-Inventar zu AC5
   (`TASK-11.5.1`): behoben, Entscheidung oder offen.
+- [PDR-0002](pdr-0002-auth-rollen-und-per-user-historie.md)
+  — Authentifizierung, Rollen und per-User-Historie
+  (`TASK-33.3`).
 
 ## Dokumentationspaket M10 (AC4)
 

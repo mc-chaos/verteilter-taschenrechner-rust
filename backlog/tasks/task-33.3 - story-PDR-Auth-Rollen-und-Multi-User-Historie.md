@@ -1,9 +1,10 @@
 ---
 id: TASK-33.3
 title: '[story] PDR: Auth, Rollen und Multi-User-Historie'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14 09:41'
+updated_date: '2026-12-14 09:56'
 labels: []
 dependencies: []
 parent_task_id: TASK-33
@@ -18,5 +19,15 @@ Ist-Zustand: keine Auth, globale Historie, kein TLS. Entscheidungen muessen fuer
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Entscheidungen zu Nutzern/Rollen (Admin, User1, User2), Admin-Sicht, Retention (C1/C4), IdP und TLS dokumentiert
+- [x] #1 Entscheidungen zu Nutzern/Rollen (Admin, User1, User2), Admin-Sicht, Retention (C1/C4), IdP und TLS dokumentiert
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: orchestrator
+created: 2026-12-14 09:56
+---
+PDR-002 geschrieben (D1-D8: Nutzer/Rollen, Anzeige, Einzelzugriff, Retention, herrenlose Eintraege, Rauthy, step-ca-TLS, E2E); Buchstaben-Zuordnung C1-C3 als offener Punkt vermerkt.
+---
+<!-- COMMENTS:END -->
