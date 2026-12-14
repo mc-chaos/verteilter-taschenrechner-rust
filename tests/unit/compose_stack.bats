@@ -219,7 +219,7 @@ setup() {
     "$(printf 'OIDC_AUDIENCE_COLLECTOR\nOIDC_ISSUER\nOTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nREDIS_PASSWORD')" \
     || return 1
   assert_compose_keys services.frontend.environment \
-    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUDIENCE_FRONTEND\nOIDC_CA_CERT_PATH\nOIDC_CLIENT_ID_BFF\nOIDC_CLIENT_SECRET_BFF\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
+    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUDIENCE_FRONTEND\nOIDC_CA_CERT_PATH\nOIDC_CLIENT_ID_BFF\nOIDC_CLIENT_SECRET_BFF\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_POST_LOGOUT_REDIRECT_URI\nOIDC_REDIRECT_URI\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.backend.environment \
     "$(printf 'OIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_CA_CERT_PATH\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
@@ -297,6 +297,16 @@ setup() {
   # die oeffentliche Origin.
   assert_compose_value services.frontend.environment.OIDC_ISSUER '${OIDC_ISSUER:?OIDC_ISSUER fehlt}' \
     || return 1
+  # Die Redirect-URIs leiten sich aus WEBUI_PORT ab, statt fest auf 8443
+  # verdrahtet zu sein: Ein anderer Port muss Frontend-Callback und
+  # Rauthy-Registrierung (scripts/rauthy-bootstrap.sh, PUBLIC_ORIGIN)
+  # zusammenhalten. Der :?-Guard bricht ohne WEBUI_PORT ab, statt still 8443
+  # anzunehmen.
+  assert_compose_value services.frontend.environment.OIDC_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/login/oauth2/code/rauthy' \
+    || return 1
+  assert_compose_value services.frontend.environment.OIDC_POST_LOGOUT_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/' || return 1
   assert_compose_value services.frontend.environment.OIDC_TOKEN_URL \
     '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token' || return 1
   assert_compose_value services.frontend.environment.OIDC_INTROSPECTION_URL \
