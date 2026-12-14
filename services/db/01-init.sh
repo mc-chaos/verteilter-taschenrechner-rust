@@ -3,10 +3,12 @@
 # Testing: podman-compose -f podman-compose.yml up db (frisches Volume)
 # Frameworks: PostgreSQL 16, pg_otel
 #
-# Erstinitialisierung der Anwendungsdatenbank: exakt das Schema aus
-# docs/SPECS.md §5 sowie die Least-Privilege-Monitoring-Rolle mit pg_monitor
-# fuer den OpenTelemetry-Collector. Das Skript laeuft nur beim ersten Start
-# auf einem leeren Datenverzeichnis.
+# Erstinitialisierung der Anwendungsdatenbank: nur die pg_otel-Extension und
+# die Least-Privilege-Monitoring-Rolle mit pg_monitor fuer den
+# OpenTelemetry-Collector. Das Tabellenschema kommt aus den versionierten
+# Migrationen (services/db/migrations/), die Anwendungsrollen aus
+# services/db/roles/roles.sql. Das Skript laeuft nur beim ersten Start auf
+# einem leeren Datenverzeichnis.
 set -euo pipefail
 
 : "${POSTGRES_USER:?POSTGRES_USER fehlt}"
@@ -29,20 +31,6 @@ PGPASSWORD="${OTEL_MONITOR_PASSWORD}" psql --set ON_ERROR_STOP=1 \
 -- sich als POSTGRES_USER (Superuser des postgres-Images), damit CREATE
 -- EXTENSION die Kontrolldatei laden darf.
 CREATE EXTENSION IF NOT EXISTS pg_otel;
-
-CREATE TABLE IF NOT EXISTS calculations (
-    id BIGSERIAL PRIMARY KEY,
-    calculation_id UUID NOT NULL UNIQUE,
-    operand_a NUMERIC(24, 10) NOT NULL,
-    operator VARCHAR(1) NOT NULL CHECK (operator IN ('+', '-', '*', '/')),
-    operand_b NUMERIC(24, 10) NOT NULL,
-    result NUMERIC(36, 10) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_no_div_zero CHECK (NOT (operator = '/' AND operand_b = 0))
-);
-
-CREATE INDEX IF NOT EXISTS idx_calculations_created_at_desc
-    ON calculations (created_at DESC, id DESC);
 
 -- Monitoring-Rolle des Collectors: nur lesend, mit pg_monitor.
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'monitor_user', :'monitor_password')

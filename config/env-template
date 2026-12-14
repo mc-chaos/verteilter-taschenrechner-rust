@@ -53,6 +53,8 @@ STEP_CA_PROVISIONER_PASSWORD=<STEP_CA_PROVISIONER_PASSWORD>
 STEP_CA_PASSWORD=<STEP_CA_PASSWORD>
 
 # Datenbankrollen: Migration (DDL), Frontend (lesen), Backend (schreiben).
+# podman-compose reicht sie an den DB-Init (services/db/02-roles.sh) und den
+# Migrationsdienst durch; Passwoerter stehen nur in config/local-secrets.conf.
 DB_MIGRATOR_USER=<DB_MIGRATOR_USER>
 DB_MIGRATOR_PASSWORD=<DB_MIGRATOR_PASSWORD>
 DB_FRONTEND_USER=<DB_FRONTEND_USER>

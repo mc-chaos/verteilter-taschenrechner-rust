@@ -71,7 +71,7 @@ set -a
 : "${OTEL_MONITOR_USER:=stack-down}"
 : "${OTEL_MONITOR_PASSWORD:=stack-down}"
 : "${REDIS_PASSWORD:=stack-down}"
-# M11: OIDC, Dev-CA und Migrationsrolle; nur zur Interpolation beim Abbau.
+# M11: OIDC, Dev-CA und DB-Rollen; nur zur Interpolation beim Abbau.
 : "${OIDC_ISSUER:=https://stack-down.invalid/auth/v1/}"
 : "${RAUTHY_PUB_URL:=https://stack-down.invalid/auth/v1/}"
 : "${OIDC_JWKS_URL:=https://stack-down.invalid/auth/v1/jwks}"
@@ -91,6 +91,10 @@ set -a
 : "${STEP_CA_PASSWORD:=stack-down}"
 : "${DB_MIGRATOR_USER:=stack-down}"
 : "${DB_MIGRATOR_PASSWORD:=stack-down}"
+: "${DB_FRONTEND_USER:=stack-down}"
+: "${DB_FRONTEND_PASSWORD:=stack-down}"
+: "${DB_BACKEND_USER:=stack-down}"
+: "${DB_BACKEND_PASSWORD:=stack-down}"
 set +a
 
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}" down --remove-orphans)

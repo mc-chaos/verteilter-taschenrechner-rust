@@ -234,9 +234,21 @@ services:
       POSTGRES_HOST_AUTH_METHOD: "scram-sha-256"
       OTEL_MONITOR_USER: "${OTEL_MONITOR_USER:?OTEL_MONITOR_USER fehlt}"
       OTEL_MONITOR_PASSWORD: "${OTEL_MONITOR_PASSWORD:?OTEL_MONITOR_PASSWORD fehlt}"
+      # Anwendungsrollen fuer den Init-Hook 02-roles.sh; Werte nur zur
+      # Laufzeit aus config/local-secrets.conf.
+      DB_MIGRATOR_USER: "${DB_MIGRATOR_USER:?DB_MIGRATOR_USER fehlt}"
+      DB_MIGRATOR_PASSWORD: "${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD fehlt}"
+      DB_FRONTEND_USER: "${DB_FRONTEND_USER:?DB_FRONTEND_USER fehlt}"
+      DB_FRONTEND_PASSWORD: "${DB_FRONTEND_PASSWORD:?DB_FRONTEND_PASSWORD fehlt}"
+      DB_BACKEND_USER: "${DB_BACKEND_USER:?DB_BACKEND_USER fehlt}"
+      DB_BACKEND_PASSWORD: "${DB_BACKEND_PASSWORD:?DB_BACKEND_PASSWORD fehlt}"
     volumes:
       - calc_pgdata:/var/lib/postgresql/data
       - ./services/db/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro,Z
+      # Rollen vor dem Migrationsdienst: 02-roles.sh laeuft alphabetisch nach
+      # 01-init.sh und vor dem gesunden db-Healthcheck, auf den `migrate` wartet.
+      - ./services/db/02-roles.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro,Z
+      - ./services/db/roles:/roles:ro,Z
     networks:
       - core_net
     # Kein cap_drop: Der root-Einstiegspunkt des postgres-Images braucht
@@ -352,6 +364,12 @@ services:
     environment:
       database_url: "postgres://${DB_MIGRATOR_USER:?DB_MIGRATOR_USER fehlt}:\
         ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
+      # Runtime-Pfad der SQL-Migrationen. Der Runner liest sie aus dem
+      # schreibgeschuetzten Mount oder bettet denselben Pfad beim Build ein
+      # (Build-Kontext ist die Repository-Wurzel).
+      MIGRATIONS_DIR: /migrations
+    volumes:
+      - ./services/db/migrations:/migrations:ro,Z
     networks:
       - core_net
     read_only: true
