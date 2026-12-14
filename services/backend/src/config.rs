@@ -166,6 +166,7 @@ impl Config {
             "WORKER_MAX_CONCURRENCY",
             "WORKER_MAX_PENDING",
             "RESULT_WAIT_TIMEOUT_MS",
+            "database_url",
             "OIDC_ISSUER",
             "OIDC_JWKS_URL",
             "OIDC_AUDIENCE_BACKEND",
