@@ -205,6 +205,10 @@ init_local_secrets() {
     RAUTHY_ADMIN_USER
     RAUTHY_ADMIN_PASSWORD
     RAUTHY_DB_PASSWORD
+    RAUTHY_BOOTSTRAP_API_KEY
+    RAUTHY_ADMIN_EMAIL
+    RAUTHY_USER1_EMAIL
+    RAUTHY_USER2_EMAIL
   )
 
   declare -A secret_values
@@ -254,6 +258,14 @@ init_local_secrets() {
   secret_values[RAUTHY_ADMIN_USER]="admin"
   secret_values[RAUTHY_ADMIN_PASSWORD]="$(random_hex)"
   secret_values[RAUTHY_DB_PASSWORD]="$(random_hex)"
+  # Der Admin-API-Key fuer scripts/rauthy-bootstrap.sh und die Admin-Sub-
+  # Ermittlung in stack-up. ADMIN_SUB selbst wird bewusst nicht vorbelegt:
+  # Er entsteht erst beim Rauthy-Bootstrap und wird zur Laufzeit ueber die
+  # Admin-API gelesen (siehe admin_sub weiter unten).
+  secret_values[RAUTHY_BOOTSTRAP_API_KEY]="${RAUTHY_BOOTSTRAP_API_KEY:-$(random_hex)}"
+  secret_values[RAUTHY_ADMIN_EMAIL]="${RAUTHY_ADMIN_EMAIL:-admin@localhost}"
+  secret_values[RAUTHY_USER1_EMAIL]="${RAUTHY_USER1_EMAIL:-user1@localhost}"
+  secret_values[RAUTHY_USER2_EMAIL]="${RAUTHY_USER2_EMAIL:-user2@localhost}"
 
   # %q quotet nur, wenn es noetig ist: Werte mit Leerzeichen oder
   # Sonderzeichen (z. B. STEP_CA_NAME="Rechner Dev CA") bleiben nach dem
@@ -509,9 +521,8 @@ if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
   -e STEP_CA_PROVISIONER="${STEP_CA_PROVISIONER}" step-ca bash -c '
     set -euo pipefail
     root=/home/step/certs/root_ca.crt
-    install -d -m 0755 /nginx-certs /step-ca-root
+    install -d -m 0755 /nginx-certs
     install -m 0644 "${root}" /nginx-certs/ca.crt
-    install -m 0644 "${root}" /step-ca-root/ca.crt
     # webui laeuft als uid 101 und schreibt dort tls.crt/tls.key.
     chmod a+rwx /nginx-certs
     mkdir -p /rauthy-tls
@@ -535,6 +546,22 @@ if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
   '
 then
   printf 'FEHLER: CA-Verteilung oder Leaf-Ausstellung fehlgeschlagen. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
+  exit 1
+fi
+
+# Die oeffentliche CA-Root fuer Frontend/Backend (step_ca_root) schreibt der
+# Volume-Eigentuemer selbst: Das Volume gehoert step (uid 1000). Ein `install`
+# als Root scheitert mit cap_drop ALL an fehlendem CAP_FOWNER
+# ("can't change permissions of /step-ca-root") und ohne CAP_DAC_OVERRIDE auch
+# am Schreiben in das fremde Verzeichnis. cat ohne chmod/chown braucht keine
+# Capability; die Datei entsteht mit umask 022 als 0644 und ist fuer alle
+# lesenden Dienste lesbar.
+if ! podman-compose "${compose_args[@]}" exec -T -u 1000 step-ca bash -c '
+  set -euo pipefail
+  mkdir -p /step-ca-root
+  cat /home/step/certs/root_ca.crt > /step-ca-root/ca.crt
+'; then
+  printf 'FEHLER: CA-Root konnte nicht nach /step-ca-root geschrieben werden. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
   exit 1
 fi
 
