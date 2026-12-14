@@ -5,7 +5,16 @@
 // Empfänger; ein Marker unter .bus/delivered/ verhindert Doppelzustellung.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createBusWatcher } from "./logic.mjs";
+
+// Der Host lädt die Kopien in Workroot und Projekten im selben Prozess; ein
+// fester Plugin-Name würde dort als Duplikat scheitern. Der Projektname aus
+// dem eigenen Ablageort (<projekt>/.opencode/plugins/bus-watcher/index.js)
+// macht die ID je Kopie eindeutig, ohne dass die Datei angepasst werden muss.
+const here = path.dirname(fileURLToPath(import.meta.url));
+const projectDir = path.resolve(here, "../../..");
+const pluginId = `bus-watcher-${path.basename(projectDir)}`;
 
 function findBus(start) {
   let dir = path.resolve(start);
@@ -19,7 +28,7 @@ function findBus(start) {
 }
 
 export default {
-  id: "bus-watcher",
+  id: pluginId,
   async setup(ctx) {
     const directory = ctx.location?.directory ?? process.cwd();
     const busDir = findBus(directory);
