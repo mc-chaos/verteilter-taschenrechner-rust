@@ -538,7 +538,7 @@ h2 {
 .ledger-labels,
 .record-row {
   display: grid;
-  grid-template-columns: 38px minmax(150px, 0.75fr) minmax(0, 1.5fr) minmax(100px, 0.55fr);
+  grid-template-columns: 38px minmax(150px, 0.75fr) minmax(0, 1.5fr) minmax(100px, 0.55fr) auto;
   gap: 18px;
   align-items: center;
 }
@@ -612,6 +612,39 @@ h2 {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   text-align: center;
+}
+
+.record-open {
+  justify-self: end;
+  padding: 4px 8px;
+  border: 1px solid #c8c3b4;
+  border-radius: 2px;
+  background: transparent;
+  color: #4a5247;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.record-open:hover {
+  background: rgb(251 249 241 / 72%);
+}
+
+.record-open:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.record-detail {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: rgb(251 249 241 / 48%);
+  color: #333a32;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
 }
 
 .page-footer {
@@ -702,6 +735,11 @@ h2 {
 
   .record-result {
     grid-column: 3;
+  }
+
+  .record-open {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 
   .page-footer {
