@@ -187,10 +187,10 @@ impl AuthConfig {
             None => Ok(default),
         };
 
-        let authorization_endpoint = endpoint("OIDC_AUTHORIZE_URL", "authorize");
-        let token_endpoint = endpoint("OIDC_TOKEN_URL", "token");
-        let introspection_endpoint = endpoint("OIDC_INTROSPECTION_URL", "introspect");
-        let end_session_endpoint = endpoint("OIDC_END_SESSION_URL", "logout");
+        let authorization_endpoint = endpoint("OIDC_AUTHORIZE_URL", "oidc/authorize");
+        let token_endpoint = endpoint("OIDC_TOKEN_URL", "oidc/token");
+        let introspection_endpoint = endpoint("OIDC_INTROSPECTION_URL", "oidc/introspect");
+        let end_session_endpoint = endpoint("OIDC_END_SESSION_URL", "oidc/logout");
         let cookie_secure = flag("SESSION_COOKIE_SECURE", true);
         let session_ttl_secs = number("SESSION_TTL_SECS", 3600)?;
         let refresh_skew_secs = number("SESSION_REFRESH_SKEW_SECS", 30)?;
