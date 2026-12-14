@@ -6,9 +6,9 @@
 LOOPBACK_BIND=<LOOPBACK_BIND>
 
 # Einziger zum Host exponierter Port der WebUI (TLS, Standard 8443).
-# WEBUI_PORT, OIDC_ISSUER, OIDC_JWKS_URL und RAUTHY_PUB_URL gehoeren
-# zusammen: Wer den Port aendert (z. B. 8444, weil 8443 belegt ist), setzt
-# alle vier gemeinsam. Der Container-Port bleibt intern 8443.
+# WEBUI_PORT, OIDC_ISSUER und RAUTHY_PUB_URL gehoeren zusammen: Wer den Port
+# aendert (z. B. 8444, weil 8443 belegt ist), setzt alle gemeinsam. Der
+# Container-Port bleibt intern 8443.
 WEBUI_PORT=<WEBUI_PORT>
 
 # PostgreSQL-Zugangsdaten der Anwendungsdatenbank.
@@ -27,17 +27,20 @@ REDIS_PASSWORD=<REDIS_PASSWORD>
 # Oeffentliche Origin und OIDC-Endpunkte. Der Issuer endet auf /auth/v1/ und
 # traegt denselben Port wie WEBUI_PORT. RAUTHY_PUB_URL ist dagegen host:port
 # ohne Schema - Rauthy 0.38 baut den Issuer daraus selbst und lehnt ein
-# Schema in server.pub_url ab.
+# Schema in server.pub_url ab. RAUTHY_INTERNAL_URL ist die Basis fuer
+# Container-zu-Container-Aufrufe (ohne /auth/v1 und ohne abschliessenden
+# Schraegstrich), z. B. https://rauthy:8443.
 OIDC_ISSUER=<OIDC_ISSUER>
 RAUTHY_PUB_URL=<RAUTHY_PUB_URL>
 RAUTHY_INTERNAL_URL=<RAUTHY_INTERNAL_URL>
-OIDC_JWKS_URL=<OIDC_JWKS_URL>
 
-# Verschluesselungsschluessel von Rauthy (0.38). ENC_KEYS hat das Format
-# "<id>/<32-Byte-Key als Base64>" (mehrere Eintraege durch Leerzeichen
-# getrennt), ENC_KEY_ACTIVE nennt die id des aktiven Schluessels. Beide
-# erzeugt scripts/stack-up.sh --init-local-secrets zufaellig. Echte Werte
-# stehen nur in config/local-secrets.conf; hier bleiben Platzhalter.
+# Verschluesselungsschluessel von Rauthy (0.38.3). Format wie bei
+# `rauthy generate-enc-key`: ENC_KEYS ist genau ein Eintrag
+# "<key_id>/<32-Byte-Schluessel als Standard-Base64>", ENC_KEY_ACTIVE ist
+# dieselbe key_id. Die key_id muss zu ^[a-zA-Z0-9:_-]{2,20}$ passen (z. B.
+# 16 Hex-Zeichen). Mehrere Eintraege lehnt Rauthy 0.38.3 ab. Beide Werte
+# erzeugt scripts/stack-up.sh --init-local-secrets zufaellig; echte Werte
+# stehen nur in config/local-secrets.conf.
 ENC_KEYS=<ENC_KEYS>
 ENC_KEY_ACTIVE=<ENC_KEY_ACTIVE>
 
@@ -65,8 +68,10 @@ OIDC_CLIENT_ID_BACKEND=<OIDC_CLIENT_ID_BACKEND>
 OIDC_CLIENT_SECRET_BACKEND=<OIDC_CLIENT_SECRET_BACKEND>
 OIDC_CLIENT_ID_OPERATOR=<OIDC_CLIENT_ID_OPERATOR>
 OIDC_CLIENT_SECRET_OPERATOR=<OIDC_CLIENT_SECRET_OPERATOR>
-OIDC_CLIENT_ID_COLLECTOR=<OIDC_CLIENT_ID_COLLECTOR>
-OIDC_CLIENT_SECRET_COLLECTOR=<OIDC_CLIENT_SECRET_COLLECTOR>
+OIDC_COLLECTOR_CLIENT_ID=<OIDC_COLLECTOR_CLIENT_ID>
+OIDC_COLLECTOR_CLIENT_SECRET=<OIDC_COLLECTOR_CLIENT_SECRET>
+# Die Collector-Credentials (aud=otlp-collector) lesen die OTLP-Produzenten;
+# welche Dienste sie in Compose erhalten, legt die Smith-Lane mit dem Code fest.
 
 # Signatur des BFF-Session-Cookies.
 SESSION_SECRET=<SESSION_SECRET>

@@ -41,9 +41,8 @@ volumes:
   # Rauthy-Daten (u. a. Admin-Sub): ohne dieses Volume aendert sich die
   # admin-Sub bei jedem Neuaufbau (docs/fine-concept-auth.md Abschnitt 11.3).
   rauthy_data:
-  # Selbstsignierte TLS-Zertifikate, die Rauthy beim Start nach /app/tls
-  # schreibt. Ein Volume (kein tmpfs) haelt sie ueber Neustarts stabil und
-  # erbt beim Anlegen den Eigentuemer 10001 aus dem Image.
+  # TLS-Material von Rauthy. stack-up stellt hier ein step-ca-Leaf aus; das
+  # Volume (kein tmpfs) haelt es ueber Neustarts stabil.
   rauthy_tls:
   # CA-Material der step-ca (CA-Schluessel, Provisioner, Passwortdatei). Der
   # CA-Schluessel wird nie versioniert; er liegt nur in diesem Volume.
@@ -53,6 +52,10 @@ volumes:
   # Der CA-Schluessel gehoert NICHT hierher
   # (docs/fine-concept-auth.md Abschnitt 5.3).
   nginx_certs:
+  # Nur die oeffentliche step-ca-Root (ca.crt) fuer Frontend und Backend.
+  # Bewusst getrennt von step_ca_data (CA-Schluessel) und nginx_certs
+  # (nginx-Leaf-Schluessel): kleinster gemeinsamer Truststore.
+  step_ca_root:
 
 services:
   webui:
@@ -108,22 +111,32 @@ services:
       BACKEND_SOAP_URL: "http://backend:8001/ws/calculator"
       # Zugangsdaten nur zur Laufzeit aus der beim Start geladenen Umgebung
       # (config/local-secrets.conf); keine Klartext-Datei im Repo.
-      database_url: "postgres://${POSTGRES_USER:?POSTGRES_USER fehlt}:\
-        ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
+      # Die Anwendung verbindet mit der lesenden Rolle (M2), nicht mit dem
+      # Superuser des postgres-Images.
+      database_url: "postgres://${DB_FRONTEND_USER:?DB_FRONTEND_USER fehlt}:\
+        ${DB_FRONTEND_PASSWORD:?DB_FRONTEND_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
       redis_url: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD fehlt}@mq:6379"
       # OIDC/BFF (Namen aus config/env-template, Werte aus
       # config/local-secrets.conf). Das Frontend prueft Tokens selbst und
       # fuehrt Login, Token-Exchange und den Collector-Abruf aus.
+      # OIDC_ISSUER bleibt die oeffentliche Origin: Sie ist der erwartete
+      # iss-Claim. Die Endpunkte fuer Container-zu-Container-Aufrufe zeigen
+      # dagegen direkt auf Rauthy im auth_net; der Browser nutzt weiter die
+      # oeffentliche Origin ueber nginx.
       OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
-      OIDC_JWKS_URL: "${OIDC_JWKS_URL:?OIDC_JWKS_URL fehlt}"
-      OIDC_AUDIENCE: "${OIDC_AUDIENCE_FRONTEND:?OIDC_AUDIENCE_FRONTEND fehlt}"
-      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID_BFF:?OIDC_CLIENT_ID_BFF fehlt}"
-      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_BFF:?OIDC_CLIENT_SECRET_BFF fehlt}"
-      OIDC_BACKEND_CLIENT_ID: "${OIDC_CLIENT_ID_BACKEND:?OIDC_CLIENT_ID_BACKEND fehlt}"
-      OIDC_BACKEND_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_BACKEND:?OIDC_CLIENT_SECRET_BACKEND fehlt}"
-      OIDC_COLLECTOR_CLIENT_ID: "${OIDC_CLIENT_ID_COLLECTOR:?OIDC_CLIENT_ID_COLLECTOR fehlt}"
-      OIDC_COLLECTOR_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_COLLECTOR:?OIDC_CLIENT_SECRET_COLLECTOR fehlt}"
+      OIDC_TOKEN_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token"
+      OIDC_INTROSPECTION_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/introspect"
+      OIDC_AUDIENCE_FRONTEND: "${OIDC_AUDIENCE_FRONTEND:?OIDC_AUDIENCE_FRONTEND fehlt}"
+      OIDC_AUDIENCE_BACKEND: "${OIDC_AUDIENCE_BACKEND:?OIDC_AUDIENCE_BACKEND fehlt}"
+      OIDC_AUDIENCE_COLLECTOR: "${OIDC_AUDIENCE_COLLECTOR:?OIDC_AUDIENCE_COLLECTOR fehlt}"
+      OIDC_CLIENT_ID_BFF: "${OIDC_CLIENT_ID_BFF:?OIDC_CLIENT_ID_BFF fehlt}"
+      OIDC_CLIENT_SECRET_BFF: "${OIDC_CLIENT_SECRET_BFF:?OIDC_CLIENT_SECRET_BFF fehlt}"
+      OIDC_COLLECTOR_CLIENT_ID: "${OIDC_COLLECTOR_CLIENT_ID:?OIDC_COLLECTOR_CLIENT_ID fehlt}"
+      OIDC_COLLECTOR_CLIENT_SECRET: "${OIDC_COLLECTOR_CLIENT_SECRET:?OIDC_COLLECTOR_CLIENT_SECRET fehlt}"
+      OIDC_CA_CERT_PATH: "/etc/ssl/step-ca/ca.crt"
       SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET fehlt}"
+    volumes:
+      - step_ca_root:/etc/ssl/step-ca:ro
     networks:
       - edge_net
       - core_net
@@ -168,17 +181,23 @@ services:
     environment:
       OTEL_SERVICE_NAME: calculator-backend
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
-      database_url: "postgres://${POSTGRES_USER:?POSTGRES_USER fehlt}:\
-        ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
+      # Schreibende Rolle der Anwendung (M2), nicht der Superuser.
+      database_url: "postgres://${DB_BACKEND_USER:?DB_BACKEND_USER fehlt}:\
+        ${DB_BACKEND_PASSWORD:?DB_BACKEND_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
       redis_url: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD fehlt}@mq:6379"
       # Das Backend prueft Tokens selbst (iss, exp, eigene aud, typ) und
       # setzt owner serverseitig auf sub (ADR-002 Entscheidung 4).
+      # iss bleibt die oeffentliche Origin; JWKS wird intern geladen.
       OIDC_ISSUER: "${OIDC_ISSUER:?OIDC_ISSUER fehlt}"
-      OIDC_JWKS_URL: "${OIDC_JWKS_URL:?OIDC_JWKS_URL fehlt}"
-      OIDC_AUDIENCE: "${OIDC_AUDIENCE_BACKEND:?OIDC_AUDIENCE_BACKEND fehlt}"
-      OIDC_CLIENT_ID: "${OIDC_CLIENT_ID_BACKEND:?OIDC_CLIENT_ID_BACKEND fehlt}"
-      OIDC_CLIENT_SECRET: "${OIDC_CLIENT_SECRET_BACKEND:?OIDC_CLIENT_SECRET_BACKEND fehlt}"
-      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET fehlt}"
+      OIDC_JWKS_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/jwks"
+      OIDC_TOKEN_URL: "${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token"
+      OIDC_AUDIENCE_BACKEND: "${OIDC_AUDIENCE_BACKEND:?OIDC_AUDIENCE_BACKEND fehlt}"
+      OIDC_AUDIENCE_COLLECTOR: "${OIDC_AUDIENCE_COLLECTOR:?OIDC_AUDIENCE_COLLECTOR fehlt}"
+      OIDC_COLLECTOR_CLIENT_ID: "${OIDC_COLLECTOR_CLIENT_ID:?OIDC_COLLECTOR_CLIENT_ID fehlt}"
+      OIDC_COLLECTOR_CLIENT_SECRET: "${OIDC_COLLECTOR_CLIENT_SECRET:?OIDC_COLLECTOR_CLIENT_SECRET fehlt}"
+      OIDC_CA_CERT_PATH: "/etc/ssl/step-ca/ca.crt"
+    volumes:
+      - step_ca_root:/etc/ssl/step-ca:ro
     networks:
       - core_net
       - auth_net
@@ -375,6 +394,10 @@ services:
     environment:
       database_url: "postgres://${DB_MIGRATOR_USER:?DB_MIGRATOR_USER fehlt}:\
         ${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}"
+      # V2 braucht app.admin_sub fuer Alt-Eintraege ohne Eigentuemer. stack-up
+      # ermittelt den Sub des Admin-Kontos und setzt PGOPTIONS, bevor migrate
+      # startet; ohne Alt-Daten ist der Wert leer.
+      PGOPTIONS: "${PGOPTIONS:-}"
       # Runtime-Pfad der SQL-Migrationen. Der Runner liest sie aus dem
       # schreibgeschuetzten Mount oder bettet denselben Pfad beim Build ein
       # (Build-Kontext ist die Repository-Wurzel).
@@ -412,6 +435,13 @@ services:
       DOCKER_STEPCA_INIT_PASSWORD: "${STEP_CA_PASSWORD:?STEP_CA_PASSWORD fehlt}"
     volumes:
       - step_ca_data:/home/step
+      # Verteilung der oeffentlichen CA-Root und Ausstellung des Rauthy-Leafs
+      # laufen in scripts/stack-up.sh ueber `podman-compose exec step-ca`.
+      # nginx_certs erhaelt ca.crt (nginx-Verify und step-Renewal), step_ca_root
+      # nur ca.crt fuer Frontend/Backend, rauthy_tls das Leaf fuer Rauthy.
+      - nginx_certs:/nginx-certs
+      - step_ca_root:/step-ca-root
+      - rauthy_tls:/rauthy-tls
     networks:
       - auth_net
     read_only: true
@@ -457,9 +487,13 @@ services:
       # WebAuthn-Origin; RP_ORIGIN traegt denselben Port wie WEBUI_PORT.
       RP_ID: "${RP_ID:?RP_ID fehlt}"
       RP_ORIGIN: "${RP_ORIGIN:?RP_ORIGIN fehlt}"
-      # Rauthy erzeugt ohne vorhandene Zertifikate selbstsignierte TLS-Dateien;
-      # der Zielpfad /app/tls ist als Volume beschreibbar.
-      TLS_GENERATE_SELF_SIGNED: "true"
+      # Rauthy nutzt ein step-ca-Leaf aus dem rauthy_tls-Volume (stack-up
+      # stellt es aus). Die CA-Root liegt im nginx_certs-Volume, damit nginx
+      # die interne HTTPS-Strecke pruefen kann. Selbstsignierte Zertifikate
+      # werden nicht mehr erzeugt.
+      TLS_CERT: "/app/tls/tls.crt"
+      TLS_KEY: "/app/tls/tls.key"
+      TLS_GENERATE_SELF_SIGNED: "false"
     volumes:
       - rauthy_data:/app/data
       - rauthy_tls:/app/tls
