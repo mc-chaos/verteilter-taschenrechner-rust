@@ -31,6 +31,9 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 - [ADR-0002](adr-0002-auth-idp-tls.md)
   — AuthN/AuthZ, IdP, TLS und per-User-Historie
   (`TASK-33.4`).
+- [design-auth.md](design-auth.md) — Feinkonzept zu
+  Authentifizierung, Rollen, per-User-Historie und
+  Telemetrie (`TASK-33.6`).
 
 ## Dokumentationspaket M10 (AC4)
 
