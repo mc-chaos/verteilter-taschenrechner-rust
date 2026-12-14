@@ -46,13 +46,23 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    // Collector-Token per client_credentials (Audience otlp-collector). Fehlt
+    // er, bleibt der Export ohne Bearer; der Fehler ist sichtbar.
+    let collector_token = match oidc.collector_token().await {
+        Ok(token) => Some(token),
+        Err(err) => {
+            eprintln!("Collector-Token nicht verfügbar: {err}");
+            None
+        }
+    };
     let auth = AuthState::new(auth_config, oidc);
 
     // OTLP-Export für Traces, Metriken und Logs. Scheitert der Aufbau, läuft
     // der Dienst mit der In-Process-Telemetrie weiter; der Fehler ist sichtbar.
-    let otlp = match calc_core::otlp::init(calc_core::otlp::ExportConfig::from_env(
-        "calculator-frontend",
-    )) {
+    let otlp = match calc_core::otlp::init_with_bearer(
+        calc_core::otlp::ExportConfig::from_env("calculator-frontend"),
+        collector_token.as_deref(),
+    ) {
         Ok(export) => Some(export),
         Err(err) => {
             eprintln!("OTLP-Export nicht verfügbar: {err}");
@@ -91,7 +101,10 @@ async fn main() {
         }
     };
     let otel_forwarder = match HttpOtelForwarder::new(config.otlp_http_addr.clone()) {
-        Ok(forwarder) => forwarder,
+        Ok(forwarder) => match collector_token.clone() {
+            Some(token) => forwarder.with_collector_token(token),
+            None => forwarder,
+        },
         Err(err) => {
             eprintln!("OTLP-Forwarder konnte nicht erstellt werden: {err}");
             std::process::exit(1);

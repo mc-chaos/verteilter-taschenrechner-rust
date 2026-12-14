@@ -63,6 +63,14 @@ pub struct Config {
     pub oidc_name_claim: String,
     /// Optionaler Pfad zur CA für das interne IdP-HTTPS.
     pub oidc_ca_cert_path: Option<String>,
+    /// Optionaler Token-Endpunkt des IdP (`OIDC_TOKEN_URL`).
+    pub oidc_token_url: Option<String>,
+    /// Client-ID für den Collector-Token (`OIDC_COLLECTOR_CLIENT_ID`).
+    pub oidc_collector_client_id: Option<String>,
+    /// Client-Secret für den Collector-Token.
+    pub oidc_collector_client_secret: Option<String>,
+    /// Audience des OTLP-Collectors (`otlp-collector`).
+    pub oidc_collector_audience: String,
     /// Wartefenster auf ein Ergebnis in Millisekunden.
     pub result_wait_timeout_ms: u64,
 }
@@ -152,6 +160,13 @@ impl Config {
                 .cloned()
                 .unwrap_or_else(|| DEFAULT_OIDC_NAME_CLAIM.to_string()),
             oidc_ca_cert_path: map.get("OIDC_CA_CERT_PATH").cloned(),
+            oidc_token_url: map.get("OIDC_TOKEN_URL").cloned(),
+            oidc_collector_client_id: map.get("OIDC_COLLECTOR_CLIENT_ID").cloned(),
+            oidc_collector_client_secret: map.get("OIDC_COLLECTOR_CLIENT_SECRET").cloned(),
+            oidc_collector_audience: map
+                .get("OIDC_AUDIENCE_COLLECTOR")
+                .cloned()
+                .unwrap_or_else(|| "otlp-collector".to_string()),
             result_wait_timeout_ms,
         })
     }
@@ -173,6 +188,10 @@ impl Config {
             "OIDC_ROLES_CLAIM",
             "OIDC_NAME_CLAIM",
             "OIDC_CA_CERT_PATH",
+            "OIDC_TOKEN_URL",
+            "OIDC_COLLECTOR_CLIENT_ID",
+            "OIDC_COLLECTOR_CLIENT_SECRET",
+            "OIDC_AUDIENCE_COLLECTOR",
         ] {
             if let Ok(value) = env::var(key) {
                 map.insert(key.to_string(), value);

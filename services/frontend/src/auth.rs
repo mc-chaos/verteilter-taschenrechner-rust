@@ -102,6 +102,12 @@ pub struct AuthConfig {
     pub session_ttl_secs: u64,
     /// Vorlauf in Sekunden, ab dem stumm refresht wird.
     pub refresh_skew_secs: u64,
+    /// Audience des OTLP-Collectors (`otlp-collector`).
+    pub collector_audience: String,
+    /// Client-ID für den Collector-Token (`client_credentials`).
+    pub collector_client_id: Option<String>,
+    /// Client-Secret für den Collector-Token.
+    pub collector_client_secret: Option<String>,
 }
 
 impl fmt::Debug for AuthConfig {
@@ -130,6 +136,15 @@ impl fmt::Debug for AuthConfig {
             .field("cookie_secure", &self.cookie_secure)
             .field("session_ttl_secs", &self.session_ttl_secs)
             .field("refresh_skew_secs", &self.refresh_skew_secs)
+            .field("collector_audience", &self.collector_audience)
+            .field(
+                "collector_client_id",
+                &self.collector_client_id.as_ref().map(|_| "<gesetzt>"),
+            )
+            .field(
+                "collector_client_secret",
+                &self.collector_client_secret.as_ref().map(|_| "<gesetzt>"),
+            )
             .finish()
     }
 }
@@ -224,6 +239,12 @@ impl AuthConfig {
             cookie_secure,
             session_ttl_secs,
             refresh_skew_secs,
+            collector_audience: map
+                .get("OIDC_AUDIENCE_COLLECTOR")
+                .cloned()
+                .unwrap_or_else(|| "otlp-collector".to_string()),
+            collector_client_id: map.get("OIDC_COLLECTOR_CLIENT_ID").cloned(),
+            collector_client_secret: map.get("OIDC_COLLECTOR_CLIENT_SECRET").cloned(),
         })
     }
 
@@ -249,6 +270,9 @@ impl AuthConfig {
             "SESSION_COOKIE_SECURE",
             "SESSION_TTL_SECS",
             "SESSION_REFRESH_SKEW_SECS",
+            "OIDC_AUDIENCE_COLLECTOR",
+            "OIDC_COLLECTOR_CLIENT_ID",
+            "OIDC_COLLECTOR_CLIENT_SECRET",
         ];
         let mut map = HashMap::new();
         for key in keys {
@@ -323,12 +347,22 @@ impl Identity {
 
 /// Identitaet plus Access-Token, wie sie die Middleware in die
 /// Request-Extensions legt. Das Token bleibt damit im Speicher.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Authenticated {
     /// Gepruefte Identitaet.
     pub identity: Identity,
     /// Access-Token fuer Token-Exchange und Weitergabe.
     pub access_token: String,
+}
+
+impl fmt::Debug for Authenticated {
+    /// Redigiert das Access-Token.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Authenticated")
+            .field("identity", &self.identity)
+            .field("access_token", &"<gesetzt>")
+            .finish()
+    }
 }
 
 /// Dekodierte Claims eines Access-Tokens.
@@ -438,6 +472,48 @@ pub fn validate_claims(
     Ok(())
 }
 
+/// Prüft den per Token-Exchange erhaltenen Backend-Token.
+///
+/// Der Token muss zum selben Subjekt gehören und für die Backend-Audience
+/// ausgestellt sein. Ein opaker Token (kein JWT) kann lokal nicht geprüft
+/// werden; er wird unverändert an das Backend gegeben, das ihn autoritativ
+/// prüft. Ein dekodierbarer Token wird dagegen strikt geprüft.
+pub fn validate_backend_token(
+    token: &str,
+    expected_sub: &str,
+    config: &AuthConfig,
+) -> Result<(), AuthError> {
+    if token.split('.').count() != 3 {
+        return Ok(());
+    }
+    let claims = decode_access_token(token, config)?;
+    if claims.sub != expected_sub {
+        return Err(AuthError::new(
+            "Der ausgetauschte Backend-Token gehört zu einem anderen Subjekt.",
+        ));
+    }
+    if claims.issuer != config.issuer {
+        return Err(AuthError::new(
+            "Der ausgetauschte Backend-Token stammt von einem fremden Issuer.",
+        ));
+    }
+    if !claims
+        .audiences
+        .iter()
+        .any(|audience| audience == &config.backend_audience)
+    {
+        return Err(AuthError::new(
+            "Der ausgetauschte Backend-Token ist nicht für das Backend ausgestellt.",
+        ));
+    }
+    if claims.expires_at <= unix_now() {
+        return Err(AuthError::new(
+            "Der ausgetauschte Backend-Token ist abgelaufen.",
+        ));
+    }
+    Ok(())
+}
+
 fn decode_jwt_header(token: &str) -> Result<Value, AuthError> {
     let part = token
         .split('.')
@@ -505,7 +581,7 @@ fn parse_roles(value: Option<&Value>, claim: &str) -> Result<Vec<String>, AuthEr
 // -------------------------------------------------------------------------
 
 /// Tokens aus dem Code-Tausch oder Refresh.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TokenSet {
     /// Access-Token.
     pub access_token: String,
@@ -515,6 +591,21 @@ pub struct TokenSet {
     pub id_token: Option<String>,
     /// Gueltigkeitsdauer in Sekunden.
     pub expires_in: u64,
+}
+
+impl fmt::Debug for TokenSet {
+    /// Redigiert alle Token; nur Feld-Präsenz und Lebensdauer werden gezeigt.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TokenSet")
+            .field("access_token", &"<gesetzt>")
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "<gesetzt>"),
+            )
+            .field("id_token", &self.id_token.as_ref().map(|_| "<gesetzt>"))
+            .field("expires_in", &self.expires_in)
+            .finish()
+    }
 }
 
 /// Antwort der Token-Introspektion (RFC 7662).
@@ -554,7 +645,9 @@ impl HttpOidcClient {
     /// HTTPS als zusaetzliche Vertrauenswurzel geladen; ein unlesbares oder
     /// ungueltiges Zertifikat ist ein Fehler, kein stiller Fallback.
     pub fn new(config: Arc<AuthConfig>) -> Result<Self, AuthError> {
-        let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(5));
+        let mut builder = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10));
         if let Some(path) = &config.ca_cert_path {
             let pem = std::fs::read(path).map_err(|err| {
                 AuthError::new(format!(
@@ -613,6 +706,27 @@ impl HttpOidcClient {
             body.push_str(&form_encode(secret));
         }
     }
+
+    /// Holt einen Token für den OTLP-Collector per `client_credentials`.
+    ///
+    /// Verwendet den Collector-Client und die Audience `otlp-collector`
+    /// (ADR-002 Entscheidung 5/6).
+    pub async fn collector_token(&self) -> Result<String, AuthError> {
+        let client_id = self.config.collector_client_id.as_deref().ok_or_else(|| {
+            AuthError::new("OIDC_COLLECTOR_CLIENT_ID fehlt für den Collector-Token.")
+        })?;
+        let mut body = form_body(&[
+            ("grant_type", "client_credentials"),
+            ("audience", &self.config.collector_audience),
+        ]);
+        body.push_str("&client_id=");
+        body.push_str(&form_encode(client_id));
+        if let Some(secret) = &self.config.collector_client_secret {
+            body.push_str("&client_secret=");
+            body.push_str(&form_encode(secret));
+        }
+        access_token(&self.token_request(body).await?)
+    }
 }
 
 #[async_trait]
@@ -649,10 +763,20 @@ impl OidcClient for HttpOidcClient {
             .ok_or_else(|| {
                 AuthError::new("Die Introspektions-Antwort enthält kein active-Feld.")
             })?;
-        Ok(Introspection {
-            active,
-            sub: value.get("sub").and_then(Value::as_str).map(str::to_string),
-        })
+        let sub = value
+            .get("sub")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|sub| !sub.is_empty())
+            .map(str::to_string);
+        // Ein aktiver Token ohne sub ist keine brauchbare Antwort: die
+        // Identität wäre nicht mehr an den Token gebunden (RFC 7662).
+        if active && sub.is_none() {
+            return Err(AuthError::new(
+                "Die Introspektions-Antwort enthält keinen sub-Claim.",
+            ));
+        }
+        Ok(Introspection { active, sub })
     }
 
     async fn exchange_for_backend(&self, subject_token: &str) -> Result<String, AuthError> {
@@ -772,6 +896,29 @@ impl AuthState {
         };
         let tokens = self.oidc.refresh(&refresh_token).await?;
         let mut updated = session;
+        // Rollen veralten sonst: der erneuerte Token wird erneut geprüft und
+        // seine Claims übernehmen die Session. Ein anderer sub ist ein
+        // Sitzungsbruch und wird verworfen. Ein opaker (nicht dekodierbarer)
+        // Token lässt die zuletzt geprüften Rollen unverändert; das wird
+        // sichtbar gemeldet statt still verschluckt.
+        match decode_access_token(&tokens.access_token, &self.config) {
+            Ok(claims) => {
+                if claims.sub != updated.sub {
+                    return Err(AuthError::new(
+                        "Die Sitzung ist ungültig: Der erneuerte Token gehört zu einem anderen Subjekt.",
+                    ));
+                }
+                validate_claims(&claims, &self.config, now)?;
+                updated.sub = claims.sub;
+                updated.name = claims.name;
+                updated.roles = claims.roles;
+            }
+            Err(err) => {
+                eprintln!(
+                    "Erneuerter Access-Token konnte nicht geprüft werden; Rollen bleiben unverändert: {err}"
+                );
+            }
+        }
         updated.access_token = tokens.access_token;
         updated.expires_at = now.saturating_add(tokens.expires_in);
         if let Some(refresh_token) = tokens.refresh_token {
@@ -1180,6 +1327,45 @@ mod tests {
         let logout = end_session_url(&config, Some("id-token"));
         assert!(logout.contains("id_token_hint=id-token"));
         assert!(logout.contains("post_logout_redirect_uri="));
+    }
+
+    fn backend_token(sub: &str, aud: &str) -> String {
+        token_with(
+            json!({ "typ": "at+jwt", "alg": "RS256" }),
+            json!({
+                "sub": sub,
+                "iss": "https://idp.example/auth/v1/",
+                "aud": aud,
+                "exp": unix_now() + 3600,
+            }),
+        )
+    }
+
+    #[test]
+    fn exchanged_backend_token_is_checked_for_subject_and_audience() {
+        let config = config();
+        let token = backend_token("user-1", "backend");
+        assert!(validate_backend_token(&token, "user-1", &config).is_ok());
+        assert!(validate_backend_token(&token, "user-2", &config).is_err());
+        let wrong_audience = backend_token("user-1", "frontend");
+        assert!(validate_backend_token(&wrong_audience, "user-1", &config).is_err());
+    }
+
+    #[test]
+    fn token_set_debug_redacts_tokens() {
+        let tokens = TokenSet {
+            access_token: "access-geheim".to_string(),
+            refresh_token: Some("refresh-geheim".to_string()),
+            id_token: Some("id-geheim".to_string()),
+            expires_in: 300,
+        };
+        let text = format!("{tokens:?}");
+        for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
+            assert!(
+                !text.contains(secret),
+                "Debug darf {secret} nicht zeigen: {text}"
+            );
+        }
     }
 
     struct FakeOidc {

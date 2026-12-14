@@ -64,11 +64,39 @@ async fn run_server() {
         }
     };
 
+    // Collector-Token per client_credentials (Audience otlp-collector). Fehlt
+    // er, bleibt der Export ohne Bearer; der Fehler ist sichtbar.
+    let collector_token = match config.oidc_collector_client_id.as_deref() {
+        Some(client_id) => {
+            let token_url = config
+                .oidc_token_url
+                .clone()
+                .unwrap_or_else(|| format!("{}/token", config.oidc_issuer.trim_end_matches('/')));
+            match calc_backend::auth::collector_token(
+                &token_url,
+                client_id,
+                config.oidc_collector_client_secret.as_deref(),
+                &config.oidc_collector_audience,
+                config.oidc_ca_cert_path.as_deref(),
+            )
+            .await
+            {
+                Ok(token) => Some(token),
+                Err(err) => {
+                    eprintln!("Collector-Token nicht verfügbar: {err}");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
+
     // OTLP-Export für Traces, Metriken und Logs. Scheitert der Aufbau, läuft
     // der Dienst mit der In-Process-Telemetrie weiter; der Fehler ist sichtbar.
-    let otlp = match calc_core::otlp::init(calc_core::otlp::ExportConfig::from_env(
-        "calculator-backend",
-    )) {
+    let otlp = match calc_core::otlp::init_with_bearer(
+        calc_core::otlp::ExportConfig::from_env("calculator-backend"),
+        collector_token.as_deref(),
+    ) {
         Ok(export) => Some(export),
         Err(err) => {
             eprintln!("OTLP-Export nicht verfügbar: {err}");
