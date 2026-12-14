@@ -3,8 +3,10 @@
 ## Responsibility
 
 PostgreSQL-16.6-Datenbank des Taschenrechners samt pg_otel-Extension für
-Observability. Das Verzeichnis baut das Image (`Containerfile`) und legt
-das Anfangsschema an (`01-init.sh`). Es enthält keinen Anwendungscode;
+Observability. Das Verzeichnis baut das Image (`Containerfile`), legt die
+Basis an (`01-init.sh`: pg_otel, Monitorrolle) und besitzt die versionierten
+Migrationen (`migrations/`), die DB-Rollen (`roles/`) und die
+Referenzabfragen (`queries/`). Es enthält keinen Anwendungscode;
 Backend und Frontend nutzen die Datenbank.
 
 ## Design
@@ -22,6 +24,15 @@ Backend und Frontend nutzen die Datenbank.
   `/docker-entrypoint-initdb.d` und läuft auf leerem Datenverzeichnis.
 - **Idempotenz:** Anweisungen mit `IF NOT EXISTS` bzw. Existenzprüfung
   über `\gexec`; `ON_ERROR_STOP=1` bricht bei Fehlern ab.
+- **Migrationen (M11):** `migrations/V1__calculations_owner_status.sql`
+  (owner_sub, owner_name, status done|error|timeout), `V2__backfill_legacy_owner.sql`
+  (Alt-Einträge an `admin`, bricht ohne `app.admin_sub` ab),
+  `V3__history_indexes.sql`. Der Dienst `migrate` (`calc-backend migrate`)
+  wendet sie geordnet und protokolliert in `schema_migrations` an.
+- **Rollen und Abfragen (M11):** `roles/roles.sql` legt migrator,
+  frontend_app und backend_app mit minimalen Rechten an; `queries/`
+  enthält die Referenzabfragen für per-User-Historie, Admin-Union und
+  Retention.
 
 ## Flow
 

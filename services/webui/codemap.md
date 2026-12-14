@@ -6,7 +6,8 @@
 - Nginx liefert die Dateien aus und ist Reverse Proxy für API und OTLP.
 - Erzeugt Browser-Telemetrie (W3C Trace-Kontext, OTLP/JSON) und exportiert
   sie über Nginx an das Collector-Gateway.
-- Einziger Dienst mit Host-Port (`WEBUI_PORT`, Standard 8080, intern 8080).
+- Einziger Dienst mit Host-Port (`WEBUI_PORT`, Standard 8443, HTTPS); intern
+  zusätzlich 8080 nur für `/nginx_status`.
 
 ## Design
 
@@ -20,7 +21,11 @@
 - `otel-browser.js`: schlanker OTel-Exporter ohne SDK-Abhängigkeit. Baut
   Trace-Kontext, Spans, Metriken und Logs als OTLP/JSON von Hand.
 - Container: `nginx-unprivileged:1.27.5-alpine-otel` mit OTel-Modul,
-  unprivilegierter Nutzer 101, Port 8080, `STOPSIGNAL SIGQUIT`.
+  unprivilegierter Nutzer 101, TLS-Port 8443 öffentlich, 8080 intern nur
+  `/nginx_status`, `STOPSIGNAL SIGQUIT`; `step` 0.31.0 im Image.
+- `entrypoint.sh`: stellt das Leaf-Zertifikat aus (falls leer) und erneuert
+  es dauerhaft mit `step ca renew --daemon --exec "nginx -s reload"`, dann
+  startet nginx.
 - `nginx.conf`: `pid` und Temp-Pfade unter `/tmp`, Logs nach stdout/stderr,
   `server_tokens off`, Rate-Limit-Zonen (`30r/s`), OTel-Exporter und
   getrennte Location-Blöcke.
@@ -44,6 +49,8 @@
   Export gilt nur bei 2xx als angenommen, sonst `console.warn`.
 - Nginx-Wege: `/api/` an `frontend:8000`; `/otel/v1/*` POST-only, 256 KiB,
   Rate-Limit an `frontend:8000`; übrige `/otel/`-Pfade `404`.
+- Login-Wege: `/auth/v1/` an `rauthy` (Admin-Pfade `403`), die BFF-Pfade
+  `/auth/login`, `/auth/logout` und `/auth/callback` an `frontend:8000`.
 - `/healthz` antwortet `ok`; `/nginx_status` liefert `stub_status`-Zähler.
 - Statische Assets (`css|js|mjs|ico|svg|png|woff2?`): `no-cache`, Tracing
   aus.
