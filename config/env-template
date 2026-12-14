@@ -6,6 +6,9 @@
 LOOPBACK_BIND=<LOOPBACK_BIND>
 
 # Einziger zum Host exponierter Port der WebUI (TLS, Standard 8443).
+# WEBUI_PORT, OIDC_ISSUER, OIDC_JWKS_URL und RAUTHY_PUB_URL gehoeren
+# zusammen: Wer den Port aendert (z. B. 8444, weil 8443 belegt ist), setzt
+# alle vier gemeinsam. Der Container-Port bleibt intern 8443.
 WEBUI_PORT=<WEBUI_PORT>
 
 # PostgreSQL-Zugangsdaten der Anwendungsdatenbank.
@@ -21,11 +24,34 @@ OTEL_MONITOR_PASSWORD=<OTEL_MONITOR_PASSWORD>
 REDIS_PASSWORD=<REDIS_PASSWORD>
 
 # --- M11: AuthN/AuthZ, IdP (Rauthy) und Dev-CA (step-ca) ---
-# Oeffentliche Origin und OIDC-Endpunkte. Der Issuer endet auf /auth/v1/.
+# Oeffentliche Origin und OIDC-Endpunkte. Der Issuer endet auf /auth/v1/ und
+# traegt denselben Port wie WEBUI_PORT. RAUTHY_PUB_URL ist dagegen host:port
+# ohne Schema - Rauthy 0.38 baut den Issuer daraus selbst und lehnt ein
+# Schema in server.pub_url ab.
 OIDC_ISSUER=<OIDC_ISSUER>
 RAUTHY_PUB_URL=<RAUTHY_PUB_URL>
 RAUTHY_INTERNAL_URL=<RAUTHY_INTERNAL_URL>
 OIDC_JWKS_URL=<OIDC_JWKS_URL>
+
+# Verschluesselungsschluessel von Rauthy (0.38). ENC_KEYS hat das Format
+# "<id>/<32-Byte-Key als Base64>" (mehrere Eintraege durch Leerzeichen
+# getrennt), ENC_KEY_ACTIVE nennt die id des aktiven Schluessels. Beide
+# erzeugt scripts/stack-up.sh --init-local-secrets zufaellig. Echte Werte
+# stehen nur in config/local-secrets.conf; hier bleiben Platzhalter.
+ENC_KEYS=<ENC_KEYS>
+ENC_KEY_ACTIVE=<ENC_KEY_ACTIVE>
+
+# Hiqlite-Cluster von Rauthy (eingebettete SQLite-Datenbank unter /app/data).
+# HQL_SECRET_RAFT und HQL_SECRET_API sind zufaellige Secrets; HQL_NODE_ID ist
+# die stabile Knotennummer des Einzelknotens.
+HQL_SECRET_RAFT=<HQL_SECRET_RAFT>
+HQL_SECRET_API=<HQL_SECRET_API>
+HQL_NODE_ID=<HQL_NODE_ID>
+
+# WebAuthn-Origin von Rauthy. RP_ID ist der Hostname (localhost), RP_ORIGIN
+# die oeffentliche Origin mit Port; beide muessen zu WEBUI_PORT passen.
+RP_ID=<RP_ID>
+RP_ORIGIN=<RP_ORIGIN>
 
 # Audience je Empfaenger (Frontend/BFF, Backend, OTLP-Collector).
 OIDC_AUDIENCE_FRONTEND=<OIDC_AUDIENCE_FRONTEND>

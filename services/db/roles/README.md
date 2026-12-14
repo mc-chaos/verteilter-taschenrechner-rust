@@ -37,7 +37,11 @@ gesunden `db`-Healthcheck, auf den der einmalige `migrate`-Dienst wartet.
 Die `DB_*`-Werte kommen aus `config/local-secrets.conf`.
 
 **Bestehendes Volume:** Init-Hooks laufen nur auf einem leeren
-Datenverzeichnis. Fehlen die Rollen auf einem alten `calc_pgdata`, schlaegt
-`migrate` mit einer klaren Fehlermeldung fehl (kein stiller Fallback). Abhilfe
-ohne Datenverlust: `roles.sql` einmal manuell im `db`-Container ausfuehren
-(Aufrufmuster oben).
+Datenverzeichnis. `scripts/stack-up.sh` startet deshalb zuerst nur die
+Datenbank, wartet auf den echten Server (TCP 127.0.0.1) und fuehrt danach
+`01-init.sh` und `02-roles.sh` idempotent im Container nach, bevor der Rest
+des Stacks - insbesondere `migrate` - startet. Das ist nicht destruktiv: keine
+Daten werden geloescht, kein Volume wird entfernt, und die Passwoerter werden
+auf `config/local-secrets.conf` gezogen. Schlaegt der Nachlauf fehl, bricht
+`stack-up.sh` mit einer deutschen FEHLER-Meldung ab (kein stiller Fallback).
+Als manuelle Notloesung bleibt das Aufrufmuster oben.
