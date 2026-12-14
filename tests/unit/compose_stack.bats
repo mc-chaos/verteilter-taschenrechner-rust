@@ -11,9 +11,11 @@
 # Container-Haertung).
 #
 # Prover-Vertrag fuer die implementierende Rolle (warden):
-#   - podman-compose.yml: zehn Dienste `webui`, `frontend`, `backend`, `db`,
-#     `mq`, `otel-collector`, `oteltui`, `migrate`, `step-ca`, `rauthy`;
-#     Netze `edge_net`, `core_net`, `metrics_net` und `auth_net`.
+#   - podman-compose.yml: elf Dienste `webui`, `frontend`, `backend`, `db`,
+#     `mq`, `otel-collector`, `issuer-proxy`, `oteltui`, `migrate`, `step-ca`,
+#     `rauthy`; Netze `edge_net`, `core_net`, `metrics_net` und `auth_net`.
+#     Der Collector teilt den Netz-Namespace des issuer-proxy; die
+#     Netzzugehoerigkeit des Collectors steht deshalb am Proxy.
 #   - config/env-template bleibt die einzige versionierte Konfiguration;
 #     `config/local-secrets.conf` ist gitignored und wird nur zur Laufzeit
 #     per env_file geladen.
@@ -34,8 +36,14 @@ setup() {
   # Host-Port und ohne Zugang zu DB/MQ/Backend.
   assert_compose_value networks.metrics_net.internal "true" || return 1
   assert_compose_value networks.metrics_net.ipam.config.0.subnet "172.30.77.0/24" || return 1
-  assert_compose_value services.otel-collector.networks \
-    "$(printf 'core_net\nmetrics_net\nauth_net')" || return 1
+  # Der Collector laeuft im Netz-Namespace des issuer-proxy; die Netze und
+  # DNS-Aliase liegen deshalb am Proxy. Der Alias otel-collector haelt den
+  # Namen des Collectors auf allen drei Netzen stabil.
+  assert_compose_value services.otel-collector.network_mode "service:issuer-proxy" \
+    || return 1
+  assert_compose_value services.issuer-proxy.networks \
+    '{"auth_net": {"aliases": ["otel-collector"]}, "core_net": {"aliases": ["otel-collector"]}, "metrics_net": {"aliases": ["otel-collector"]}}' \
+    || return 1
   # M11 (docs/fine-concept-auth.md Abschnitt 2.8): internes auth_net ohne
   # Host-Port fuer IdP, CA und die Dienste, die Tokens selbst pruefen.
   # edge_net behaelt seine Zwei-Dienste-Grenze; rauthy und step-ca haengen
@@ -55,9 +63,14 @@ setup() {
 @test "AC1: core_net enthaelt frontend, backend, db, mq, otel-collector und oteltui" {
   assert_compose_value networks.core_net.driver bridge || return 1
   local service
-  for service in backend db mq otel-collector oteltui; do
+  for service in backend db mq oteltui; do
     assert_service_network "$service" core_net || return 1
   done
+  # Der Collector haengt ueber den geteilten Netz-Namespace des issuer-proxy
+  # in core_net; der Proxy selbst muss dort Mitglied sein.
+  assert_compose_value services.otel-collector.network_mode "service:issuer-proxy" \
+    || return 1
+  assert_service_network issuer-proxy core_net || return 1
   assert_service_network frontend core_net || return 1
   # webui hat in core_net nichts zu suchen.
   local networks
@@ -66,9 +79,9 @@ setup() {
     || fail "webui haengt unerlaubt in core_net" || return 1
 }
 
-@test "AC1: der Stack besteht aus genau den zehn spezifizierten Diensten" {
+@test "AC1: der Stack besteht aus genau den elf spezifizierten Diensten" {
   assert_compose_keys services \
-    "$(printf 'backend\ndb\nfrontend\nmigrate\nmq\notel-collector\noteltui\nrauthy\nstep-ca\nwebui')" \
+    "$(printf 'backend\ndb\nfrontend\nissuer-proxy\nmigrate\nmq\notel-collector\noteltui\nrauthy\nstep-ca\nwebui')" \
     || return 1
 }
 
@@ -217,7 +230,7 @@ setup() {
   assert_compose_keys services.migrate.environment \
     "$(printf 'MIGRATIONS_DIR\nPGOPTIONS\ndatabase_url')" || return 1
   assert_compose_keys services.rauthy.environment \
-    "$(printf 'ENC_KEYS\nENC_KEY_ACTIVE\nHQL_NODE_ID\nHQL_SECRET_API\nHQL_SECRET_RAFT\nPUB_URL\nRP_ID\nRP_ORIGIN\nTLS_CERT\nTLS_GENERATE_SELF_SIGNED\nTLS_KEY')" || return 1
+    "$(printf 'BOOTSTRAP_API_KEY\nBOOTSTRAP_API_KEY_SECRET\nENC_KEYS\nENC_KEY_ACTIVE\nHQL_NODE_ID\nHQL_SECRET_API\nHQL_SECRET_RAFT\nPUB_URL\nRP_ID\nRP_ORIGIN\nTLS_CERT\nTLS_GENERATE_SELF_SIGNED\nTLS_KEY')" || return 1
   assert_compose_absent services.oteltui.environment || return 1
 
   # Die alten Env-Namen sind ersetzt, nicht zusaetzlich vorhanden: Die
@@ -255,6 +268,8 @@ setup() {
     || return 1
   assert_compose_matches services.step-ca.environment.DOCKER_STEPCA_INIT_PASSWORD "$pattern" \
     || return 1
+  assert_compose_matches services.rauthy.environment.BOOTSTRAP_API_KEY "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.BOOTSTRAP_API_KEY_SECRET "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.PUB_URL "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.ENC_KEYS "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.ENC_KEY_ACTIVE "$pattern" || return 1
