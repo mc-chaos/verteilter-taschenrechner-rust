@@ -24,6 +24,9 @@ readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
 readonly OTEL_CONFIG_FILE="${GIT_ROOT}/services/otel/otel-collector-config.yaml"
 readonly PROJECT_NAME="verteilter-taschenrechner"
 readonly HEALTH_TIMEOUT_DEFAULT=90
+# Wartezeit fuer den Datenbankstart vor dem idempotenten Init-Nachlauf; vom
+# --timeout der Health-Pruefung unabhaengig.
+readonly DB_READY_TIMEOUT=60
 
 # Der Haupt-Checkout-Pfad ist kurz genug fuer AF_UNIX-Sockets; alle
 # Build-/Test-Artefakte bleiben zu 100 % unter der Projekt-Git-Wurzel.
@@ -101,6 +104,17 @@ random_hex() {
   fi
 }
 
+# 32 zufaellige Bytes als Base64: genau das Format, das Rauthy fuer einen
+# ENC_KEYS-Schluessel erwartet ("An encryption key must be exactly 32 bytes
+# long"). random_hex liefert 16 Byte und ist dafuer zu kurz.
+random_base64_32() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -base64 32 | tr -d '\n'
+  else
+    head -c 32 /dev/urandom | base64 | tr -d '\n'
+  fi
+}
+
 resolve_loopback() {
   local resolved=""
   if command -v getent >/dev/null 2>&1; then
@@ -116,6 +130,13 @@ init_local_secrets() {
   umask 077
   local loopback
   loopback="$(resolve_loopback)"
+  # Port und Issuer gehoeren zusammen: Ein vor dem Aufruf exportierter Wert
+  # (z. B. WEBUI_PORT=8444 fuer die Abnahme) gewinnt gegen den Standard.
+  local webui_port="${WEBUI_PORT:-8443}"
+  local oidc_issuer="${OIDC_ISSUER:-https://localhost:${webui_port}/auth/v1/}"
+  local enc_key enc_key_id
+  enc_key="$(random_base64_32)"
+  enc_key_id="$(random_hex | cut -c1-16)"
 
   # Reihenfolge wie in config/env-template; alle dort gelisteten Schluessel.
   local -a secret_keys
@@ -132,6 +153,13 @@ init_local_secrets() {
     RAUTHY_PUB_URL
     RAUTHY_INTERNAL_URL
     OIDC_JWKS_URL
+    ENC_KEYS
+    ENC_KEY_ACTIVE
+    HQL_SECRET_RAFT
+    HQL_SECRET_API
+    HQL_NODE_ID
+    RP_ID
+    RP_ORIGIN
     OIDC_AUDIENCE_FRONTEND
     OIDC_AUDIENCE_BACKEND
     OIDC_AUDIENCE_COLLECTOR
@@ -162,17 +190,26 @@ init_local_secrets() {
 
   declare -A secret_values
   secret_values[LOOPBACK_BIND]="${loopback}"
-  secret_values[WEBUI_PORT]="8443"
+  secret_values[WEBUI_PORT]="${webui_port}"
   secret_values[POSTGRES_USER]="calculator"
   secret_values[POSTGRES_PASSWORD]="$(random_hex)"
   secret_values[POSTGRES_DB]="calculator"
   secret_values[OTEL_MONITOR_USER]="otel_monitor"
   secret_values[OTEL_MONITOR_PASSWORD]="$(random_hex)"
   secret_values[REDIS_PASSWORD]="$(random_hex)"
-  secret_values[OIDC_ISSUER]="https://localhost:8443/auth/v1/"
-  secret_values[RAUTHY_PUB_URL]="https://localhost:8443/auth/v1/"
-  secret_values[RAUTHY_INTERNAL_URL]="https://rauthy:8443"
-  secret_values[OIDC_JWKS_URL]="https://localhost:8443/auth/v1/jwks"
+  secret_values[OIDC_ISSUER]="${oidc_issuer}"
+  # Rauthy 0.38 erwartet server.pub_url ohne Schema (host:port) und baut den
+  # Issuer selbst; WEBUI_PORT bleibt der einzige Port, der sich aendert.
+  secret_values[RAUTHY_PUB_URL]="${RAUTHY_PUB_URL:-localhost:${webui_port}}"
+  secret_values[RAUTHY_INTERNAL_URL]="${RAUTHY_INTERNAL_URL:-https://rauthy:8443}"
+  secret_values[OIDC_JWKS_URL]="${OIDC_JWKS_URL:-${oidc_issuer}jwks}"
+  secret_values[ENC_KEYS]="${ENC_KEYS:-${enc_key_id}/${enc_key}}"
+  secret_values[ENC_KEY_ACTIVE]="${ENC_KEY_ACTIVE:-${enc_key_id}}"
+  secret_values[HQL_SECRET_RAFT]="${HQL_SECRET_RAFT:-$(random_hex)}"
+  secret_values[HQL_SECRET_API]="${HQL_SECRET_API:-$(random_hex)}"
+  secret_values[HQL_NODE_ID]="${HQL_NODE_ID:-1}"
+  secret_values[RP_ID]="${RP_ID:-localhost}"
+  secret_values[RP_ORIGIN]="${RP_ORIGIN:-https://localhost:${webui_port}}"
   secret_values[OIDC_AUDIENCE_FRONTEND]="frontend"
   secret_values[OIDC_AUDIENCE_BACKEND]="backend"
   secret_values[OIDC_AUDIENCE_COLLECTOR]="otlp-collector"
@@ -203,7 +240,27 @@ init_local_secrets() {
   # %q quotet nur, wenn es noetig ist: Werte mit Leerzeichen oder
   # Sonderzeichen (z. B. STEP_CA_NAME="Rechner Dev CA") bleiben nach dem
   # `source` in stack-up, stack-down und run-e2e genau ein Wort.
-  local key
+  local key added=()
+  if [[ -f "${SECRETS_FILE}" ]] && ! grep -q '<' "${SECRETS_FILE}"; then
+    # Bestandsdatei: nur fehlende Schluessel ergaenzen. Vorhandene Werte -
+    # auch ein exportierter Issuer oder Port - bleiben unangetastet.
+    if [[ -s "${SECRETS_FILE}" ]] && [[ -n "$(tail -c1 "${SECRETS_FILE}")" ]]; then
+      printf '\n' >>"${SECRETS_FILE}"
+    fi
+    for key in "${secret_keys[@]}"; do
+      if ! grep -qE "^${key}=" "${SECRETS_FILE}"; then
+        printf '%s=%q\n' "${key}" "${secret_values[${key}]}" >>"${SECRETS_FILE}"
+        added+=("${key}")
+      fi
+    done
+    if ((${#added[@]})); then
+      chmod 600 "${SECRETS_FILE}"
+      printf 'Lokale Konfiguration ergaenzt: %s\n' "${added[*]}"
+    else
+      printf 'Vorhandene lokale Konfiguration bleibt unveraendert: %s\n' "${SECRETS_FILE}"
+    fi
+    return 0
+  fi
   for key in "${secret_keys[@]}"; do
     printf '%s=%q\n' "${key}" "${secret_values[${key}]}"
   done >"${SECRETS_FILE}"
@@ -211,13 +268,36 @@ init_local_secrets() {
   printf 'Lokale Konfiguration erzeugt: %s (chmod 600)\n' "${SECRETS_FILE}"
 }
 
+# Laedt config/local-secrets.conf, ohne bereits exportierte Variablen zu
+# ueberschreiben: Ein Aufrufer kann WEBUI_PORT und OIDC_ISSUER fuer eine
+# Abnahme auf einem anderen Port vorher setzen (Umgebung gewinnt).
+load_secrets() {
+  local line key value
+  local -a keys=()
+  while IFS= read -r line; do
+    if [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)= ]]; then
+      keys+=("${BASH_REMATCH[1]}")
+    fi
+  done <"${SECRETS_FILE}"
+  while IFS='=' read -r -d '' key value; do
+    if [[ -z "${!key+x}" ]]; then
+      printf -v "${key}" '%s' "${value}"
+      export "${key?}"
+    fi
+  done < <(
+    set -a
+    # shellcheck source=/dev/null
+    source "${SECRETS_FILE}"
+    set +a
+    for key in "${keys[@]}"; do
+      printf '%s=%s\0' "${key}" "${!key}"
+    done
+  )
+}
+
 if [[ "${init_secrets}" == true ]]; then
-  if [[ ! -f "${SECRETS_FILE}" ]] || grep -q '<' "${SECRETS_FILE}"; then
-    mkdir -p "$(dirname "${SECRETS_FILE}")"
-    init_local_secrets
-  else
-    printf 'Vorhandene lokale Konfiguration bleibt unveraendert: %s\n' "${SECRETS_FILE}"
-  fi
+  mkdir -p "$(dirname "${SECRETS_FILE}")"
+  init_local_secrets
 fi
 
 if [[ ! -f "${SECRETS_FILE}" ]]; then
@@ -231,10 +311,7 @@ if grep -q '<' "${SECRETS_FILE}"; then
   exit 1
 fi
 
-set -a
-# shellcheck source=/dev/null
-source "${SECRETS_FILE}"
-set +a
+load_secrets
 
 # Pflichtschluessel: LOOPBACK_BIND und WEBUI_PORT braucht das Skript selbst
 # (Loopback-Guard, Health-URL); alle uebrigen sind die ${VAR:?}-Variablen aus
@@ -271,6 +348,13 @@ required_keys=(
   DB_BACKEND_USER
   DB_BACKEND_PASSWORD
   RAUTHY_PUB_URL
+  ENC_KEYS
+  ENC_KEY_ACTIVE
+  HQL_SECRET_RAFT
+  HQL_SECRET_API
+  HQL_NODE_ID
+  RP_ID
+  RP_ORIGIN
 )
 for key in "${required_keys[@]}"; do
   if [[ -z "${!key:-}" ]]; then
@@ -302,7 +386,45 @@ if ! podman-compose "${compose_args[@]}" config -q >/dev/null; then
   exit 1
 fi
 
-printf 'Starte Stack mit podman-compose (Projekt %s) ...\n' "${PROJECT_NAME}"
+# Zweiphasig starten: erst die Datenbank, dann die Init-Hooks idempotent
+# nachziehen, dann der Rest. Die Hooks in /docker-entrypoint-initdb.d laufen
+# nur auf einem leeren Datenverzeichnis; auf einem Bestandsvolume fehlen sonst
+# pg_otel, die Monitor-Rolle und die Anwendungsrollen, und `migrate` scheitert
+# mit Exit 1 an fehlenden DB-Rollen.
+printf 'Starte Datenbank (Projekt %s) ...\n' "${PROJECT_NAME}"
+podman-compose "${compose_args[@]}" up -d --build db
+
+# Auf den echten Server warten: Waehrend der Init-Phase laeuft nur der
+# temporaere Socket-Server, der auf TCP 127.0.0.1 nicht erreichbar ist.
+db_ready=false
+deadline=$((SECONDS + DB_READY_TIMEOUT))
+while ((SECONDS < deadline)); do
+  if podman-compose "${compose_args[@]}" exec -T db \
+    pg_isready --host 127.0.0.1 --username "${POSTGRES_USER}" \
+    --dbname "${POSTGRES_DB}" >/dev/null 2>&1; then
+    db_ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "${db_ready}" != true ]]; then
+  printf 'FEHLER: Datenbank wurde innerhalb von %s s nicht bereit.\n' \
+    "${DB_READY_TIMEOUT}" >&2
+  podman-compose "${compose_args[@]}" logs --tail=60 db >&2 || true
+  exit 1
+fi
+
+# Nicht destruktiv: Die Hooks sind idempotent (CREATE EXTENSION IF NOT EXISTS,
+# Rollenpruefung, ALTER ROLE) und laufen auf einem Bestandsvolume nach. Kein
+# Volume wird geloescht; die Passwoerter werden auf config/local-secrets.conf
+# gezogen.
+printf 'Gleiche Datenbank-Init-Objekte ab (idempotent) ...\n'
+podman-compose "${compose_args[@]}" exec -T db \
+  bash /docker-entrypoint-initdb.d/01-init.sh
+podman-compose "${compose_args[@]}" exec -T db \
+  bash /docker-entrypoint-initdb.d/02-roles.sh
+
+printf 'Starte restlichen Stack mit podman-compose (Projekt %s) ...\n' "${PROJECT_NAME}"
 podman-compose "${compose_args[@]}" up -d --build
 
 health_url="https://localhost:${WEBUI_PORT}/api/health"

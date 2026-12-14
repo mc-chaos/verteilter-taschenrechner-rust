@@ -41,6 +41,10 @@ volumes:
   # Rauthy-Daten (u. a. Admin-Sub): ohne dieses Volume aendert sich die
   # admin-Sub bei jedem Neuaufbau (docs/fine-concept-auth.md Abschnitt 11.3).
   rauthy_data:
+  # Selbstsignierte TLS-Zertifikate, die Rauthy beim Start nach /app/tls
+  # schreibt. Ein Volume (kein tmpfs) haelt sie ueber Neustarts stabil und
+  # erbt beim Anlegen den Eigentuemer 10001 aus dem Image.
+  rauthy_tls:
   # CA-Material der step-ca (CA-Schluessel, Provisioner, Passwortdatei). Der
   # CA-Schluessel wird nie versioniert; er liegt nur in diesem Volume.
   step_ca_data:
@@ -59,6 +63,9 @@ services:
     # Nur Loopback; 8443 statt 8080, weil cap_drop ALL privilegierte Ports
     # verbietet (ADR-002 Entscheidung 2). Der Container lauscht auf 8443 (TLS)
     # und zusaetzlich auf 8080 (nur /nginx_status fuer den Collector-Scrape).
+    # WEBUI_PORT ist nur der Host-Port: Er muss mit OIDC_ISSUER und
+    # RAUTHY_PUB_URL in config/env-template uebereinstimmen (Abnahme z. B. auf
+    # 8444); der Port im Container bleibt 8443.
     ports:
       - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8443}:8443"
     environment:
@@ -412,6 +419,16 @@ services:
       - /tmp
     cap_drop:
       - ALL
+    # Einzige Ausnahme vom vollstaendigen Capability-Verzicht: Das step-ca-
+    # Binary des gepinnten Images traegt eine Datei-Capability
+    # (cap_net_bind_service). Fehlt sie in der Bounding-Menge, scheitert schon
+    # der execve mit "Operation not permitted" - unabhaengig davon, dass die CA
+    # intern nur auf dem unprivilegierten :9000 lauscht. Nachgewiesen:
+    # `podman run --cap-drop ALL ... step-ca version` scheitert, mit
+    # `--cap-add NET_BIND_SERVICE` laeuft es. Alle anderen Capabilities bleiben
+    # verworfen; read_only, tmpfs und no-new-privileges bleiben unveraendert.
+    cap_add:
+      - NET_BIND_SERVICE
     security_opt:
       - no-new-privileges:true
     # Kein Healthcheck: Das Image garantiert weder curl noch wget im
@@ -426,12 +443,26 @@ services:
     user: "10001:10001"
     environment:
       PUB_URL: "${RAUTHY_PUB_URL:?RAUTHY_PUB_URL fehlt}"
-      # OFFEN: Die Rauthy-Variablen fuer internes TLS (step-ca-Zertifikat),
-      # Datenbank und Verschluesselungsschluessel sind gegen 0.38.3 zu
-      # verifizieren (docs/fine-concept-auth.md Abschnitt 13). Werte gehoeren
-      # ausschliesslich in config/local-secrets.conf.
+      # Verschluesselungsschluessel (Rauthy 0.38): ENC_KEYS ist "<id>/<key>"
+      # (mehrere durch Leerzeichen getrennt), ENC_KEY_ACTIVE die aktive id.
+      # Die Werte erzeugt stack-up.sh --init-local-secrets zufaellig; sie
+      # stehen ausschliesslich in config/local-secrets.conf.
+      ENC_KEYS: "${ENC_KEYS:?ENC_KEYS fehlt}"
+      ENC_KEY_ACTIVE: "${ENC_KEY_ACTIVE:?ENC_KEY_ACTIVE fehlt}"
+      # Hiqlite-Cluster: Secrets kommen aus config/local-secrets.conf, die
+      # Knotennummer ist fuer den Einzelknoten stabil.
+      HQL_SECRET_RAFT: "${HQL_SECRET_RAFT:?HQL_SECRET_RAFT fehlt}"
+      HQL_SECRET_API: "${HQL_SECRET_API:?HQL_SECRET_API fehlt}"
+      HQL_NODE_ID: "${HQL_NODE_ID:?HQL_NODE_ID fehlt}"
+      # WebAuthn-Origin; RP_ORIGIN traegt denselben Port wie WEBUI_PORT.
+      RP_ID: "${RP_ID:?RP_ID fehlt}"
+      RP_ORIGIN: "${RP_ORIGIN:?RP_ORIGIN fehlt}"
+      # Rauthy erzeugt ohne vorhandene Zertifikate selbstsignierte TLS-Dateien;
+      # der Zielpfad /app/tls ist als Volume beschreibbar.
+      TLS_GENERATE_SELF_SIGNED: "true"
     volumes:
       - rauthy_data:/app/data
+      - rauthy_tls:/app/tls
     networks:
       - auth_net
     read_only: true
