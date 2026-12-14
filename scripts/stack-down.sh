@@ -94,6 +94,10 @@ set -a
 : "${DB_FRONTEND_PASSWORD:=stack-down}"
 : "${DB_BACKEND_USER:=stack-down}"
 : "${DB_BACKEND_PASSWORD:=stack-down}"
+# Rauthy-Bootstrap: stack-down leitet die Werte nicht ab, sondern belegt sie
+# nur fuer die Interpolation der Compose-Datei.
+: "${BOOTSTRAP_API_KEY:=stack-down}"
+: "${BOOTSTRAP_API_KEY_SECRET:=stack-down}"
 set +a
 
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}" down --remove-orphans)

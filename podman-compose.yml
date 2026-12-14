@@ -169,10 +169,11 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
-      # Erst nach erfolgreichem Migrationslauf starten (Vorschlag aus
-      # docs/fine-concept-auth.md Abschnitt 2.7).
-      migrate:
-        condition: service_completed_successfully
+      # Migrationen laufen in stack-up.sh vor dem Start der Anwendungen
+      # (`podman-compose run migrate`). Eine depends_on-Bedingung
+      # `service_completed_successfully` uebersetzt podman-compose in ein
+      # `--requires`, das nur laufende Container akzeptiert und den Start
+      # sonst mit "container state improper" verweigert.
       rauthy:
         condition: service_started
     restart: unless-stopped
@@ -227,8 +228,6 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
       rauthy:
         condition: service_started
     restart: unless-stopped
@@ -343,22 +342,78 @@ services:
     volumes:
       - ./services/otel:/etc/otelcol-contrib:ro,Z
       - ./services/otel/runtime/otel-collector-overlay.yaml:/etc/otelcol-runtime/otel-collector-overlay.yaml:ro,Z
-    networks:
-      - core_net
-      - metrics_net
-      - auth_net
+      # CA-Root der Dev-CA fuer issuer_ca_path der OIDC-Extension. Der
+      # Issuer bleibt die oeffentliche Origin; nur der Abruf der Discovery
+      # laeuft ueber den issuer-proxy auf dem Loopback dieses Netns.
+      - step_ca_root:/etc/ssl/step-ca:ro
+    # Der Collector teilt den Netz-Namespace des issuer-proxy. Der Proxy
+    # lauscht dort auf 127.0.0.1:<WEBUI_PORT> und reicht die OIDC-Discovery
+    # an Rauthy weiter; Netzwerke und DNS-Aliase liegen beim Proxy.
+    network_mode: "service:issuer-proxy"
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
     depends_on:
+      issuer-proxy:
+        condition: service_started
       db:
         condition: service_healthy
       mq:
         condition: service_healthy
       oteltui:
         condition: service_started
+      rauthy:
+        condition: service_started
+    restart: unless-stopped
+
+  # Der Collector validiert Tokens exakt gegen die oeffentliche Issuer-URL
+  # (OIDC_ISSUER, z. B. https://localhost:8444/auth/v1/). Im Container-Netz ist
+  # `localhost` aber der Collector selbst. Dieser TCP-Proxy teilt sich den
+  # Netz-Namespace des Collectors und lauscht dort auf 127.0.0.1:8444; er
+  # reicht die Verbindung an Rauthy (8443) weiter. Rauthys Leaf traegt
+  # `--san localhost`, deshalb bleibt die TLS- und Issuer-Pruefung exakt.
+  issuer-proxy:
+    image: docker.io/library/nginx:1.27.5-alpine@sha256:62223d644fa234c3a1cc785ee14242ec47a77364226f1c811d2f669f96dc2ac8
+    # Der Proxy besitzt den Netz-Namespace, den sich der Collector per
+    # network_mode leiht. Damit gibt es keinen Start-Wettlauf: nginx laeuft
+    # stabil auf 127.0.0.1:<WEBUI_PORT>, bevor der Collector seine OIDC-
+    # Discovery macht. Die Netzwerke des Collectors liegen deshalb hier;
+    # der Alias otel-collector haelt die DNS-Namen fuer alle Peers stabil.
+    # Non-root (nginx-User des Images, 101): Port 8444 ist unprivilegiert,
+    # cap_drop ALL bleibt moeglich. Die Konfiguration wird aus der Vorlage
+    # mit dem tatsaechlichen WEBUI_PORT nach /tmp (tmpfs) geschrieben.
+    user: "101:101"
+    environment:
+      WEBUI_PORT: "${WEBUI_PORT:?WEBUI_PORT fehlt}"
+    command:
+      - sh
+      - -c
+      - >-
+        sed "s/__WEBUI_PORT__/${WEBUI_PORT}/" /etc/nginx/issuer-proxy.conf
+        > /tmp/issuer-proxy.conf &&
+        exec nginx -c /tmp/issuer-proxy.conf -g "daemon off;"
+    volumes:
+      - ./services/otel/issuer-proxy.conf:/etc/nginx/issuer-proxy.conf:ro,Z
+    networks:
+      auth_net:
+        aliases:
+          - otel-collector
+      core_net:
+        aliases:
+          - otel-collector
+      metrics_net:
+        aliases:
+          - otel-collector
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
       rauthy:
         condition: service_started
     restart: unless-stopped
@@ -491,6 +546,14 @@ services:
       # WebAuthn-Origin; RP_ORIGIN traegt denselben Port wie WEBUI_PORT.
       RP_ID: "${RP_ID:?RP_ID fehlt}"
       RP_ORIGIN: "${RP_ORIGIN:?RP_ORIGIN fehlt}"
+      # Bootstrap-API-Key fuer die Admin-API (scripts/rauthy-bootstrap.sh).
+      # Rauthy 0.38.3 liest BOOTSTRAP_API_KEY als base64-kodiertes JSON eines
+      # ApiKeyRequest ({name, exp, access}) und BOOTSTRAP_API_KEY_SECRET als
+      # Klartext-Secret (mindestens 64 Zeichen). stack-up.sh leitet beide aus
+      # RAUTHY_BOOTSTRAP_API_KEY (<name>$<secret>) ab; die Werte stehen nur in
+      # config/local-secrets.conf und werden hier nicht geloggt.
+      BOOTSTRAP_API_KEY: "${BOOTSTRAP_API_KEY:?BOOTSTRAP_API_KEY fehlt}"
+      BOOTSTRAP_API_KEY_SECRET: "${BOOTSTRAP_API_KEY_SECRET:?BOOTSTRAP_API_KEY_SECRET fehlt}"
       # Rauthy nutzt ein step-ca-Leaf aus dem rauthy_tls-Volume (stack-up
       # stellt es aus). Die CA-Root liegt im nginx_certs-Volume, damit nginx
       # die interne HTTPS-Strecke pruefen kann. Selbstsignierte Zertifikate

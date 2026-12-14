@@ -77,7 +77,8 @@ resolve_pg_image() {
   return 1
 }
 
-# start_pg: startet eine Wegwerf-PostgreSQL und wartet auf pg_isready.
+# start_pg: startet eine Wegwerf-PostgreSQL und wartet, bis die per
+# POSTGRES_DB angelegte Datenbank echte Abfragen annimmt.
 # Kopiert die SQL-Artefakte nach $WORKDIR (nur tmp wird per :Z umgelabelt,
 # nie eine versionierte Datei) und mountet sie schreibgeschuetzt nach /sql.
 start_pg() {
@@ -102,11 +103,17 @@ start_pg() {
     "$RESOLVED_PG_IMAGE" >/dev/null \
     || { fail "Container aus $RESOLVED_PG_IMAGE startet nicht"; return 1; }
 
+  # pg_isready allein genuegt nicht: Der postgres-Entrypoint startet fuer die
+  # Init-Skripte einen temporaeren Server und faehrt ihn danach wieder herunter.
+  # In diesem Fenster meldet pg_isready "bereit", obwohl die Datenbank noch
+  # fehlt oder der Server gerade beendet wird. Erst ein echtes SELECT 1 gegen
+  # die Datenbank calculator beweist, dass der Endserver laeuft.
   local deadline=$((SECONDS + 90))
-  until podman exec "$CONTAINER" pg_isready -U calculator -d calculator >/dev/null 2>&1; do
+  until podman exec "$CONTAINER" \
+    psql -U calculator -d calculator -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null 2>&1; do
     if ((SECONDS >= deadline)); then
       podman logs "$CONTAINER" >&2 || true
-      fail "PostgreSQL im Container wird nicht bereit"
+      fail "PostgreSQL im Container nimmt nach 90s keine Abfrage auf der Datenbank calculator an"
       return 1
     fi
     sleep 1

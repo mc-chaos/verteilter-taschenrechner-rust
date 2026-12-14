@@ -101,8 +101,12 @@ RAUTHY_ADMIN_USER=<RAUTHY_ADMIN_USER>
 RAUTHY_ADMIN_PASSWORD=<RAUTHY_ADMIN_PASSWORD>
 RAUTHY_DB_PASSWORD=<RAUTHY_DB_PASSWORD>
 
-# API-Key fuer das idempotente Bootstrap (scripts/rauthy-bootstrap.sh).
-# Wird als `Authorization: API-Key <Wert>` gesendet; niemals im Skript.
+# API-Token fuer das idempotente Bootstrap (scripts/rauthy-bootstrap.sh),
+# Format <name>$<secret> (z. B. bootstrap$...). Wird als
+# `Authorization: API-Key <name>$<secret>` gesendet; das Secret hat
+# mindestens 64 Zeichen. stack-up.sh leitet daraus die Rauthy-Variablen
+# BOOTSTRAP_API_KEY (base64-JSON) und BOOTSTRAP_API_KEY_SECRET ab. Niemals
+# im Skript oder in einer versionierten Datei ablegen.
 RAUTHY_BOOTSTRAP_API_KEY=<RAUTHY_BOOTSTRAP_API_KEY>
 
 # E-Mail-Adressen der drei Test-Nutzer. RAUTHY_ADMIN_EMAIL muss zum
