@@ -64,3 +64,13 @@ DB_BACKEND_PASSWORD=<DB_BACKEND_PASSWORD>
 RAUTHY_ADMIN_USER=<RAUTHY_ADMIN_USER>
 RAUTHY_ADMIN_PASSWORD=<RAUTHY_ADMIN_PASSWORD>
 RAUTHY_DB_PASSWORD=<RAUTHY_DB_PASSWORD>
+
+# API-Key fuer das idempotente Bootstrap (scripts/rauthy-bootstrap.sh).
+# Wird als `Authorization: API-Key <Wert>` gesendet; niemals im Skript.
+RAUTHY_BOOTSTRAP_API_KEY=<RAUTHY_BOOTSTRAP_API_KEY>
+
+# E-Mail-Adressen der drei Test-Nutzer. RAUTHY_ADMIN_EMAIL muss zum
+# Bootstrap-Admin von Rauthy passen, damit kein zweiter Admin entsteht.
+RAUTHY_ADMIN_EMAIL=<RAUTHY_ADMIN_EMAIL>
+RAUTHY_USER1_EMAIL=<RAUTHY_USER1_EMAIL>
+RAUTHY_USER2_EMAIL=<RAUTHY_USER2_EMAIL>
