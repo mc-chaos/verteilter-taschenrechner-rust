@@ -11,8 +11,9 @@
 # Container-Haertung).
 #
 # Prover-Vertrag fuer die implementierende Rolle (warden):
-#   - podman-compose.yml: sieben Dienste `webui`, `frontend`, `backend`,
-#     `db`, `mq`, `otel-collector`, `oteltui`; Netze `edge_net`/`core_net`.
+#   - podman-compose.yml: zehn Dienste `webui`, `frontend`, `backend`, `db`,
+#     `mq`, `otel-collector`, `oteltui`, `migrate`, `step-ca`, `rauthy`;
+#     Netze `edge_net`, `core_net`, `metrics_net` und `auth_net`.
 #   - config/env-template bleibt die einzige versionierte Konfiguration;
 #     `config/local-secrets.conf` ist gitignored und wird nur zur Laufzeit
 #     per env_file geladen.
@@ -23,16 +24,32 @@ setup() {
   setup_compose_paths
 }
 
-@test "AC1: edge_net enthaelt nur webui und frontend, metrics_net nur webui und Collector" {
+@test "AC1: edge_net enthaelt nur webui und frontend, metrics_net nur webui und Collector, auth_net nur die Auth-Teilnehmer" {
   assert_compose_value networks.edge_net.driver bridge || return 1
-  assert_compose_value services.webui.networks "$(printf 'edge_net\nmetrics_net')" || return 1
-  assert_compose_value services.frontend.networks "$(printf 'edge_net\ncore_net')" || return 1
+  assert_compose_value services.webui.networks "$(printf 'edge_net\nmetrics_net\nauth_net')" \
+    || return 1
+  assert_compose_value services.frontend.networks "$(printf 'edge_net\ncore_net\nauth_net')" \
+    || return 1
   # F-34: eigener interner Metrik-Pfad fuer den stub_status-Scrape, ohne
   # Host-Port und ohne Zugang zu DB/MQ/Backend.
   assert_compose_value networks.metrics_net.internal "true" || return 1
   assert_compose_value networks.metrics_net.ipam.config.0.subnet "172.30.77.0/24" || return 1
-  assert_compose_value services.otel-collector.networks "$(printf 'core_net\nmetrics_net')" \
+  assert_compose_value services.otel-collector.networks \
+    "$(printf 'core_net\nmetrics_net\nauth_net')" || return 1
+  # M11 (docs/fine-concept-auth.md Abschnitt 2.8): internes auth_net ohne
+  # Host-Port fuer IdP, CA und die Dienste, die Tokens selbst pruefen.
+  # edge_net behaelt seine Zwei-Dienste-Grenze; rauthy und step-ca haengen
+  # in keinem anderen Netz.
+  assert_compose_value networks.auth_net.internal "true" || return 1
+  assert_compose_value services.rauthy.networks "auth_net" || return 1
+  assert_compose_value services.step-ca.networks "auth_net" || return 1
+  assert_compose_value services.backend.networks "$(printf 'core_net\nauth_net')" \
     || return 1
+  # DB, MQ, TUI und der einmalige Migrationslauf bleiben reine core_net-Dienste.
+  local service
+  for service in db mq oteltui migrate; do
+    assert_compose_value "services.$service.networks" "core_net" || return 1
+  done
 }
 
 @test "AC1: core_net enthaelt frontend, backend, db, mq, otel-collector und oteltui" {
@@ -49,14 +66,15 @@ setup() {
     || fail "webui haengt unerlaubt in core_net" || return 1
 }
 
-@test "AC1: der Stack besteht aus genau den sieben spezifizierten Diensten" {
-  assert_compose_keys services "$(printf 'backend\ndb\nfrontend\nmq\notel-collector\noteltui\nwebui')" \
+@test "AC1: der Stack besteht aus genau den zehn spezifizierten Diensten" {
+  assert_compose_keys services \
+    "$(printf 'backend\ndb\nfrontend\nmigrate\nmq\notel-collector\noteltui\nrauthy\nstep-ca\nwebui')" \
     || return 1
 }
 
-@test "AC2: nur webui bindet einen Host-Port an Loopback 8080" {
+@test "AC2: nur webui bindet einen Host-Port an Loopback 8443" {
   local service port
-  for service in frontend backend db mq otel-collector oteltui; do
+  for service in frontend backend db mq otel-collector oteltui migrate step-ca rauthy; do
     assert_service_no_host_port "$service" || return 1
   done
 
@@ -64,8 +82,10 @@ setup() {
     || { fail "webui hat keine Portfreigabe"; return 1; }
   grep -qE '(127\.0\.0\.1|LOOPBACK_BIND)' <<<"$port" \
     || { fail "webui bindet nicht an Loopback: $port"; return 1; }
-  grep -qE ':(8080|\$\{WEBUI_PORT[^}]*\}):8080$' <<<"$port" \
-    || { fail "webui mappt nicht auf 8080:8080: $port"; return 1; }
+  # M11: TLS-Endstelle auf 8443 (ADR-002 Entscheidung 2); 8080 bleibt nur
+  # der interne nginx_status-Listener ohne Host-Mapping.
+  grep -qE ':(8443|\$\{WEBUI_PORT[^}]*\}):8443$' <<<"$port" \
+    || { fail "webui mappt nicht auf 8443:8443: $port"; return 1; }
   ! grep -q '0\.0\.0\.0' <<<"$port" \
     || { fail "webui bindet an alle Adressen: $port"; return 1; }
 }
@@ -148,7 +168,7 @@ setup() {
 @test "AC7: Secrets kommen nur per environment-Interpolation aus der Startumgebung" {
   local service entries
   # Kein Dienst laedt local-secrets.conf als env_file.
-  for service in webui frontend backend db mq otel-collector oteltui; do
+  for service in webui frontend backend db mq otel-collector oteltui migrate step-ca rauthy; do
     if entries="$(compose_value "services.$service.env_file")"; then
       ! grep -q 'local-secrets' <<<"$entries" \
         || { fail "$service laedt local-secrets.conf als env_file"; return 1; }
@@ -157,39 +177,60 @@ setup() {
   git -C "$ROOT" check-ignore -q config/local-secrets.conf \
     || { fail "config/local-secrets.conf ist nicht gitignored"; return 1; }
 
-  # Jeder Dienst erhaelt nur die benoetigten Schluessel, exakt.
+  # Jeder Dienst erhaelt nur die benoetigten Schluessel, exakt. Die Rollen-
+  # Variablen der Datenbank sind M11-Stand (services/db/02-roles.sh); sie sind
+  # keine Lockerung, sondern ebenfalls ausschliesslich interpoliert.
   assert_compose_keys services.db.environment \
-    "$(printf 'OTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nPOSTGRES_DB\nPOSTGRES_HOST_AUTH_METHOD\nPOSTGRES_PASSWORD\nPOSTGRES_USER')" \
+    "$(printf 'DB_BACKEND_PASSWORD\nDB_BACKEND_USER\nDB_FRONTEND_PASSWORD\nDB_FRONTEND_USER\nDB_MIGRATOR_PASSWORD\nDB_MIGRATOR_USER\nOTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nPOSTGRES_DB\nPOSTGRES_HOST_AUTH_METHOD\nPOSTGRES_PASSWORD\nPOSTGRES_USER')" \
     || return 1
   # F-35: Host-Auth ist explizit gepinnt, kein Verlass auf den Image-Standard.
   assert_compose_value services.db.environment.POSTGRES_HOST_AUTH_METHOD "scram-sha-256" \
     || return 1
   assert_compose_keys services.mq.environment "REDIS_PASSWORD" || return 1
   assert_compose_keys services.otel-collector.environment \
-    "$(printf 'OTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nREDIS_PASSWORD')" || return 1
+    "$(printf 'OIDC_AUDIENCE_COLLECTOR\nOIDC_ISSUER\nOTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nREDIS_PASSWORD')" \
+    || return 1
   assert_compose_keys services.frontend.environment \
-    "$(printf 'BACKEND_SOAP_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
+    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE\nOIDC_BACKEND_CLIENT_ID\nOIDC_BACKEND_CLIENT_SECRET\nOIDC_CLIENT_ID\nOIDC_CLIENT_SECRET\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.backend.environment \
-    "$(printf 'OTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
+    "$(printf 'OIDC_AUDIENCE\nOIDC_CLIENT_ID\nOIDC_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
     || return 1
-  assert_compose_absent services.webui.environment || return 1
+  assert_compose_keys services.webui.environment \
+    "$(printf 'STEP_CA_PROVISIONER\nSTEP_CA_PROVISIONER_PASSWORD\nSTEP_CA_URL')" \
+    || return 1
+  assert_compose_keys services.migrate.environment \
+    "$(printf 'MIGRATIONS_DIR\ndatabase_url')" || return 1
+  assert_compose_keys services.rauthy.environment "PUB_URL" || return 1
   assert_compose_absent services.oteltui.environment || return 1
 
   # Secret-Schluessel werden ausschliesslich interpoliert, nie literal gesetzt.
   local pattern='^\$\{[A-Z0-9_]+:\?[^}]+\}$'
   assert_compose_matches services.db.environment.POSTGRES_PASSWORD "$pattern" || return 1
   assert_compose_matches services.db.environment.OTEL_MONITOR_PASSWORD "$pattern" || return 1
+  assert_compose_matches services.db.environment.DB_MIGRATOR_PASSWORD "$pattern" || return 1
+  assert_compose_matches services.db.environment.DB_FRONTEND_PASSWORD "$pattern" || return 1
+  assert_compose_matches services.db.environment.DB_BACKEND_PASSWORD "$pattern" || return 1
   assert_compose_matches services.mq.environment.REDIS_PASSWORD "$pattern" || return 1
   assert_compose_matches services.otel-collector.environment.REDIS_PASSWORD "$pattern" || return 1
   assert_compose_matches services.otel-collector.environment.OTEL_MONITOR_PASSWORD "$pattern" \
     || return 1
+  assert_compose_matches services.frontend.environment.OIDC_CLIENT_SECRET "$pattern" || return 1
+  assert_compose_matches services.frontend.environment.SESSION_SECRET "$pattern" || return 1
+  assert_compose_matches services.backend.environment.OIDC_CLIENT_SECRET "$pattern" || return 1
+  assert_compose_matches services.webui.environment.STEP_CA_PROVISIONER_PASSWORD "$pattern" \
+    || return 1
+  assert_compose_matches services.step-ca.environment.DOCKER_STEPCA_INIT_PASSWORD "$pattern" \
+    || return 1
+  assert_compose_matches services.rauthy.environment.PUB_URL "$pattern" || return 1
 
   # Verbindungs-URLs beziehen die Zugangsdaten nur per Interpolation.
   assert_compose_matches services.frontend.environment.database_url '\$\{POSTGRES_PASSWORD' || return 1
   assert_compose_matches services.frontend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
   assert_compose_matches services.backend.environment.database_url '\$\{POSTGRES_PASSWORD' || return 1
   assert_compose_matches services.backend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
+  assert_compose_matches services.migrate.environment.database_url '\$\{DB_MIGRATOR_PASSWORD' \
+    || return 1
 }
 
 @test "AC8: db-Healthcheck entspricht der Spezifikation" {

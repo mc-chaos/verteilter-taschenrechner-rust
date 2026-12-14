@@ -200,9 +200,12 @@ init_local_secrets() {
   secret_values[RAUTHY_ADMIN_PASSWORD]="$(random_hex)"
   secret_values[RAUTHY_DB_PASSWORD]="$(random_hex)"
 
+  # %q quotet nur, wenn es noetig ist: Werte mit Leerzeichen oder
+  # Sonderzeichen (z. B. STEP_CA_NAME="Rechner Dev CA") bleiben nach dem
+  # `source` in stack-up, stack-down und run-e2e genau ein Wort.
   local key
   for key in "${secret_keys[@]}"; do
-    printf '%s=%s\n' "${key}" "${secret_values[${key}]}"
+    printf '%s=%q\n' "${key}" "${secret_values[${key}]}"
   done >"${SECRETS_FILE}"
   chmod 600 "${SECRETS_FILE}"
   printf 'Lokale Konfiguration erzeugt: %s (chmod 600)\n' "${SECRETS_FILE}"
