@@ -34,6 +34,9 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 - [design-auth.md](design-auth.md) — Feinkonzept zu
   Authentifizierung, Rollen, per-User-Historie und
   Telemetrie (`TASK-33.6`).
+- [fine-concept-auth.md](fine-concept-auth.md) —
+  Feinkonzept fuer Compose, IdP, TLS und `nginx` zu
+  `M11` (`TASK-33.7`).
 
 ## Dokumentationspaket M10 (AC4)
 
