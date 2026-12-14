@@ -194,7 +194,6 @@ init_local_secrets() {
     STEP_CA_NAME
     STEP_CA_URL
     STEP_CA_PROVISIONER
-    STEP_CA_PROVISIONER_PASSWORD
     STEP_CA_PASSWORD
     DB_MIGRATOR_USER
     DB_MIGRATOR_PASSWORD
@@ -247,7 +246,8 @@ init_local_secrets() {
   secret_values[STEP_CA_NAME]="Rechner Dev CA"
   secret_values[STEP_CA_URL]="https://step-ca:9000"
   secret_values[STEP_CA_PROVISIONER]="rechner-jwk"
-  secret_values[STEP_CA_PROVISIONER_PASSWORD]="$(random_hex)"
+  # Ein Passwort fuer CA-Passwortdatei, JWK-Provisioner, Leaf-Ausstellung
+  # und -Erneuerung. Kein zweiter Wert unter anderem Namen.
   secret_values[STEP_CA_PASSWORD]="$(random_hex)"
   secret_values[DB_MIGRATOR_USER]="migrator"
   secret_values[DB_MIGRATOR_PASSWORD]="$(random_hex)"
@@ -378,6 +378,15 @@ if [[ -z "${OIDC_COLLECTOR_CLIENT_SECRET:-}" && -n "${OIDC_CLIENT_SECRET_COLLECT
   export OIDC_COLLECTOR_CLIENT_SECRET="${OIDC_CLIENT_SECRET_COLLECTOR}"
 fi
 
+# Einmalige Migration des CA-Passworts: Fruehere Versionen fuehrten mit
+# STEP_CA_PROVISIONER_PASSWORD einen zweiten Wert. Gueltig ist allein
+# STEP_CA_PASSWORD - fuer CA-Init, Leaf-Ausstellung und -Erneuerung. Ein alter
+# Eintrag wird verworfen, damit niemand einem toten Wert vertraut.
+if [[ -n "${STEP_CA_PROVISIONER_PASSWORD:-}" ]]; then
+  printf 'WARNUNG: STEP_CA_PROVISIONER_PASSWORD ist veraltet und wird ignoriert; es gilt STEP_CA_PASSWORD.\n' >&2
+  unset STEP_CA_PROVISIONER_PASSWORD
+fi
+
 # Pflichtschluessel: LOOPBACK_BIND und WEBUI_PORT braucht das Skript selbst
 # (Loopback-Guard, Health-URL); alle uebrigen sind die ${VAR:?}-Variablen aus
 # podman-compose.yml.
@@ -403,7 +412,6 @@ required_keys=(
   SESSION_SECRET
   STEP_CA_URL
   STEP_CA_PROVISIONER
-  STEP_CA_PROVISIONER_PASSWORD
   STEP_CA_PASSWORD
   DB_MIGRATOR_USER
   DB_MIGRATOR_PASSWORD
@@ -562,10 +570,13 @@ printf 'Verteile CA-Root und stelle Rauthy-Leaf aus ...\n'
 # unangetastet; es gibt keine zusaetzliche Capability und keine
 # Volume-Loeschung.
 #
-# STEP_CA_PROVISIONER_PASSWORD geht ueber stdin statt als `-e NAME=Wert` in
-# die Kommandozeile: ein expliziter Wert stuende sonst in der Prozessliste.
+# Das CA-Passwort geht ueber stdin statt als `-e NAME=Wert` in die
+# Kommandozeile: ein expliziter Wert stuende sonst in der Prozessliste. Es ist
+# dasselbe Passwort, mit dem das Image den Provisioner-JWK initialisiert hat
+# (DOCKER_STEPCA_INIT_PASSWORD in podman-compose.yml).
+leaf_error="$(mktemp)"
 # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
-if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
+if ! printf '%s' "${STEP_CA_PASSWORD}" |
   podman-compose "${compose_args[@]}" exec -T -u 1000 \
   -e STEP_CA_PROVISIONER="${STEP_CA_PROVISIONER}" step-ca bash -c '
     set -euo pipefail
@@ -585,11 +596,19 @@ if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
         --san rauthy --san localhost
       rm -f "${pw}"
     fi
-  '
+  ' 2>"${leaf_error}"
 then
-  printf 'FEHLER: CA-Verteilung oder Leaf-Ausstellung fehlgeschlagen. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
+  if grep -qE 'decrypt JWE|invalid password' "${leaf_error}"; then
+    printf 'FEHLER: Das step-ca-Volume wurde mit einem anderen Passwort initialisiert; STEP_CA_PASSWORD entschluesselt den Provisioner-Schluessel nicht.\n' >&2
+    printf 'Abhilfe: STEP_CA_PASSWORD auf das Init-Passwort setzen oder das Volume mit scripts/stack-down.sh --volumes verwerfen (loescht CA- und Datenbankdaten).\n' >&2
+  else
+    cat "${leaf_error}" >&2
+    printf 'FEHLER: CA-Verteilung oder Leaf-Ausstellung fehlgeschlagen. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
+  fi
+  rm -f "${leaf_error}"
   exit 1
 fi
+rm -f "${leaf_error}"
 
 # CA-Root in die Ziel-Volumes schreiben: nginx_certs/ca.crt ist die
 # Vertrauenswurzel fuer nginx->rauthy und die Leaf-Erneuerung der webui,

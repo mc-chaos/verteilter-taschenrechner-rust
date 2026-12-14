@@ -80,7 +80,9 @@ SESSION_SECRET=<SESSION_SECRET>
 STEP_CA_NAME=<STEP_CA_NAME>
 STEP_CA_URL=<STEP_CA_URL>
 STEP_CA_PROVISIONER=<STEP_CA_PROVISIONER>
-STEP_CA_PROVISIONER_PASSWORD=<STEP_CA_PROVISIONER_PASSWORD>
+# Ein einziges CA-Passwort: Es schuetzt die CA-Passwortdatei und den
+# JWK-Provisioner und entschluesselt damit Leaf-Ausstellung (stack-up.sh)
+# und -Erneuerung (webui). Es gibt bewusst keinen zweiten Passwortwert.
 STEP_CA_PASSWORD=<STEP_CA_PASSWORD>
 
 # Datenbankrollen: Migration (DDL), Frontend (lesen), Backend (schreiben).
