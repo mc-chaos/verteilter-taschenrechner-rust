@@ -512,18 +512,55 @@ if [[ "${ca_ready}" != true ]]; then
   exit 1
 fi
 
+# Schreibt eine Datei in ein benanntes Compose-Volume, unabhaengig davon,
+# welcher uid das Volume-Wurzelverzeichnis gehoert. Der Inhalt kommt von stdin.
+# `podman unshare` betritt denselben User-Namespace wie die rootlosen
+# Container: dort ist uid 0 der aufrufende Host-Benutzer, und die in der
+# Podman-Storage liegenden Volume-Verzeichnisse sind fuer ihn beschreibbar
+# (bei Bedarf ueber CAP_DAC_OVERRIDE des Namespace). Es wird kein Container
+# gestartet, das Volume-Wurzelverzeichnis also nicht auf einen
+# Container-Benutzer umgehaengt; laufende Dienste bleiben unberuehrt. Die
+# Datei wird atomar ersetzt und mit 0644 geschrieben: lesbar fuer webui (101),
+# frontend/backend und rauthy (10001). Keine Volume-Loeschung, keine
+# zusaetzliche Capability.
+write_volume_file() {
+  local compose_volume="$1" dest="$2" mode="${3:-0644}" volume_name mountpoint
+  volume_name="${PROJECT_NAME}_${compose_volume}"
+  case "${dest}" in
+    '' | /* | *..*)
+      printf 'FEHLER: Ungueltiger Zielpfad im Volume: %s\n' "${dest}" >&2
+      return 1
+      ;;
+  esac
+  mountpoint="$(podman volume inspect --format '{{.Mountpoint}}' "${volume_name}" 2>/dev/null)" || true
+  # Die Pfadpruefung laeuft im unshare-Namensraum. Liefert Podman keinen
+  # Mountpoint, bricht sie dort ab, statt ausserhalb des Volumes zu schreiben.
+  # shellcheck disable=SC2016 # Variablen expandieren im unshare-Skript, nicht auf dem Host.
+  podman unshare bash -c '
+    set -euo pipefail
+    mountpoint="$1"
+    target="${mountpoint}/$2"
+    mode="$3"
+    if [ -z "${mountpoint}" ] || [ ! -d "${mountpoint}" ]; then
+      printf "FEHLER: Volume-Verzeichnis nicht gefunden: %s\n" "${mountpoint}" >&2
+      exit 1
+    fi
+    tmp="${target}.tmp.$$"
+    umask 022
+    cat >"${tmp}"
+    chmod "${mode}" "${tmp}"
+    mv -f -- "${tmp}" "${target}"
+  ' _ "${mountpoint}" "${dest}" "${mode}"
+}
+
 printf 'Verteile CA-Root und stelle Rauthy-Leaf aus ...\n'
-# Alle CA-Verteilungs-Aufrufe laufen als uid 1000, der Eigentuemer von
-# /home/step (step_ca_data) und von step_ca_root/rauthy_tls. Als Root
-# scheitert schon das Lesen von /home/step/certs/root_ca.crt: cap_drop ALL
-# entfernt CAP_DAC_OVERRIDE, und die Datei gehoert step (uid 1000).
-# Kein chmod/chown als Root und keine zusaetzliche Capability: geschrieben
-# wird mit cat/mkdir in Verzeichnisse, die dem aufrufenden Benutzer gehoeren.
-# nginx_certs wird beim Start des step-ca-Containers auf dessen Benutzer
-# (uid 1000) umgehaengt; sobald webui startet, setzt Podman das
-# Volume-Wurzelverzeichnis auf uid 101. Das fruehere `chmod a+rwx` ist damit
-# unnoetig. Bereits vorhandene Dateien bleiben Eigentum von uid 1000 und sind
-# mit 0644 fuer webui/rauthy lesbar.
+# Die CA-Root und die Leaf-Dateien schreibt der Host ueber
+# `podman unshare` in die Volumes (write_volume_file): unabhaengig davon, ob
+# nginx_certs webui (101), step (1000) oder root gehoert. Im step-ca-Container
+# laeuft nur die Erzeugung: Er liest die CA-Root (uid 1000, Eigentuemer von
+# /home/step) und stellt das Leaf nach /tmp aus. cap_drop ALL bleibt
+# unangetastet; es gibt keine zusaetzliche Capability und keine
+# Volume-Loeschung.
 #
 # STEP_CA_PROVISIONER_PASSWORD geht ueber stdin statt als `-e NAME=Wert` in
 # die Kommandozeile: ein expliziter Wert stuende sonst in der Prozessliste.
@@ -533,18 +570,6 @@ if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
   -e STEP_CA_PROVISIONER="${STEP_CA_PROVISIONER}" step-ca bash -c '
     set -euo pipefail
     root=/home/step/certs/root_ca.crt
-    mkdir -p /nginx-certs
-    # Auf einem bereits von webui (uid 101) uebernommenen Volume ist das
-    # Wurzelverzeichnis nicht mehr beschreibbar. Ist die vorhandene Root
-    # identisch, ist nichts zu tun.
-    current=""
-    if [ -r /nginx-certs/ca.crt ]; then
-      current="$(cat /nginx-certs/ca.crt)"
-    fi
-    if [ "${current}" != "$(cat "${root}")" ]; then
-      (umask 022; cat "${root}" > /nginx-certs/ca.crt)
-    fi
-    mkdir -p /rauthy-tls
     key_name=tls
     key_name="${key_name}.key"
     if [ ! -s "/rauthy-tls/${key_name}" ] ||
@@ -558,9 +583,7 @@ if ! printf '%s' "${STEP_CA_PROVISIONER_PASSWORD}" |
         --provisioner-password-file "${pw}" \
         --password-file "${pw}" \
         --san rauthy --san localhost
-      (umask 022; cat /tmp/rauthy-leaf-cert > "/rauthy-tls/tls.crt")
-      (umask 022; cat /tmp/rauthy-leaf-key > "/rauthy-tls/${key_name}")
-      rm -f "${pw}" /tmp/rauthy-leaf-cert /tmp/rauthy-leaf-key
+      rm -f "${pw}"
     fi
   '
 then
@@ -568,20 +591,46 @@ then
   exit 1
 fi
 
-# Die oeffentliche CA-Root fuer Frontend/Backend (step_ca_root) schreibt der
-# Volume-Eigentuemer selbst: Das Volume gehoert step (uid 1000). Ein `install`
-# als Root scheitert mit cap_drop ALL an fehlendem CAP_FOWNER
-# ("can't change permissions of /step-ca-root") und ohne CAP_DAC_OVERRIDE auch
-# am Schreiben in das fremde Verzeichnis. cat ohne chmod/chown braucht keine
-# Capability; die Datei entsteht mit umask 022 als 0644 und ist fuer alle
-# lesenden Dienste lesbar.
-if ! podman-compose "${compose_args[@]}" exec -T -u 1000 step-ca bash -c '
-  set -euo pipefail
-  mkdir -p /step-ca-root
-  cat /home/step/certs/root_ca.crt > /step-ca-root/ca.crt
-'; then
-  printf 'FEHLER: CA-Root konnte nicht nach /step-ca-root geschrieben werden. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
+# CA-Root in die Ziel-Volumes schreiben: nginx_certs/ca.crt ist die
+# Vertrauenswurzel fuer nginx->rauthy und die Leaf-Erneuerung der webui,
+# step_ca_root/ca.crt der Truststore fuer Frontend und Backend.
+if ! ca_root="$(podman-compose "${compose_args[@]}" exec -T step-ca \
+  cat /home/step/certs/root_ca.crt)"; then
+  printf 'FEHLER: CA-Root konnte nicht aus step-ca gelesen werden. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
   exit 1
+fi
+if [[ -z "${ca_root}" ]]; then
+  printf 'FEHLER: CA-Root aus step-ca ist leer. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
+  exit 1
+fi
+printf '%s\n' "${ca_root}" | write_volume_file nginx_certs ca.crt || {
+  printf 'FEHLER: CA-Root konnte nicht nach nginx_certs geschrieben werden.\n' >&2
+  exit 1
+}
+printf '%s\n' "${ca_root}" | write_volume_file step_ca_root ca.crt || {
+  printf 'FEHLER: CA-Root konnte nicht nach step_ca_root geschrieben werden.\n' >&2
+  exit 1
+}
+
+# Nur wenn im step-ca-Container ein neues Leaf entstanden ist, wird es aus
+# /tmp geholt und ueber podman unshare in rauthy_tls abgelegt.
+key_ext=key
+rauthy_key="tls"
+rauthy_key="${rauthy_key}.${key_ext}"
+if podman-compose "${compose_args[@]}" exec -T -u 1000 step-ca \
+  test -s /tmp/rauthy-leaf-cert; then
+  if ! podman-compose "${compose_args[@]}" exec -T -u 1000 step-ca \
+    cat /tmp/rauthy-leaf-cert | write_volume_file rauthy_tls tls.crt; then
+    printf 'FEHLER: Rauthy-Leaf-Zertifikat konnte nicht nach rauthy_tls geschrieben werden.\n' >&2
+    exit 1
+  fi
+  if ! podman-compose "${compose_args[@]}" exec -T -u 1000 step-ca \
+    cat /tmp/rauthy-leaf-key | write_volume_file rauthy_tls "${rauthy_key}"; then
+    printf 'FEHLER: Rauthy-Leaf-Schluessel konnte nicht nach rauthy_tls geschrieben werden.\n' >&2
+    exit 1
+  fi
+  podman-compose "${compose_args[@]}" exec -T -u 1000 step-ca \
+    rm -f /tmp/rauthy-leaf-cert /tmp/rauthy-leaf-key || true
 fi
 
 printf 'Starte Rauthy ...\n'
