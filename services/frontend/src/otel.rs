@@ -61,8 +61,12 @@ impl OtelGateway {
         signal: Signal,
         content_type: &str,
         body: &[u8],
+        authorization: Option<&str>,
     ) -> Result<u16, ForwardError> {
-        let result = self.forwarder.forward(signal, content_type, body).await;
+        let result = self
+            .forwarder
+            .forward_with_authorization(signal, content_type, body, authorization)
+            .await;
         // Nur eine 2xx-Antwort des Collectors ist eine Annahme. Ein 4xx (oder
         // jeder andere Nicht-2xx-Status) ist eine Abweisung und zählt nie als
         // accepted; er landet im Fehlerzähler und wird an den Aufrufer
@@ -91,18 +95,31 @@ impl OtelGateway {
 pub struct HttpOtelForwarder {
     client: reqwest::Client,
     otlp_http_addr: String,
+    collector_token: Option<String>,
 }
 
 impl HttpOtelForwarder {
     /// Erzeugt einen Forwarder für einen Collector-HTTP-Endpunkt.
     pub fn new(otlp_http_addr: String) -> Result<Self, ForwardError> {
-        let client = reqwest::Client::builder().build().map_err(|err| {
-            ForwardError::new(format!("OTLP-Client konnte nicht erstellt werden: {err}"))
-        })?;
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|err| {
+                ForwardError::new(format!("OTLP-Client konnte nicht erstellt werden: {err}"))
+            })?;
         Ok(Self {
             client,
             otlp_http_addr,
+            collector_token: None,
         })
+    }
+
+    /// Hinterlegt einen Collector-Token, der ohne Aufrufer-Header als
+    /// `Bearer` gesendet wird.
+    pub fn with_collector_token(mut self, token: impl Into<String>) -> Self {
+        self.collector_token = Some(token.into());
+        self
     }
 
     /// Collector-Pfad eines Signals.
@@ -123,11 +140,33 @@ impl OtelForwarder for HttpOtelForwarder {
         content_type: &str,
         body: &[u8],
     ) -> Result<u16, ForwardError> {
+        self.forward_with_authorization(signal, content_type, body, None)
+            .await
+    }
+
+    /// Reicht den `Authorization`-Header durch; ohne Aufrufer-Header wird der
+    /// hinterlegte Collector-Token als `Bearer` gesetzt.
+    async fn forward_with_authorization(
+        &self,
+        signal: Signal,
+        content_type: &str,
+        body: &[u8],
+        authorization: Option<&str>,
+    ) -> Result<u16, ForwardError> {
         let url = format!("{}{}", self.otlp_http_addr, Self::path_for(signal));
-        let response = self
+        let authorization = authorization.map(str::to_string).or_else(|| {
+            self.collector_token
+                .as_ref()
+                .map(|token| format!("Bearer {token}"))
+        });
+        let mut request = self
             .client
             .post(url)
-            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .header(reqwest::header::CONTENT_TYPE, content_type);
+        if let Some(authorization) = authorization {
+            request = request.header(reqwest::header::AUTHORIZATION, authorization);
+        }
+        let response = request
             .body(body.to_vec())
             .send()
             .await

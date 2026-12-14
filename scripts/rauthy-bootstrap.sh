@@ -87,6 +87,16 @@ set -a
 source "${SECRETS_FILE}"
 set +a
 
+# Einmalige Migration der Collector-Credential-Namen aus M11-Vorversionen.
+if [[ -z "${OIDC_COLLECTOR_CLIENT_ID:-}" && -n "${OIDC_CLIENT_ID_COLLECTOR:-}" ]]; then
+  printf '[rauthy-bootstrap] WARNUNG: OIDC_CLIENT_ID_COLLECTOR ist veraltet; nutze OIDC_COLLECTOR_CLIENT_ID.\n' >&2
+  OIDC_COLLECTOR_CLIENT_ID="${OIDC_CLIENT_ID_COLLECTOR}"
+fi
+if [[ -z "${OIDC_COLLECTOR_CLIENT_SECRET:-}" && -n "${OIDC_CLIENT_SECRET_COLLECTOR:-}" ]]; then
+  printf '[rauthy-bootstrap] WARNUNG: OIDC_CLIENT_SECRET_COLLECTOR ist veraltet; nutze OIDC_COLLECTOR_CLIENT_SECRET.\n' >&2
+  OIDC_COLLECTOR_CLIENT_SECRET="${OIDC_CLIENT_SECRET_COLLECTOR}"
+fi
+
 require_env() {
   local name
   for name in "$@"; do
@@ -103,7 +113,7 @@ require_env \
   OIDC_CLIENT_ID_BFF \
   OIDC_CLIENT_ID_BACKEND \
   OIDC_CLIENT_ID_OPERATOR \
-  OIDC_CLIENT_ID_COLLECTOR \
+  OIDC_COLLECTOR_CLIENT_ID \
   OIDC_AUDIENCE_BACKEND \
   OIDC_AUDIENCE_COLLECTOR
 
@@ -280,7 +290,7 @@ operator_body="$(client_common | jq -c \
 
 # Collector: client_credentials mit Audience otlp-collector.
 collector_body="$(client_common | jq -c \
-  --arg id "${OIDC_CLIENT_ID_COLLECTOR}" \
+  --arg id "${OIDC_COLLECTOR_CLIENT_ID}" \
   --arg aud "${OIDC_AUDIENCE_COLLECTOR}" \
   '. + {
     id: $id, name: "OTLP-Collector",
@@ -293,7 +303,7 @@ collector_body="$(client_common | jq -c \
 ensure_client "${OIDC_CLIENT_ID_BFF}" "${bff_body}"
 ensure_client "${OIDC_CLIENT_ID_BACKEND}" "${backend_body}"
 ensure_client "${OIDC_CLIENT_ID_OPERATOR}" "${operator_body}"
-ensure_client "${OIDC_CLIENT_ID_COLLECTOR}" "${collector_body}"
+ensure_client "${OIDC_COLLECTOR_CLIENT_ID}" "${collector_body}"
 
 warn "Client-Secrets und Nutzer-Passwoerter legt Rauthy selbst fest beziehungsweise
 sie sind in den Quellen offen (docs/fine-concept-auth.md Abschnitt 3.2); sie

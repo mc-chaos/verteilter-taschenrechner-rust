@@ -239,4 +239,19 @@ pub trait OtelForwarder: Send + Sync {
         content_type: &str,
         body: &[u8],
     ) -> Result<u16, ForwardError>;
+
+    /// Leitet ein Signal mit dem `Authorization`-Header des Aufrufers weiter.
+    ///
+    /// Die Standardimplementierung ignoriert den Header; der HTTP-Forwarder
+    /// reicht ihn an den Collector durch (nginx tut dasselbe).
+    async fn forward_with_authorization(
+        &self,
+        signal: Signal,
+        content_type: &str,
+        body: &[u8],
+        authorization: Option<&str>,
+    ) -> Result<u16, ForwardError> {
+        let _ = authorization;
+        self.forward(signal, content_type, body).await
+    }
 }

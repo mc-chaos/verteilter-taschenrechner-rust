@@ -37,6 +37,8 @@ pub const DEFAULT_NAME_CLAIM: &str = "preferred_username";
 pub const DEFAULT_JWKS_TTL_SECS: u64 = 300;
 /// Mindestabstand zwischen zwei JWKS-Neuladungen bei unbekanntem `kid`.
 const MIN_REFRESH_INTERVAL: Duration = Duration::from_secs(10);
+/// Connect-/Read-Timeout des JWKS-HTTP-Clients.
+const JWKS_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Konfiguration der Token-Validierung.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,7 +197,9 @@ impl JwksCache {
         ttl: Duration,
         ca_cert_path: Option<&str>,
     ) -> Result<Self, AuthError> {
-        let mut builder = reqwest::Client::builder();
+        let mut builder = reqwest::Client::builder()
+            .connect_timeout(JWKS_HTTP_TIMEOUT)
+            .timeout(JWKS_HTTP_TIMEOUT);
         if let Some(path) = ca_cert_path {
             let pem = std::fs::read(path).map_err(|err| {
                 AuthError::new(format!(
@@ -402,6 +406,71 @@ fn is_asymmetric(algorithm: Algorithm) -> bool {
             | Algorithm::ES384
             | Algorithm::EdDSA
     )
+}
+
+/// Holt einen Token für den OTLP-Collector per `client_credentials`.
+///
+/// Die Audience ist `otlp-collector` (ADR-002 Entscheidung 5/6). Der Token
+/// geht als Bearer an den OTLP-Export.
+pub async fn collector_token(
+    token_url: &str,
+    client_id: &str,
+    client_secret: Option<&str>,
+    audience: &str,
+    ca_cert_path: Option<&str>,
+) -> Result<String, AuthError> {
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(JWKS_HTTP_TIMEOUT)
+        .timeout(JWKS_HTTP_TIMEOUT);
+    if let Some(path) = ca_cert_path {
+        let pem = std::fs::read(path).map_err(|err| {
+            AuthError::new(format!(
+                "CA-Zertifikat '{path}' konnte nicht gelesen werden: {err}"
+            ))
+        })?;
+        let certificate = reqwest::Certificate::from_pem(&pem).map_err(|err| {
+            AuthError::new(format!(
+                "CA-Zertifikat '{path}' ist kein gültiges PEM: {err}"
+            ))
+        })?;
+        builder = builder.add_root_certificate(certificate);
+    }
+    let client = builder.build().map_err(|err| {
+        AuthError::new(format!("HTTP-Client konnte nicht erstellt werden: {err}"))
+    })?;
+    let mut form = vec![
+        ("grant_type", "client_credentials"),
+        ("audience", audience),
+        ("client_id", client_id),
+    ];
+    if let Some(secret) = client_secret {
+        form.push(("client_secret", secret));
+    }
+    let response = client
+        .post(token_url)
+        .form(&form)
+        .send()
+        .await
+        .map_err(|err| AuthError::new(format!("IdP nicht erreichbar: {err}")))?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|err| AuthError::new(format!("IdP-Antwort konnte nicht gelesen werden: {err}")))?;
+    if !status.is_success() {
+        return Err(AuthError::new(format!(
+            "IdP antwortet mit Status {status} beim Collector-Token."
+        )));
+    }
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|err| AuthError::new(format!("IdP-Antwort ist kein gültiges JSON: {err}")))?;
+    value
+        .get("access_token")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| AuthError::new("Die IdP-Antwort enthält kein access_token."))
 }
 
 /// Liest das Bearer-Token aus dem `Authorization`-Header.

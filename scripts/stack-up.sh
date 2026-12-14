@@ -115,6 +115,26 @@ random_base64_32() {
   fi
 }
 
+# Prueft ENC_KEYS/ENC_KEY_ACTIVE gegen das Format von Rauthy 0.38.3:
+# genau ein Eintrag "<key_id>/<32-Byte-Schluessel als Standard-Base64>",
+# key_id aus ^[a-zA-Z0-9:_-]{2,20}$, aktiv ist dieselbe key_id. Gibt keine
+# Werte aus.
+enc_keyring_valid() {
+  local keys="${1:-}" active="${2:-}" entry id key
+  local -a entries=()
+  [[ -n "${keys}" && -n "${active}" ]] || return 1
+  read -r -a entries <<<"${keys}"
+  ((${#entries[@]} == 1)) || return 1
+  entry="${entries[0]}"
+  [[ "${entry}" == */* ]] || return 1
+  id="${entry%%/*}"
+  key="${entry#*/}"
+  [[ "${id}" =~ ^[A-Za-z0-9:_-]{2,20}$ ]] || return 1
+  # 32 Byte Standard-Base64 sind immer 44 Zeichen mit genau einem '='.
+  [[ "${key}" =~ ^[A-Za-z0-9+/]{43}=$ ]] || return 1
+  [[ "${id}" == "${active}" ]]
+}
+
 resolve_loopback() {
   local resolved=""
   if command -v getent >/dev/null 2>&1; then
@@ -152,7 +172,6 @@ init_local_secrets() {
     OIDC_ISSUER
     RAUTHY_PUB_URL
     RAUTHY_INTERNAL_URL
-    OIDC_JWKS_URL
     ENC_KEYS
     ENC_KEY_ACTIVE
     HQL_SECRET_RAFT
@@ -169,8 +188,8 @@ init_local_secrets() {
     OIDC_CLIENT_SECRET_BACKEND
     OIDC_CLIENT_ID_OPERATOR
     OIDC_CLIENT_SECRET_OPERATOR
-    OIDC_CLIENT_ID_COLLECTOR
-    OIDC_CLIENT_SECRET_COLLECTOR
+    OIDC_COLLECTOR_CLIENT_ID
+    OIDC_COLLECTOR_CLIENT_SECRET # Collector-Client (aud=otlp-collector)
     SESSION_SECRET
     STEP_CA_NAME
     STEP_CA_URL
@@ -202,7 +221,6 @@ init_local_secrets() {
   # Issuer selbst; WEBUI_PORT bleibt der einzige Port, der sich aendert.
   secret_values[RAUTHY_PUB_URL]="${RAUTHY_PUB_URL:-localhost:${webui_port}}"
   secret_values[RAUTHY_INTERNAL_URL]="${RAUTHY_INTERNAL_URL:-https://rauthy:8443}"
-  secret_values[OIDC_JWKS_URL]="${OIDC_JWKS_URL:-${oidc_issuer}jwks}"
   secret_values[ENC_KEYS]="${ENC_KEYS:-${enc_key_id}/${enc_key}}"
   secret_values[ENC_KEY_ACTIVE]="${ENC_KEY_ACTIVE:-${enc_key_id}}"
   secret_values[HQL_SECRET_RAFT]="${HQL_SECRET_RAFT:-$(random_hex)}"
@@ -219,8 +237,8 @@ init_local_secrets() {
   secret_values[OIDC_CLIENT_SECRET_BACKEND]="$(random_hex)"
   secret_values[OIDC_CLIENT_ID_OPERATOR]="operator"
   secret_values[OIDC_CLIENT_SECRET_OPERATOR]="$(random_hex)"
-  secret_values[OIDC_CLIENT_ID_COLLECTOR]="collector"
-  secret_values[OIDC_CLIENT_SECRET_COLLECTOR]="$(random_hex)"
+  secret_values[OIDC_COLLECTOR_CLIENT_ID]="collector"
+  secret_values[OIDC_COLLECTOR_CLIENT_SECRET]="$(random_hex)"
   secret_values[SESSION_SECRET]="$(random_hex)"
   secret_values[STEP_CA_NAME]="Rechner Dev CA"
   secret_values[STEP_CA_URL]="https://step-ca:9000"
@@ -244,6 +262,28 @@ init_local_secrets() {
   if [[ -f "${SECRETS_FILE}" ]] && ! grep -q '<' "${SECRETS_FILE}"; then
     # Bestandsdatei: nur fehlende Schluessel ergaenzen. Vorhandene Werte -
     # auch ein exportierter Issuer oder Port - bleiben unangetastet.
+    #
+    # Ausnahme: Eine ungueltige ENC_KEYS/ENC_KEY_ACTIVE-Kombination laesst
+    # Rauthy in einen Crash-Loop laufen. Sie wird hier erneuert, ohne einen
+    # Wert auszugeben; die uebrigen Zeilen bleiben unveraendert.
+    local -a existing_enc=()
+    mapfile -d '' -t existing_enc < <(
+      set +u
+      # shellcheck source=/dev/null
+      source "${SECRETS_FILE}" >/dev/null 2>&1
+      printf '%s\0%s\0' "${ENC_KEYS:-}" "${ENC_KEY_ACTIVE:-}"
+    )
+    if [[ -n "${existing_enc[0]:-}${existing_enc[1]:-}" ]] &&
+      ! enc_keyring_valid "${existing_enc[0]:-}" "${existing_enc[1]:-}"; then
+      local enc_tmp="${SECRETS_FILE}.tmp.$$"
+      printf 'WARNUNG: ENC_KEYS/ENC_KEY_ACTIVE in %s sind ungueltig; sie werden neu erzeugt.\n' \
+        "${SECRETS_FILE}" >&2
+      grep -vE '^ENC_(KEYS|KEY_ACTIVE)=' "${SECRETS_FILE}" >"${enc_tmp}" || true
+      printf 'ENC_KEYS=%q\nENC_KEY_ACTIVE=%q\n' \
+        "${enc_key_id}/${enc_key}" "${enc_key_id}" >>"${enc_tmp}"
+      mv "${enc_tmp}" "${SECRETS_FILE}"
+      chmod 600 "${SECRETS_FILE}"
+    fi
     if [[ -s "${SECRETS_FILE}" ]] && [[ -n "$(tail -c1 "${SECRETS_FILE}")" ]]; then
       printf '\n' >>"${SECRETS_FILE}"
     fi
@@ -313,6 +353,19 @@ fi
 
 load_secrets
 
+# Einmalige Migration der Collector-Credential-Namen aus M11-Vorversionen.
+# Compose nutzt genau einen Namen (OIDC_COLLECTOR_CLIENT_ID/_SECRET); alte
+# Laufzeitdateien werden hier mit Warnung weitergelesen, bis sie umbenannt
+# sind.
+if [[ -z "${OIDC_COLLECTOR_CLIENT_ID:-}" && -n "${OIDC_CLIENT_ID_COLLECTOR:-}" ]]; then
+  printf 'WARNUNG: OIDC_CLIENT_ID_COLLECTOR ist veraltet; bitte auf OIDC_COLLECTOR_CLIENT_ID umbenennen.\n' >&2
+  export OIDC_COLLECTOR_CLIENT_ID="${OIDC_CLIENT_ID_COLLECTOR}"
+fi
+if [[ -z "${OIDC_COLLECTOR_CLIENT_SECRET:-}" && -n "${OIDC_CLIENT_SECRET_COLLECTOR:-}" ]]; then
+  printf 'WARNUNG: OIDC_CLIENT_SECRET_COLLECTOR ist veraltet; bitte auf OIDC_COLLECTOR_CLIENT_SECRET umbenennen.\n' >&2
+  export OIDC_COLLECTOR_CLIENT_SECRET="${OIDC_CLIENT_SECRET_COLLECTOR}"
+fi
+
 # Pflichtschluessel: LOOPBACK_BIND und WEBUI_PORT braucht das Skript selbst
 # (Loopback-Guard, Health-URL); alle uebrigen sind die ${VAR:?}-Variablen aus
 # podman-compose.yml.
@@ -326,7 +379,6 @@ required_keys=(
   OTEL_MONITOR_PASSWORD
   REDIS_PASSWORD
   OIDC_ISSUER
-  OIDC_JWKS_URL
   OIDC_AUDIENCE_FRONTEND
   OIDC_AUDIENCE_BACKEND
   OIDC_AUDIENCE_COLLECTOR
@@ -334,8 +386,8 @@ required_keys=(
   OIDC_CLIENT_SECRET_BFF
   OIDC_CLIENT_ID_BACKEND
   OIDC_CLIENT_SECRET_BACKEND
-  OIDC_CLIENT_ID_COLLECTOR
-  OIDC_CLIENT_SECRET_COLLECTOR
+  OIDC_COLLECTOR_CLIENT_ID
+  OIDC_COLLECTOR_CLIENT_SECRET # Collector-Client (aud=otlp-collector)
   SESSION_SECRET
   STEP_CA_URL
   STEP_CA_PROVISIONER
@@ -423,6 +475,132 @@ podman-compose "${compose_args[@]}" exec -T db \
   bash /docker-entrypoint-initdb.d/01-init.sh
 podman-compose "${compose_args[@]}" exec -T db \
   bash /docker-entrypoint-initdb.d/02-roles.sh
+
+# Phase 2b: Auth-Kette schliessen. step-ca zuerst starten, dann die
+# oeffentliche CA-Root verteilen und Rauthy ein Leaf ausstellen, bevor Rauthy
+# startet. nginx_certs/ca.crt ist zugleich die Vertrauenswurzel fuer
+# nginx->rauthy und die Root fuer die Leaf-Erneuerung der webui.
+printf 'Starte step-ca ...\n'
+podman-compose "${compose_args[@]}" up -d --build step-ca
+
+ca_ready=false
+deadline=$((SECONDS + DB_READY_TIMEOUT))
+while ((SECONDS < deadline)); do
+  if podman-compose "${compose_args[@]}" exec -T step-ca \
+    test -s /home/step/certs/root_ca.crt >/dev/null 2>&1; then
+    ca_ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "${ca_ready}" != true ]]; then
+  printf 'FEHLER: step-ca-Root wurde innerhalb von %s s nicht bereit.\n' \
+    "${DB_READY_TIMEOUT}" >&2
+  podman-compose "${compose_args[@]}" logs --tail=60 step-ca >&2 || true
+  exit 1
+fi
+
+printf 'Verteile CA-Root und stelle Rauthy-Leaf aus ...\n'
+# shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
+if ! podman-compose "${compose_args[@]}" exec -T -u 0 \
+  -e STEP_CA_PROVISIONER -e STEP_CA_PROVISIONER_PASSWORD step-ca bash -c '
+    set -euo pipefail
+    root=/home/step/certs/root_ca.crt
+    install -d -m 0755 /nginx-certs /step-ca-root
+    install -m 0644 "${root}" /nginx-certs/ca.crt
+    install -m 0644 "${root}" /step-ca-root/ca.crt
+    # webui laeuft als uid 101 und schreibt dort tls.crt/tls.key.
+    chmod a+rwx /nginx-certs
+    mkdir -p /rauthy-tls
+    key_name=tls
+    key_name="${key_name}.key"
+    if [ ! -s "/rauthy-tls/${key_name}" ] ||
+      step certificate needs-renewal --expires-in 2h "/rauthy-tls/${key_name}"; then
+      pw="$(mktemp /tmp/rauthy-pw.XXXXXX)"
+      printf "%s" "${STEP_CA_PROVISIONER_PASSWORD}" >"${pw}"
+      step ca certificate rauthy /tmp/rauthy-leaf-cert /tmp/rauthy-leaf-key \
+        --ca-url https://localhost:9000 \
+        --root "${root}" \
+        --provisioner "${STEP_CA_PROVISIONER}" \
+        --provisioner-password-file "${pw}" \
+        --password-file "${pw}" \
+        --san rauthy --san localhost
+      install -m 0644 /tmp/rauthy-leaf-cert "/rauthy-tls/tls.crt"
+      install -m 0644 /tmp/rauthy-leaf-key "/rauthy-tls/${key_name}"
+      rm -f "${pw}" /tmp/rauthy-leaf-cert /tmp/rauthy-leaf-key
+    fi
+  '
+then
+  printf 'FEHLER: CA-Verteilung oder Leaf-Ausstellung fehlgeschlagen. Bei Alt-Volumes ggf. scripts/stack-down.sh --volumes ausfuehren.\n' >&2
+  exit 1
+fi
+
+printf 'Starte Rauthy ...\n'
+podman-compose "${compose_args[@]}" up -d rauthy
+
+# Auf die OIDC-Discovery warten, bevor migrate startet. Der Aufruf laeuft im
+# frontend-Image (curl + CA-Root) im auth_net; vom Host ist Rauthy bewusst
+# nicht erreichbar.
+rauthy_ready=false
+deadline=$((SECONDS + DB_READY_TIMEOUT))
+while ((SECONDS < deadline)); do
+  # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
+  if podman-compose "${compose_args[@]}" run --rm -T --no-deps --build \
+    -e RAUTHY_INTERNAL_URL --entrypoint sh frontend -c '
+      curl --silent --show-error --fail --max-time 2 \
+        --cacert "${OIDC_CA_CERT_PATH}" \
+        "${RAUTHY_INTERNAL_URL}/auth/v1/.well-known/openid-configuration" >/dev/null
+    ' >/dev/null 2>&1; then
+    rauthy_ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ "${rauthy_ready}" != true ]]; then
+  printf 'FEHLER: Rauthy wurde innerhalb von %s s nicht bereit.\n' \
+    "${DB_READY_TIMEOUT}" >&2
+  podman-compose "${compose_args[@]}" logs --tail=60 rauthy >&2 || true
+  exit 1
+fi
+
+# Phase 2c: Admin-Sub fuer V2. Liegt ein Admin-API-Key vor, wird der Sub des
+# Admin-Kontos ueber die Rauthy-Admin-API gelesen und als app.admin_sub an
+# migrate gegeben. Ohne Key bleibt PGOPTIONS leer; V2 bricht bei Alt-Daten
+# mit einer klaren Meldung ab (kein stiller Fallback).
+admin_sub="${ADMIN_SUB:-}"
+if [[ -z "${admin_sub}" && -n "${RAUTHY_BOOTSTRAP_API_KEY:-}" ]]; then
+  printf 'Ermittle Admin-Sub ueber die Rauthy-Admin-API ...\n'
+  # shellcheck disable=SC2016 # Variablen expandieren im Container, nicht auf dem Host.
+  admin_users="$(podman-compose "${compose_args[@]}" run --rm -T --no-deps \
+    -e RAUTHY_BOOTSTRAP_API_KEY -e RAUTHY_INTERNAL_URL \
+    --entrypoint sh frontend -c '
+      curl --silent --show-error --fail --max-time 10 \
+        --cacert "${OIDC_CA_CERT_PATH}" \
+        -H "Authorization: API-Key ${RAUTHY_BOOTSTRAP_API_KEY}" \
+        "${RAUTHY_INTERNAL_URL}/auth/v1/users"
+    ' 2>/dev/null)" || admin_users=""
+  if [[ -n "${admin_users}" ]]; then
+    admin_sub="$(printf '%s' "${admin_users}" |
+      RAUTHY_ADMIN_EMAIL="${RAUTHY_ADMIN_EMAIL:-}" python3 -c '
+import json, os, sys
+email = os.environ.get("RAUTHY_ADMIN_EMAIL", "").lower()
+users = json.load(sys.stdin)
+for user in users:
+    if (user.get("email") or "").lower() == email:
+        print(user.get("id") or user.get("sub") or user.get("uid") or "")
+        break
+' 2>/dev/null)" || admin_sub=""
+  fi
+  if [[ -z "${admin_sub}" ]]; then
+    printf 'FEHLER: Admin-Sub konnte nicht ermittelt werden (API-Key gueltig, Bootstrap gelaufen?).\n' >&2
+    printf 'Abhilfe: scripts/rauthy-bootstrap.sh ausfuehren, ADMIN_SUB in config/local-secrets.conf setzen oder RAUTHY_BOOTSTRAP_API_KEY bereitstellen.\n' >&2
+    exit 1
+  fi
+fi
+if [[ -n "${admin_sub}" ]]; then
+  export PGOPTIONS="-c app.admin_sub=${admin_sub}"
+  printf 'app.admin_sub fuer migrate gesetzt.\n'
+fi
 
 printf 'Starte restlichen Stack mit podman-compose (Projekt %s) ...\n' "${PROJECT_NAME}"
 podman-compose "${compose_args[@]}" up -d --build

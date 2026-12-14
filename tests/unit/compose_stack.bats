@@ -163,6 +163,21 @@ setup() {
     grep -qE '^<[A-Z0-9_]+>$' <<<"$value" \
       || { fail "env-template enthaelt einen echten Wert: $value"; return 1; }
   done <<<"$values"
+
+  # Der Collector-Client heisst OIDC_COLLECTOR_CLIENT_*; OIDC_JWKS_URL ist
+  # kein Template-Schluessel mehr (das Frontend nutzt die Introspektion).
+  grep -qE '^OIDC_COLLECTOR_CLIENT_ID=<OIDC_COLLECTOR_CLIENT_ID>$' \
+    "$ROOT/config/env-template" \
+    || { fail "env-template nennt OIDC_COLLECTOR_CLIENT_ID nicht"; return 1; }
+  grep -qE '^RAUTHY_INTERNAL_URL=<RAUTHY_INTERNAL_URL>$' "$ROOT/config/env-template" \
+    || { fail "env-template nennt RAUTHY_INTERNAL_URL nicht"; return 1; }
+  local retired
+  for retired in OIDC_JWKS_URL OIDC_CLIENT_ID_COLLECTOR OIDC_CLIENT_SECRET_COLLECTOR; do
+    if grep -qE "^${retired}=" "$ROOT/config/env-template"; then
+      fail "env-template enthaelt noch den alten Namen $retired"
+      return 1
+    fi
+  done
 }
 
 @test "AC7: Secrets kommen nur per environment-Interpolation aus der Startumgebung" {
@@ -191,19 +206,32 @@ setup() {
     "$(printf 'OIDC_AUDIENCE_COLLECTOR\nOIDC_ISSUER\nOTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nREDIS_PASSWORD')" \
     || return 1
   assert_compose_keys services.frontend.environment \
-    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE\nOIDC_BACKEND_CLIENT_ID\nOIDC_BACKEND_CLIENT_SECRET\nOIDC_CLIENT_ID\nOIDC_CLIENT_SECRET\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
+    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUDIENCE_FRONTEND\nOIDC_CA_CERT_PATH\nOIDC_CLIENT_ID_BFF\nOIDC_CLIENT_SECRET_BFF\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.backend.environment \
-    "$(printf 'OIDC_AUDIENCE\nOIDC_CLIENT_ID\nOIDC_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
+    "$(printf 'OIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_CA_CERT_PATH\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.webui.environment \
     "$(printf 'STEP_CA_PROVISIONER\nSTEP_CA_PROVISIONER_PASSWORD\nSTEP_CA_URL')" \
     || return 1
   assert_compose_keys services.migrate.environment \
-    "$(printf 'MIGRATIONS_DIR\ndatabase_url')" || return 1
+    "$(printf 'MIGRATIONS_DIR\nPGOPTIONS\ndatabase_url')" || return 1
   assert_compose_keys services.rauthy.environment \
-    "$(printf 'ENC_KEYS\nENC_KEY_ACTIVE\nHQL_NODE_ID\nHQL_SECRET_API\nHQL_SECRET_RAFT\nPUB_URL\nRP_ID\nRP_ORIGIN\nTLS_GENERATE_SELF_SIGNED')" || return 1
+    "$(printf 'ENC_KEYS\nENC_KEY_ACTIVE\nHQL_NODE_ID\nHQL_SECRET_API\nHQL_SECRET_RAFT\nPUB_URL\nRP_ID\nRP_ORIGIN\nTLS_CERT\nTLS_GENERATE_SELF_SIGNED\nTLS_KEY')" || return 1
   assert_compose_absent services.oteltui.environment || return 1
+
+  # Die alten Env-Namen sind ersetzt, nicht zusaetzlich vorhanden: Die
+  # Zielvertraege heissen OIDC_*_AUDIENCE_*, OIDC_*_CLIENT_ID_* und
+  # OIDC_COLLECTOR_CLIENT_*. OIDC_JWKS_URL existiert nur noch im Backend
+  # (interner Endpunkt); das Frontend nutzt den Introspektions-Endpunkt.
+  for key in OIDC_AUDIENCE OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
+    OIDC_CLIENT_ID_COLLECTOR OIDC_CLIENT_SECRET_COLLECTOR OIDC_JWKS_URL; do
+    assert_compose_absent "services.frontend.environment.$key" || return 1
+  done
+  for key in OIDC_AUDIENCE OIDC_CLIENT_ID OIDC_CLIENT_SECRET \
+    OIDC_CLIENT_ID_COLLECTOR OIDC_CLIENT_SECRET_COLLECTOR; do
+    assert_compose_absent "services.backend.environment.$key" || return 1
+  done
 
   # Secret-Schluessel werden ausschliesslich interpoliert, nie literal gesetzt.
   local pattern='^\$\{[A-Z0-9_]+:\?[^}]+\}$'
@@ -216,9 +244,13 @@ setup() {
   assert_compose_matches services.otel-collector.environment.REDIS_PASSWORD "$pattern" || return 1
   assert_compose_matches services.otel-collector.environment.OTEL_MONITOR_PASSWORD "$pattern" \
     || return 1
-  assert_compose_matches services.frontend.environment.OIDC_CLIENT_SECRET "$pattern" || return 1
+  assert_compose_matches services.frontend.environment.OIDC_CLIENT_SECRET_BFF "$pattern" \
+    || return 1
+  assert_compose_matches services.frontend.environment.OIDC_COLLECTOR_CLIENT_SECRET "$pattern" \
+    || return 1
   assert_compose_matches services.frontend.environment.SESSION_SECRET "$pattern" || return 1
-  assert_compose_matches services.backend.environment.OIDC_CLIENT_SECRET "$pattern" || return 1
+  assert_compose_matches services.backend.environment.OIDC_COLLECTOR_CLIENT_SECRET "$pattern" \
+    || return 1
   assert_compose_matches services.webui.environment.STEP_CA_PROVISIONER_PASSWORD "$pattern" \
     || return 1
   assert_compose_matches services.step-ca.environment.DOCKER_STEPCA_INIT_PASSWORD "$pattern" \
@@ -231,16 +263,51 @@ setup() {
   assert_compose_matches services.rauthy.environment.HQL_NODE_ID "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.RP_ID "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.RP_ORIGIN "$pattern" || return 1
-  # Nicht-geheimer Literal-Wert: Rauthy erzeugt ohne Zertifikate selbstsignierte TLS-Dateien.
-  assert_compose_value services.rauthy.environment.TLS_GENERATE_SELF_SIGNED "true" || return 1
-
-  # Verbindungs-URLs beziehen die Zugangsdaten nur per Interpolation.
-  assert_compose_matches services.frontend.environment.database_url '\$\{POSTGRES_PASSWORD' || return 1
-  assert_compose_matches services.frontend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
-  assert_compose_matches services.backend.environment.database_url '\$\{POSTGRES_PASSWORD' || return 1
-  assert_compose_matches services.backend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
-  assert_compose_matches services.migrate.environment.database_url '\$\{DB_MIGRATOR_PASSWORD' \
+  # TLS-Kette statt selbstsigniert: Rauthy nutzt ein step-ca-Leaf, nginx und
+  # die Dienste vertrauen der geteilten step-ca-Root.
+  assert_compose_value services.rauthy.environment.TLS_GENERATE_SELF_SIGNED "false" || return 1
+  assert_compose_value services.rauthy.environment.TLS_CERT "/app/tls/tls.crt" || return 1
+  assert_compose_value services.rauthy.environment.TLS_KEY "/app/tls/tls.key" || return 1
+  assert_compose_value services.frontend.environment.OIDC_CA_CERT_PATH "/etc/ssl/step-ca/ca.crt" \
     || return 1
+  assert_compose_value services.backend.environment.OIDC_CA_CERT_PATH "/etc/ssl/step-ca/ca.crt" \
+    || return 1
+  assert_compose_value services.frontend.volumes.0 "step_ca_root:/etc/ssl/step-ca:ro" || return 1
+  assert_compose_value services.backend.volumes.0 "step_ca_root:/etc/ssl/step-ca:ro" || return 1
+  assert_compose_value services.step-ca.volumes.1 "nginx_certs:/nginx-certs" || return 1
+  assert_compose_value services.step-ca.volumes.2 "step_ca_root:/step-ca-root" || return 1
+  assert_compose_value services.step-ca.volumes.3 "rauthy_tls:/rauthy-tls" || return 1
+
+  # Interne IdP-Endpunkte laufen ueber die Container-URL, der Issuer bleibt
+  # die oeffentliche Origin.
+  assert_compose_value services.frontend.environment.OIDC_ISSUER '${OIDC_ISSUER:?OIDC_ISSUER fehlt}' \
+    || return 1
+  assert_compose_value services.frontend.environment.OIDC_TOKEN_URL \
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token' || return 1
+  assert_compose_value services.frontend.environment.OIDC_INTROSPECTION_URL \
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/introspect' || return 1
+  assert_compose_value services.backend.environment.OIDC_JWKS_URL \
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/jwks' || return 1
+  assert_compose_value services.backend.environment.OIDC_TOKEN_URL \
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token' || return 1
+
+  # Verbindungs-URLs beziehen die Zugangsdaten nur per Interpolation, und die
+  # Anwendung nutzt ihre DB-Rolle statt des postgres-Superusers.
+  assert_compose_value services.frontend.environment.database_url \
+    'postgres://${DB_FRONTEND_USER:?DB_FRONTEND_USER fehlt}:${DB_FRONTEND_PASSWORD:?DB_FRONTEND_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}' \
+    || return 1
+  assert_compose_value services.backend.environment.database_url \
+    'postgres://${DB_BACKEND_USER:?DB_BACKEND_USER fehlt}:${DB_BACKEND_PASSWORD:?DB_BACKEND_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}' \
+    || return 1
+  assert_compose_value services.migrate.environment.database_url \
+    'postgres://${DB_MIGRATOR_USER:?DB_MIGRATOR_USER fehlt}:${DB_MIGRATOR_PASSWORD:?DB_MIGRATOR_PASSWORD fehlt}@db:5432/${POSTGRES_DB:?POSTGRES_DB fehlt}' \
+    || return 1
+  assert_compose_matches services.frontend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
+  assert_compose_matches services.backend.environment.redis_url '\$\{REDIS_PASSWORD' || return 1
+  ! grep -q 'POSTGRES_PASSWORD' <<<"$(compose_value services.frontend.environment.database_url)" \
+    || { fail "frontend verbindet als Superuser"; return 1; }
+  ! grep -q 'POSTGRES_PASSWORD' <<<"$(compose_value services.backend.environment.database_url)" \
+    || { fail "backend verbindet als Superuser"; return 1; }
 }
 
 @test "AC8: db-Healthcheck entspricht der Spezifikation" {

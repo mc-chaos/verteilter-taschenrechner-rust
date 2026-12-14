@@ -10,6 +10,7 @@
 //! Crate waere eine Manifest-Aenderung, die diese Lane nicht verantwortet.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -286,7 +287,7 @@ pub fn session_clear_cookie(secure: bool) -> HeaderValue {
 // -------------------------------------------------------------------------
 
 /// Serverseitige Session. Das Access-Token lebt nur hier im Speicher.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Session {
     /// Autoritativer Subjekt-Claim.
     pub sub: String,
@@ -308,6 +309,24 @@ impl Session {
     /// `true`, wenn die Rolle `admin` im Token steht.
     pub fn is_admin(&self) -> bool {
         self.roles.iter().any(|role| role == "admin")
+    }
+}
+
+impl fmt::Debug for Session {
+    /// Redigiert alle Token; nur Metadaten und Feld-Präsenz werden gezeigt.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session")
+            .field("sub", &self.sub)
+            .field("name", &self.name)
+            .field("roles", &self.roles)
+            .field("access_token", &"<gesetzt>")
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "<gesetzt>"),
+            )
+            .field("id_token", &self.id_token.as_ref().map(|_| "<gesetzt>"))
+            .field("expires_at", &self.expires_at)
+            .finish()
     }
 }
 
@@ -514,6 +533,27 @@ mod tests {
         assert!(pending.take("state").is_none());
         assert!(pending.take("alt").is_some());
         assert!(pending.take("alt").is_none());
+    }
+
+    #[test]
+    fn session_debug_redacts_tokens() {
+        let session = Session {
+            sub: "user-1".to_string(),
+            name: "User Eins".to_string(),
+            roles: vec!["user".to_string()],
+            access_token: "access-geheim".to_string(),
+            refresh_token: Some("refresh-geheim".to_string()),
+            id_token: Some("id-geheim".to_string()),
+            expires_at: 1,
+        };
+        let text = format!("{session:?}");
+        for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
+            assert!(
+                !text.contains(secret),
+                "Debug darf {secret} nicht zeigen: {text}"
+            );
+        }
+        assert!(text.contains("<gesetzt>"));
     }
 
     #[test]

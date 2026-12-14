@@ -29,13 +29,18 @@ ORDER BY created_at DESC, id DESC LIMIT 10";
 
 /// Anzeige-SQL fuer die Rolle `admin`: Union der neuesten 10 je Nutzer,
 /// hoechstens 30 Zeilen. Siehe `services/db/queries/history_admin.sql`.
+///
+/// `$1` ist der `sub` des Admins. Fremde `timeout`-Eintraege werden
+/// ausgefiltert, weil der Einzelabruf sie ebenfalls verweigert
+/// (docs/SPECS.md §15, FR-06); eigene Eintraege bleiben sichtbar.
 pub const HISTORY_ADMIN_QUERY: &str = "SELECT calculation_id::text, \
 trim_scale(operand_a)::text AS operand_a, operator, \
 trim_scale(operand_b)::text AS operand_b, trim_scale(result)::text AS result, \
 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY owner_sub \
 ORDER BY created_at DESC, id DESC) AS rn FROM calculations) AS ranked \
-WHERE rn <= 10 ORDER BY ranked.created_at DESC, ranked.id DESC LIMIT 30";
+WHERE rn <= 10 AND (owner_sub = $1 OR status <> 'timeout') \
+ORDER BY ranked.created_at DESC, ranked.id DESC LIMIT 30";
 
 /// Einzelabruf-SQL: `$1` ist die calculation_id, `$2` der sub aus dem Token,
 /// `$3` die Admin-Rolle. Eigene Eintraege jeder Art sind lesbar; fremde nur
@@ -79,12 +84,14 @@ impl HistoryReader for PostgresHistoryReader {
         traceparent: Option<&TraceParent>,
     ) -> Result<Vec<HistoryEntry>, HistoryError> {
         let client = self.pool.get().await.map_err(|err| {
-            HistoryError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
+            eprintln!("PostgreSQL-Verbindung fehlgeschlagen: {err}");
+            HistoryError::new("Die Datenbank ist derzeit nicht erreichbar.".to_string())
         })?;
         let mut query = String::from(LATEST_QUERY);
         append_trace(&mut query, traceparent);
         let rows = client.query(query.as_str(), &[]).await.map_err(|err| {
-            HistoryError::new(format!("Verlauf konnte nicht gelesen werden: {err}"))
+            eprintln!("PostgreSQL-Verlauf konnte nicht gelesen werden: {err}");
+            HistoryError::new("Der Verlauf konnte nicht gelesen werden.".to_string())
         })?;
         Ok(entries(&rows))
     }
@@ -95,18 +102,22 @@ impl HistoryReader for PostgresHistoryReader {
         traceparent: Option<&TraceParent>,
     ) -> Result<Vec<HistoryEntry>, HistoryError> {
         let client = self.pool.get().await.map_err(|err| {
-            HistoryError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
+            eprintln!("PostgreSQL-Verbindung fehlgeschlagen: {err}");
+            HistoryError::new("Die Datenbank ist derzeit nicht erreichbar.".to_string())
         })?;
         let rows = if owner.is_admin {
             let mut query = String::from(HISTORY_ADMIN_QUERY);
             append_trace(&mut query, traceparent);
-            client.query(query.as_str(), &[]).await
+            client.query(query.as_str(), &[&owner.sub]).await
         } else {
             let mut query = String::from(HISTORY_USER_QUERY);
             append_trace(&mut query, traceparent);
             client.query(query.as_str(), &[&owner.sub]).await
         }
-        .map_err(|err| HistoryError::new(format!("Verlauf konnte nicht gelesen werden: {err}")))?;
+        .map_err(|err| {
+            eprintln!("PostgreSQL-Verlauf konnte nicht gelesen werden: {err}");
+            HistoryError::new("Der Verlauf konnte nicht gelesen werden.".to_string())
+        })?;
         Ok(entries(&rows))
     }
 
@@ -116,7 +127,8 @@ impl HistoryReader for PostgresHistoryReader {
         owner: &HistoryOwner,
     ) -> Result<Option<HistoryEntry>, HistoryError> {
         let client = self.pool.get().await.map_err(|err| {
-            HistoryError::new(format!("PostgreSQL-Verbindung fehlgeschlagen: {err}"))
+            eprintln!("PostgreSQL-Verbindung fehlgeschlagen: {err}");
+            HistoryError::new("Die Datenbank ist derzeit nicht erreichbar.".to_string())
         })?;
         let rows = client
             .query(
@@ -125,7 +137,8 @@ impl HistoryReader for PostgresHistoryReader {
             )
             .await
             .map_err(|err| {
-                HistoryError::new(format!("Einzelabruf konnte nicht gelesen werden: {err}"))
+                eprintln!("PostgreSQL-Einzelabruf konnte nicht gelesen werden: {err}");
+                HistoryError::new("Der Einzelabruf konnte nicht gelesen werden.".to_string())
             })?;
         Ok(entries(&rows).into_iter().next())
     }
@@ -170,6 +183,12 @@ mod tests {
         assert!(HISTORY_ADMIN_QUERY.contains("PARTITION BY owner_sub"));
         assert!(HISTORY_ADMIN_QUERY.contains("rn <= 10"));
         assert!(HISTORY_ADMIN_QUERY.contains("LIMIT 30"));
+    }
+
+    #[test]
+    fn admin_query_hides_foreign_timeout_rows_but_keeps_own() {
+        assert!(HISTORY_ADMIN_QUERY.contains("owner_sub = $1"));
+        assert!(HISTORY_ADMIN_QUERY.contains("status <> 'timeout'"));
     }
 
     #[test]

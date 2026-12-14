@@ -18,7 +18,7 @@ use calc_core::otel::{SpanLink, TraceParent};
 use calc_core::soap::SubmitCalculationRequest;
 use calc_core::{CalcError, Decimal, Operand};
 
-use crate::auth::{require_session, AuthState, Authenticated};
+use crate::auth::{require_session, validate_backend_token, AuthState, Authenticated};
 use crate::otel::OtelGateway;
 use crate::ports::{
     HealthChecker, HistoryEntry, HistoryOwner, HistoryReader, ResultReader, Signal, SoapClient,
@@ -321,7 +321,20 @@ async fn calculate_inner(
                 .exchange_for_backend(&authenticated.access_token)
                 .await
             {
-                Ok(token) => Some(token),
+                Ok(token) => {
+                    if let Err(err) =
+                        validate_backend_token(&token, &authenticated.identity.sub, &auth.config)
+                    {
+                        request_metrics.set_outcome(RequestOutcome::Error);
+                        return detail_response(
+                            StatusCode::BAD_GATEWAY,
+                            &format!(
+                                "Der Token-Austausch mit dem Backend lieferte einen ungültigen Token: {err}"
+                            ),
+                        );
+                    }
+                    Some(token)
+                }
                 Err(err) => {
                     request_metrics.set_outcome(RequestOutcome::Error);
                     return detail_response(
@@ -420,10 +433,13 @@ async fn history_handler(State(state): State<AppState>, headers: HeaderMap) -> R
                 format!("{{\"items\":[{}]}}", items.join(",")),
             )
         }
-        Err(err) => detail_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Historienabruf fehlgeschlagen: {err}"),
-        ),
+        Err(err) => {
+            eprintln!("Historienabruf fehlgeschlagen: {err}");
+            detail_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Der Verlauf ist derzeit nicht verfügbar.",
+            )
+        }
     }
 }
 
@@ -453,10 +469,13 @@ async fn history_authenticated(
                 format!("{{\"items\":[{}]}}", items.join(",")),
             )
         }
-        Err(err) => detail_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Historienabruf fehlgeschlagen: {err}"),
-        ),
+        Err(err) => {
+            eprintln!("Historienabruf fehlgeschlagen: {err}");
+            detail_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Der Verlauf ist derzeit nicht verfügbar.",
+            )
+        }
     }
 }
 
@@ -483,10 +502,13 @@ async fn result_handler(
     match reader.find_result(&id, &owner).await {
         Ok(Some(entry)) => json_response(StatusCode::OK, entry_json(&entry)),
         Ok(None) => result_not_found(),
-        Err(err) => detail_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Der Einzelabruf ist fehlgeschlagen: {err}"),
-        ),
+        Err(err) => {
+            eprintln!("Einzelabruf fehlgeschlagen: {err}");
+            detail_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Der Einzelabruf ist derzeit nicht verfügbar.",
+            )
+        }
     }
 }
 
@@ -617,7 +639,13 @@ async fn otel_post(
         return detail_response(StatusCode::PAYLOAD_TOO_LARGE, OTLP_LIMIT_DETAIL);
     }
 
-    match gateway.forward(signal, &content_type, body.as_ref()).await {
+    let authorization = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    match gateway
+        .forward(signal, &content_type, body.as_ref(), authorization)
+        .await
+    {
         Ok(status) => status_response(status),
         Err(err) => detail_response(
             StatusCode::BAD_GATEWAY,

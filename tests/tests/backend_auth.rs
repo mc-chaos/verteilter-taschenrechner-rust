@@ -22,10 +22,11 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use axum::body::Body;
+use axum::extract::State as AxumState;
 use axum::http::{header, Request, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
-use calc_backend::auth::{AuthConfig, TokenValidator};
+use calc_backend::auth::{collector_token, AuthConfig, TokenValidator};
 use calc_backend::domain::ValidatedCalculation;
 use calc_backend::ports::{
     CalculationStore, CompletionStatus, Owner, PublishError, PublishedResult, ResultPublisher,
@@ -519,4 +520,64 @@ async fn publish_failure_after_store_persists_status_error() {
         CompletionStatus::Done,
         "der Eintrag wurde zuerst als done gespeichert"
     );
+}
+
+// ---------------------------------------------------------------------
+// M5: Collector-Token per client_credentials
+// ---------------------------------------------------------------------
+
+/// Token-Endpunkt, der den Form-Body aufzeichnet und einen Token liefert.
+async fn collector_token_endpoint(
+    AxumState(seen): AxumState<Arc<Mutex<Vec<String>>>>,
+    body: String,
+) -> impl axum::response::IntoResponse {
+    seen.lock().unwrap().push(body);
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        "{\"access_token\":\"collector-token\",\"token_type\":\"Bearer\"}",
+    )
+}
+
+/// Der Backend-Collector-Token wird mit Client-ID, Secret und der Audience
+/// `otlp-collector` per `client_credentials` angefordert.
+#[tokio::test(flavor = "multi_thread")]
+async fn collector_token_is_fetched_with_client_credentials_and_audience() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/token", post(collector_token_endpoint))
+        .with_state(seen.clone());
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("lokaler IdP-Listener");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let token = collector_token(
+        &format!("http://{addr}/token"),
+        "collector",
+        Some("collector-secret"),
+        "otlp-collector",
+        None,
+    )
+    .await
+    .expect("Collector-Token");
+    assert_eq!(token, "collector-token");
+
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 1);
+    for expected in [
+        "grant_type=client_credentials",
+        "audience=otlp-collector",
+        "client_id=collector",
+        "client_secret=collector-secret",
+    ] {
+        assert!(
+            bodies[0].contains(expected),
+            "Collector-Request ohne {expected}: {}",
+            bodies[0]
+        );
+    }
 }

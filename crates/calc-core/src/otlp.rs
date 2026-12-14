@@ -25,7 +25,8 @@ use opentelemetry::trace::{
     TraceId, TraceState, TracerProvider as _,
 };
 use opentelemetry::{Context, KeyValue};
-use opentelemetry_otlp::WithExportConfig;
+use opentelemetry_otlp::tonic_types::metadata::MetadataMap;
+use opentelemetry_otlp::{WithExportConfig, WithTonicConfig};
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogBatch, LogExporter, SdkLogger, SdkLoggerProvider};
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
@@ -161,11 +162,39 @@ fn report_shutdown(signal: &str, flushed: OTelSdkResult, stopped: OTelSdkResult)
     }
 }
 
+/// Baut die gRPC-Metadaten für einen Collector-Token.
+fn bearer_metadata(token: Option<&str>) -> Option<MetadataMap> {
+    let token = token?;
+    let value = format!("Bearer {token}").parse().ok()?;
+    let mut metadata = MetadataMap::new();
+    metadata.insert("authorization", value);
+    Some(metadata)
+}
+
+/// Ergänzt den Exporter-Builder um die Bearer-Metadaten, falls vorhanden.
+fn with_bearer<B: WithTonicConfig>(builder: B, metadata: &Option<MetadataMap>) -> B {
+    match metadata {
+        Some(metadata) => builder.with_metadata(metadata.clone()),
+        None => builder,
+    }
+}
+
 /// Baut den OTLP-Export für Traces, Metriken und Logs auf.
 ///
 /// Der Aufruf ist einmalig je Prozess; ein zweiter Aufruf wird als Fehler
 /// gemeldet, statt den ersten Export still zu überschreiben.
 pub fn init(config: ExportConfig) -> Result<OtlpExport, ExportError> {
+    init_with_bearer(config, None)
+}
+
+/// Baut den OTLP-Export mit einem optionalen Collector-Token auf.
+///
+/// Der Token geht als `Authorization: Bearer …` an alle drei Exporter
+/// (ADR-002 Entscheidung 5/6). Ohne Token bleibt der Export unverändert.
+pub fn init_with_bearer(
+    config: ExportConfig,
+    bearer_token: Option<&str>,
+) -> Result<OtlpExport, ExportError> {
     if SIGNALS.get().is_some() {
         return Err(ExportError::new("OTLP-Export ist bereits initialisiert."));
     }
@@ -174,15 +203,19 @@ pub fn init(config: ExportConfig) -> Result<OtlpExport, ExportError> {
         .with_service_name(config.service_name.clone())
         .build();
 
-    let span_exporter = opentelemetry_otlp::SpanExporter::builder()
-        .with_tonic()
-        .with_endpoint(config.endpoint.clone())
-        .build()
-        .map_err(|err| {
-            ExportError::new(format!(
-                "OTLP-Trace-Exporter konnte nicht erstellt werden: {err}"
-            ))
-        })?;
+    let metadata = bearer_metadata(bearer_token);
+    let span_exporter = with_bearer(
+        opentelemetry_otlp::SpanExporter::builder()
+            .with_tonic()
+            .with_endpoint(config.endpoint.clone()),
+        &metadata,
+    )
+    .build()
+    .map_err(|err| {
+        ExportError::new(format!(
+            "OTLP-Trace-Exporter konnte nicht erstellt werden: {err}"
+        ))
+    })?;
     let tracer_provider = SdkTracerProvider::builder()
         .with_batch_exporter(ReportingSpanExporter::new(span_exporter))
         .with_resource(resource.clone())
@@ -190,16 +223,19 @@ pub fn init(config: ExportConfig) -> Result<OtlpExport, ExportError> {
     let tracer = tracer_provider.tracer("calculator-rust");
     global::set_tracer_provider(tracer_provider.clone());
 
-    let metric_exporter = opentelemetry_otlp::MetricExporter::builder()
-        .with_tonic()
-        .with_endpoint(config.endpoint.clone())
-        .with_temporality(Temporality::Cumulative)
-        .build()
-        .map_err(|err| {
-            ExportError::new(format!(
-                "OTLP-Metrik-Exporter konnte nicht erstellt werden: {err}"
-            ))
-        })?;
+    let metric_exporter = with_bearer(
+        opentelemetry_otlp::MetricExporter::builder()
+            .with_tonic()
+            .with_endpoint(config.endpoint.clone())
+            .with_temporality(Temporality::Cumulative),
+        &metadata,
+    )
+    .build()
+    .map_err(|err| {
+        ExportError::new(format!(
+            "OTLP-Metrik-Exporter konnte nicht erstellt werden: {err}"
+        ))
+    })?;
     let reader = PeriodicReader::builder(ReportingMetricExporter::new(metric_exporter))
         .with_interval(METRIC_EXPORT_INTERVAL)
         .build();
@@ -210,15 +246,18 @@ pub fn init(config: ExportConfig) -> Result<OtlpExport, ExportError> {
     let meter = meter_provider.meter("calculator-rust");
     global::set_meter_provider(meter_provider.clone());
 
-    let log_exporter = opentelemetry_otlp::LogExporter::builder()
-        .with_tonic()
-        .with_endpoint(config.endpoint)
-        .build()
-        .map_err(|err| {
-            ExportError::new(format!(
-                "OTLP-Log-Exporter konnte nicht erstellt werden: {err}"
-            ))
-        })?;
+    let log_exporter = with_bearer(
+        opentelemetry_otlp::LogExporter::builder()
+            .with_tonic()
+            .with_endpoint(config.endpoint),
+        &metadata,
+    )
+    .build()
+    .map_err(|err| {
+        ExportError::new(format!(
+            "OTLP-Log-Exporter konnte nicht erstellt werden: {err}"
+        ))
+    })?;
     let logger_provider = SdkLoggerProvider::builder()
         .with_batch_exporter(ReportingLogExporter::new(log_exporter))
         .with_resource(resource)
