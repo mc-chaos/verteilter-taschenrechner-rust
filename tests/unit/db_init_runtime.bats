@@ -7,13 +7,15 @@
 # gegen ein echtes PostgreSQL-16-Image mit pg_otel ausgefuehrt (ephemerer
 # Container, temporaeres Datenverzeichnis unter tmp/). Geprueft werden
 # pg_otel-Extension, Monitor-Rolle, Login mit dem Passwort und das Schema
-# calculations. Ohne podman oder lokales DB-Image: sauberer skip.
+# calculations, das seit M11 aus den Migrationen kommt. Ohne podman oder
+# lokales DB-Image: sauberer skip.
 # Kein Netzwerk, keine Secrets (Platzhalter-Passwoerter).
 
 setup() {
   load compose_helpers
   setup_compose_paths
   INIT="$DB_DIR/01-init.sh"
+  MIGRATIONS="$DB_DIR/migrations"
   WORKDIR=""
   CONTAINER=""
 }
@@ -86,7 +88,7 @@ resolve_db_image() {
   return 1
 }
 
-@test "M6-T7: 01-init.sh initialisiert pg_otel, Monitor-Rolle, Login und calculations" {
+@test "M6-T7: 01-init.sh initialisiert pg_otel, Monitor-Rolle und Login; Migrationen legen calculations an" {
   command -v podman >/dev/null 2>&1 \
     || skip "podman oder DB-Image nicht verfuegbar: podman fehlt im PATH"
   required_file "$INIT" || return 1
@@ -103,7 +105,25 @@ resolve_db_image() {
   # Kopie des Init-Hooks: nur tmp/-Dateien werden per :Z umgelabelt, nie die
   # versionierte Datei im Repository.
   cp "$INIT" "$WORKDIR/01-init.sh"
-  mkdir -p "$WORKDIR/data"
+  mkdir -p "$WORKDIR/data" "$WORKDIR/migrations"
+  ls "$MIGRATIONS"/V*__*.sql >/dev/null 2>&1 \
+    || { fail "keine Migrationen unter $MIGRATIONS gefunden"; return 1; }
+  cp "$MIGRATIONS"/V*__*.sql "$WORKDIR/migrations/"
+
+  # Seit M11 legt 01-init.sh nur pg_otel und die Monitoring-Rolle an; das
+  # Schema calculations gehoert den Migrationen. Damit der Endzustand
+  # deterministisch pruefbar bleibt, laufen sie hier direkt nach 01-init.sh
+  # im Init-Lauf (alphabetisch 99-) als Superuser. Der produktive Pfad ueber
+  # die Migrator-Rolle ist in db_migrations.bats abgedeckt.
+  cat >"$WORKDIR/99-migrations.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+while IFS= read -r file; do
+  psql --set ON_ERROR_STOP=1 \
+    --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --file "$file"
+done < <(find /migrations -maxdepth 1 -type f -name 'V*__*.sql' | sort -V)
+SH
+  chmod +x "$WORKDIR/99-migrations.sh"
 
   podman run -d --name "$CONTAINER" --network none \
     -e POSTGRES_USER=calculator \
@@ -114,11 +134,14 @@ resolve_db_image() {
     -e POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256" \
     -v "$WORKDIR/data:/var/lib/postgresql/data:Z" \
     -v "$WORKDIR/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro,Z" \
+    -v "$WORKDIR/migrations:/migrations:ro,Z" \
+    -v "$WORKDIR/99-migrations.sh:/docker-entrypoint-initdb.d/99-migrations.sh:ro,Z" \
     "$image" >/dev/null \
     || { fail "Container aus $image startet nicht"; return 1; }
 
-  # Der Init-Hook laeuft, bevor der Server final startet. Warten, bis
-  # pg_otel, Monitor-Rolle und calculations alle vorhanden sind (111).
+  # Die Init-Hooks laufen, bevor der Server final startet. Warten, bis
+  # pg_otel, Monitor-Rolle und calculations (aus den Migrationen) alle
+  # vorhanden sind (111).
   local deadline=$((SECONDS + 90)) state="" running
   while ((SECONDS < deadline)); do
     state="$(podman exec "$CONTAINER" psql -U calculator -d calculator -tAc \

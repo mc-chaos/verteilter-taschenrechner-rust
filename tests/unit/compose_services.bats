@@ -12,7 +12,8 @@
 # Prover-Vertrag fuer die implementierende Rolle (warden):
 #   - services/db/Containerfile: FROM eines PostgreSQL-16.6-Images
 #     (bookworm) mit pg_otel.
-#   - services/db/01-init.sh: exakt das Schema aus docs/SPECS.md §5.
+#   - services/db/migrations/: exakt das Schema aus docs/SPECS.md §5;
+#     services/db/01-init.sh legt nur pg_otel und die Monitoring-Rolle an.
 #   - podman-compose.yml: db mountet calc_pgdata:/var/lib/postgresql/data
 #     und das Init-Skript nach /docker-entrypoint-initdb.d/; mq ist
 #     redis:7.4.1-alpine mit Digest-Pin und requirepass aus REDIS_PASSWORD.
@@ -53,13 +54,27 @@ setup() {
     || return 1
 }
 
-@test "AC3: Init-Skript ist eingebunden und legt exakt das spezifizierte Schema an" {
+@test "AC3: Init-Skript ist eingebunden; calculations-Schema liegt in den Migrationen" {
   local init="$DB_DIR/01-init.sh"
   required_file "$init" || return 1
   assert_compose_matches services.db.volumes.1 '/docker-entrypoint-initdb\.d/01-init\.sh(:ro,Z)?$' \
     || return 1
+  # Der Migrationsdienst sieht die Schema-Dateien ueber genau diesen Mount.
+  assert_compose_value services.migrate.volumes.0 "./services/db/migrations:/migrations:ro,Z" \
+    || return 1
 
-  local expected actual
+  # 01-init.sh liefert nur noch pg_otel und die Monitorrolle; ein dort
+  # verbliebenes Tabellenschema waere eine zweite, driftende Quelle.
+  assert_file_matches "$init" '^[[:space:]]*CREATE EXTENSION IF NOT EXISTS pg_otel;' \
+    || return 1
+
+  local v1 v3 expected actual
+  v1="$(find "$DB_DIR/migrations" -maxdepth 1 -type f -name 'V1__*.sql' -print -quit)"
+  v3="$(find "$DB_DIR/migrations" -maxdepth 1 -type f -name 'V3__*.sql' -print -quit)"
+  [ -n "$v1" ] && [ -n "$v3" ] \
+    || { fail "V1 oder V3 fehlt unter $DB_DIR/migrations"; return 1; }
+
+  # Tabelle exakt wie docs/SPECS.md §5 (V1).
   expected="$(printf '%s\n' \
     'CREATE TABLE IF NOT EXISTS calculations (' \
     'id BIGSERIAL PRIMARY KEY,' \
@@ -71,12 +86,21 @@ setup() {
     'created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),' \
     "CONSTRAINT chk_no_div_zero CHECK (NOT (operator = '/' AND operand_b = 0))" \
     ');' \
+    | tr -s '[:space:]' ' ')"
+  actual="$(tr -s '[:space:]' ' ' <"$v1")"
+  grep -qF -- "$expected" <<<"$actual" \
+    || { fail "Tabellenschema in $v1 weicht von docs/SPECS.md §5 ab"; return 1; }
+
+  # Indizes exakt wie docs/SPECS.md §5 (V3).
+  expected="$(printf '%s\n' \
     'CREATE INDEX IF NOT EXISTS idx_calculations_created_at_desc' \
     'ON calculations (created_at DESC, id DESC);' \
+    'CREATE INDEX IF NOT EXISTS idx_calculations_owner_created_at_desc' \
+    'ON calculations (owner_sub, created_at DESC, id DESC);' \
     | tr -s '[:space:]' ' ')"
-  actual="$(tr -s '[:space:]' ' ' <"$init")"
+  actual="$(tr -s '[:space:]' ' ' <"$v3")"
   grep -qF -- "$expected" <<<"$actual" \
-    || { fail "Init-Schema weicht von docs/SPECS.md §5 ab"; return 1; }
+    || { fail "Indizes in $v3 weichen von docs/SPECS.md §5 ab"; return 1; }
 }
 
 @test "AC4: mq ist gepinntes Redis 7.4.1 mit Digest und Passwortschutz aus REDIS_PASSWORD" {
