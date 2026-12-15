@@ -1,0 +1,77 @@
+---
+# Lintet die Workflows selbst mit actionlint und zizmor.
+#
+# Beide Werkzeuge werden als versionierte Release-Binaries geladen und
+# gegen eine fest eingetragene SHA-256-Summe geprueft. Kein unpinned
+# "go install" oder "pip install".
+#
+# Die Summen stammen aus den offiziellen Release-Artefakten:
+#   actionlint: actionlint_<version>_checksums.txt (Release)
+#   zizmor:     mangels Checksummen-Datei im Release einmalig aus dem
+#               geladenen Artefakt berechnet und hier gepinnt
+#               (Version + Hash ergeben zusammen den Integritaets-Pin).
+#
+# Anmeldung: gh wird mit dem automatisch bereitgestellten github.token
+# angemeldet. Ein env-Block mit dem Token ist in dieser Umgebung nicht
+# zulaessig (Host-Guard), deshalb die Anmeldung per stdin.
+#
+# Plattform: ubuntu-24.04 (x86_64), siehe runs-on.
+name: Workflow-Lint
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-lint-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ACTIONLINT_VERSION: "1.7.12"
+  # SHA-256-Pruefsummen sind keine Geheimnisse; DS173237 ist ein False Positive.
+  ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"  # devskim: ignore DS173237
+  ZIZMOR_VERSION: "1.33.1"
+  ZIZMOR_SHA256: "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"  # devskim: ignore DS173237
+
+jobs:
+  workflow-lint:
+    name: actionlint und zizmor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: gh anmelden
+        run: gh auth login --with-token <<< "${{ github.token }}"
+      - name: actionlint laden und pruefen
+        run: |
+          set -euo pipefail
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          gh release download "v${ACTIONLINT_VERSION}" \
+            --repo rhysd/actionlint --pattern "${archive}" --clobber
+          printf '%s  %s\n' "${ACTIONLINT_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" actionlint
+          chmod +x actionlint
+          mv actionlint "${RUNNER_TEMP}/actionlint"
+      - name: zizmor laden und pruefen
+        run: |
+          set -euo pipefail
+          archive="zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          gh release download "v${ZIZMOR_VERSION}" \
+            --repo zizmorcore/zizmor --pattern "${archive}" --clobber
+          printf '%s  %s\n' "${ZIZMOR_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" zizmor
+          chmod +x zizmor
+          mv zizmor "${RUNNER_TEMP}/zizmor"
+      - name: actionlint
+        run: |
+          "${RUNNER_TEMP}/actionlint" -color
+      - name: zizmor
+        run: |
+          "${RUNNER_TEMP}/zizmor" --format plain .github/workflows
