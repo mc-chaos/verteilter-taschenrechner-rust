@@ -33,13 +33,18 @@ ORDER BY created_at DESC, id DESC LIMIT 10";
 /// `$1` ist der `sub` des Admins. Fremde `timeout`-Eintraege werden
 /// ausgefiltert, weil der Einzelabruf sie ebenfalls verweigert
 /// (docs/SPECS.md §15, FR-06); eigene Eintraege bleiben sichtbar.
+///
+/// Die Sichtbarkeitsregel steht wie in `history_admin.sql` VOR dem Ranking:
+/// Nach dem Ranking wuerden fremde `timeout`-Eintraege einen der 10 Plaetze je
+/// Nutzer belegen und aeltere lesbare Eintraege verdraengen.
 pub const HISTORY_ADMIN_QUERY: &str = "SELECT calculation_id::text, \
 trim_scale(operand_a)::text AS operand_a, operator, \
 trim_scale(operand_b)::text AS operand_b, trim_scale(result)::text AS result, \
 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY owner_sub \
-ORDER BY created_at DESC, id DESC) AS rn FROM calculations) AS ranked \
-WHERE rn <= 10 AND (owner_sub = $1 OR status <> 'timeout') \
+ORDER BY created_at DESC, id DESC) AS rn FROM calculations \
+WHERE owner_sub = $1 OR status <> 'timeout') AS ranked \
+WHERE rn <= 10 \
 ORDER BY ranked.created_at DESC, ranked.id DESC LIMIT 30";
 
 /// Einzelabruf-SQL: `$1` ist die calculation_id, `$2` der sub aus dem Token,
@@ -183,12 +188,40 @@ mod tests {
         assert!(HISTORY_ADMIN_QUERY.contains("PARTITION BY owner_sub"));
         assert!(HISTORY_ADMIN_QUERY.contains("rn <= 10"));
         assert!(HISTORY_ADMIN_QUERY.contains("LIMIT 30"));
+
+        // Das Cap auf 10 je Nutzer greift erst nach dem Ranking, im aeusseren
+        // SELECT; die Unterabfrage heisst `ranked`.
+        let ranked = HISTORY_ADMIN_QUERY
+            .find(") AS ranked")
+            .expect("Unterabfrage ranked fehlt");
+        let cap = HISTORY_ADMIN_QUERY
+            .find("WHERE rn <= 10")
+            .expect("Cap rn <= 10 fehlt");
+        assert!(cap > ranked, "rn <= 10 muss ausserhalb des Rankings stehen");
     }
 
     #[test]
     fn admin_query_hides_foreign_timeout_rows_but_keeps_own() {
         assert!(HISTORY_ADMIN_QUERY.contains("owner_sub = $1"));
         assert!(HISTORY_ADMIN_QUERY.contains("status <> 'timeout'"));
+
+        // Die Sichtbarkeit wird im inneren SELECT vor dem Ranking gefiltert:
+        // sonst belegen fremde timeout-Eintraege Plaetze und verdraengen
+        // lesbare Eintraege.
+        let ranked = HISTORY_ADMIN_QUERY
+            .find(") AS ranked")
+            .expect("Unterabfrage ranked fehlt");
+        let filter = HISTORY_ADMIN_QUERY
+            .find("WHERE owner_sub = $1 OR status <> 'timeout'")
+            .expect("Sichtbarkeitsfilter fehlt in der Unterabfrage");
+        assert!(
+            filter < ranked,
+            "Sichtbarkeitsfilter muss vor dem Ranking stehen"
+        );
+        assert!(
+            !HISTORY_ADMIN_QUERY.contains("rn <= 10 AND"),
+            "Sichtbarkeitsfilter darf nicht mit dem Cap verknuepft sein"
+        );
     }
 
     #[test]

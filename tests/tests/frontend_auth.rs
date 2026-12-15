@@ -1334,8 +1334,9 @@ fn admin_history_query_hides_foreign_timeouts_but_keeps_own() {
             "Admin-Historie verliert ihre Begrenzung {required}: {HISTORY_ADMIN_QUERY}"
         );
     }
+    let filter = "WHERE owner_sub = $1 OR status <> 'timeout'";
     assert!(
-        HISTORY_ADMIN_QUERY.contains("(owner_sub = $1 OR status <> 'timeout')"),
+        HISTORY_ADMIN_QUERY.contains(filter),
         "Admin-Historie muss fremde Timeouts filtern und eigene behalten: {HISTORY_ADMIN_QUERY}"
     );
     let own = HISTORY_ADMIN_QUERY.find("owner_sub = $1").unwrap();
@@ -1343,6 +1344,29 @@ fn admin_history_query_hides_foreign_timeouts_but_keeps_own() {
     assert!(
         own < timeout,
         "die eigene Historie muss vor der Timeout-Bedingung stehen (OR)"
+    );
+
+    // Die Sichtbarkeit filtert im inneren SELECT vor dem Ranking. Nach dem
+    // Ranking wuerden fremde Timeouts einen der zehn Plaetze je Nutzer belegen
+    // und aeltere lesbare Eintraege verdraengen (history_admin.sql).
+    let filter_pos = HISTORY_ADMIN_QUERY.find(filter).unwrap();
+    let ranked = HISTORY_ADMIN_QUERY
+        .find(") AS ranked")
+        .expect("Unterabfrage ranked fehlt");
+    let cap = HISTORY_ADMIN_QUERY
+        .find("WHERE rn <= 10")
+        .expect("Cap rn <= 10 fehlt");
+    assert!(
+        filter_pos < ranked,
+        "der Sichtbarkeitsfilter muss vor dem Ranking stehen: {HISTORY_ADMIN_QUERY}"
+    );
+    assert!(
+        cap > ranked,
+        "rn <= 10 muss nach dem Ranking im aeusseren SELECT stehen: {HISTORY_ADMIN_QUERY}"
+    );
+    assert!(
+        !HISTORY_ADMIN_QUERY.contains("rn <= 10 AND"),
+        "der Sichtbarkeitsfilter darf nicht mit dem Cap verknuepft sein: {HISTORY_ADMIN_QUERY}"
     );
 }
 
