@@ -6,6 +6,11 @@
 -- eine Client-Eingabe. Fremde timeout-Eintraege werden ausgefiltert, weil der
 -- Einzelabruf sie ebenfalls verweigert (docs/SPECS.md §15, FR-06); eigene
 -- Eintraege bleiben sichtbar.
+--
+-- Die Sichtbarkeitsregel steht bewusst VOR dem Ranking: Nach dem Ranking
+-- belegen fremde timeout-Eintraege einen der 10 Plaetze je Nutzer und
+-- verdraengen aeltere lesbare Eintraege. So zaehlt das Ranking genau die
+-- lesbare Union (PDR-002 D2/D3).
 SELECT calculation_id::text,
        trim_scale(operand_a)::text AS operand_a,
        operator,
@@ -19,8 +24,8 @@ FROM (
                ORDER BY created_at DESC, id DESC
            ) AS rn
     FROM calculations
+    WHERE owner_sub = $1 OR status <> 'timeout'
 ) AS ranked
 WHERE rn <= 10
-  AND (owner_sub = $1 OR status <> 'timeout')
 ORDER BY ranked.created_at DESC, ranked.id DESC
 LIMIT 30;
