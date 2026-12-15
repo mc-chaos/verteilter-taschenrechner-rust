@@ -1,0 +1,31 @@
+---
+# Abhaengigkeitspruefung fuer Pull Requests: blockiert neue oder
+# geaenderte Abhaengigkeiten mit bekannten Schwachstellen ab Severity
+# "moderate" (Schwelle "moderate" deckt moderate, high und critical ab).
+#
+# Minimale Rechte: Die Action liest nur den PR-Diff und den
+# Abhaengigkeitsgraphen. "contents: read" genuegt; "pull-requests: write"
+# waere nur fuer einen Kommentar im PR noetig (comment-summary-in-pr),
+# den dieser Workflow bewusst nicht setzt. Kein pull_request_target.
+name: Dependency Review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Abhaengigkeiten pruefen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Dependency Review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        with:
+          fail-on-severity: moderate
