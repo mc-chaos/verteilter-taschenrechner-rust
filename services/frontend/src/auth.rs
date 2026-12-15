@@ -152,8 +152,9 @@ impl fmt::Debug for AuthConfig {
 impl AuthConfig {
     /// Baut die Konfiguration aus einer Map mit den Umgebungsvariablen-Namen.
     ///
-    /// Pflicht sind `OIDC_ISSUER`, `OIDC_CLIENT_ID_BFF` und `SESSION_SECRET`;
-    /// alle anderen Werte haben dokumentierte Vorgaben.
+    /// Pflicht sind `OIDC_ISSUER`, `OIDC_CLIENT_ID_BFF`, `OIDC_REDIRECT_URI`,
+    /// `OIDC_POST_LOGOUT_REDIRECT_URI` und `SESSION_SECRET`; alle anderen
+    /// Werte haben dokumentierte Vorgaben.
     pub fn from_map(map: &HashMap<String, String>) -> Result<Self, AuthError> {
         let issuer = required(map, "OIDC_ISSUER")?;
         let issuer = if issuer.ends_with('/') {
@@ -187,10 +188,10 @@ impl AuthConfig {
             None => Ok(default),
         };
 
-        let authorization_endpoint = endpoint("OIDC_AUTHORIZE_URL", "authorize");
-        let token_endpoint = endpoint("OIDC_TOKEN_URL", "token");
-        let introspection_endpoint = endpoint("OIDC_INTROSPECTION_URL", "introspect");
-        let end_session_endpoint = endpoint("OIDC_END_SESSION_URL", "logout");
+        let authorization_endpoint = endpoint("OIDC_AUTHORIZE_URL", "oidc/authorize");
+        let token_endpoint = endpoint("OIDC_TOKEN_URL", "oidc/token");
+        let introspection_endpoint = endpoint("OIDC_INTROSPECTION_URL", "oidc/introspect");
+        let end_session_endpoint = endpoint("OIDC_END_SESSION_URL", "oidc/logout");
         let cookie_secure = flag("SESSION_COOKIE_SECURE", true);
         let session_ttl_secs = number("SESSION_TTL_SECS", 3600)?;
         let refresh_skew_secs = number("SESSION_REFRESH_SKEW_SECS", 30)?;
@@ -203,14 +204,8 @@ impl AuthConfig {
             end_session_endpoint,
             client_id,
             client_secret: map.get("OIDC_CLIENT_SECRET_BFF").cloned(),
-            redirect_uri: map
-                .get("OIDC_REDIRECT_URI")
-                .cloned()
-                .unwrap_or_else(|| "https://localhost:8443/login/oauth2/code/rauthy".to_string()),
-            post_logout_redirect_uri: map
-                .get("OIDC_POST_LOGOUT_REDIRECT_URI")
-                .cloned()
-                .unwrap_or_else(|| "https://localhost:8443/".to_string()),
+            redirect_uri: required(map, "OIDC_REDIRECT_URI")?,
+            post_logout_redirect_uri: required(map, "OIDC_POST_LOGOUT_REDIRECT_URI")?,
             scopes: map
                 .get("OIDC_SCOPES")
                 .cloned()
@@ -673,14 +668,29 @@ impl HttpOidcClient {
     }
 
     async fn post_json(&self, url: &str, body: String) -> Result<Value, AuthError> {
-        let response = self
+        self.post_json_with_basic_auth(url, body, None).await
+    }
+
+    /// Wie [`Self::post_json`], optional mit HTTP-Basic-Authentifizierung
+    /// (`client_secret_basic`, RFC 6749 Abschnitt 2.3.1).
+    async fn post_json_with_basic_auth(
+        &self,
+        url: &str,
+        body: String,
+        basic_auth: Option<(&str, &str)>,
+    ) -> Result<Value, AuthError> {
+        let mut request = self
             .client
             .post(url)
             .header(
                 reqwest::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
             )
-            .body(body)
+            .body(body);
+        if let Some((client_id, client_secret)) = basic_auth {
+            request = request.basic_auth(client_id, Some(client_secret));
+        }
+        let response = request
             .send()
             .await
             .map_err(|err| AuthError::new(format!("IdP nicht erreichbar: {err}")))?;
@@ -717,7 +727,9 @@ impl HttpOidcClient {
         })?;
         let mut body = form_body(&[
             ("grant_type", "client_credentials"),
-            ("audience", &self.config.collector_audience),
+            // Rauthy reads the RFC 8707 `resource` parameter for client_credentials
+            // and ignores the non-standard `audience`.
+            ("resource", &self.config.collector_audience),
         ]);
         body.push_str("&client_id=");
         body.push_str(&form_encode(client_id));
@@ -737,6 +749,10 @@ impl OidcClient for HttpOidcClient {
             ("code", code),
             ("redirect_uri", &self.config.redirect_uri),
             ("code_verifier", code_verifier),
+            // RFC 8707: the code exchange must repeat the `resource` granted at
+            // the authorization request, otherwise the access token carries no
+            // `frontend` audience and validate_claims rejects it.
+            ("resource", &self.config.audience),
         ]);
         self.client_auth(&mut body);
         token_set(&self.token_request(body).await?)
@@ -752,10 +768,16 @@ impl OidcClient for HttpOidcClient {
     }
 
     async fn introspect(&self, token: &str) -> Result<Introspection, AuthError> {
-        let mut body = form_body(&[("token", token), ("token_type_hint", "access_token")]);
-        self.client_auth(&mut body);
+        let body = form_body(&[("token", token), ("token_type_hint", "access_token")]);
+        // Rauthy authenticates introspection only via the Authorization header
+        // (Basic or Bearer); client_id/client_secret in the body are ignored.
+        let basic_auth = self
+            .config
+            .client_secret
+            .as_deref()
+            .map(|secret| (self.config.client_id.as_str(), secret));
         let value = self
-            .post_json(&self.config.introspection_endpoint, body)
+            .post_json_with_basic_auth(&self.config.introspection_endpoint, body, basic_auth)
             .await?;
         let active = value
             .get("active")
@@ -785,6 +807,8 @@ impl OidcClient for HttpOidcClient {
             ("subject_token", subject_token),
             ("subject_token_type", ACCESS_TOKEN_TYPE_URN),
             ("requested_token_type", ACCESS_TOKEN_TYPE_URN),
+            // Rauthy accepts `audience` for the RFC 8693 exchange (it names the
+            // exchange target), so the standard parameter stays here.
             ("audience", &self.config.backend_audience),
         ]);
         self.client_auth(&mut body);
@@ -794,7 +818,8 @@ impl OidcClient for HttpOidcClient {
     async fn client_credentials(&self) -> Result<String, AuthError> {
         let mut body = form_body(&[
             ("grant_type", "client_credentials"),
-            ("audience", &self.config.backend_audience),
+            // Rauthy reads `resource` here; `audience` is ignored.
+            ("resource", &self.config.backend_audience),
         ]);
         self.client_auth(&mut body);
         access_token(&self.token_request(body).await?)
@@ -1116,11 +1141,14 @@ pub async fn logout_handler(Extension(auth): Extension<AuthState>, headers: Head
 /// Baut die Autorisations-URL mit `state`, `nonce` und PKCE-Challenge.
 pub fn authorization_url(config: &AuthConfig, state: &str, nonce: &str, challenge: &str) -> String {
     format!(
-        "{}?response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
+        "{}?response_type=code&client_id={}&redirect_uri={}&scope={}&resource={}&state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
         config.authorization_endpoint,
         form_encode(&config.client_id),
         form_encode(&config.redirect_uri),
         form_encode(&config.scopes),
+        // RFC 8707: bind the authorization code to the WebUI audience so the
+        // code exchange can request the same `resource`.
+        form_encode(&config.audience),
         form_encode(state),
         form_encode(nonce),
         form_encode(challenge),
@@ -1183,6 +1211,14 @@ mod tests {
         );
         map.insert("OIDC_CLIENT_ID_BFF".to_string(), "bff".to_string());
         map.insert(
+            "OIDC_REDIRECT_URI".to_string(),
+            "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
+        );
+        map.insert(
+            "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
+            "https://localhost:8443/".to_string(),
+        );
+        map.insert(
             "SESSION_SECRET".to_string(),
             "0123456789abcdef0123456789abcdef".to_string(),
         );
@@ -1234,6 +1270,14 @@ mod tests {
             "https://idp.example/auth/v1/".to_string(),
         );
         map.insert("OIDC_CLIENT_ID_BFF".to_string(), "bff".to_string());
+        map.insert(
+            "OIDC_REDIRECT_URI".to_string(),
+            "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
+        );
+        map.insert(
+            "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
+            "https://localhost:8443/".to_string(),
+        );
         map.insert(
             "SESSION_SECRET".to_string(),
             "0123456789abcdef0123456789abcdef".to_string(),

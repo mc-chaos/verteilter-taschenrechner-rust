@@ -34,8 +34,8 @@ use calc_core::otel::TraceParent;
 use calc_core::soap::SubmitCalculationRequest;
 use calc_frontend::api::{router_with_auth, AppState};
 use calc_frontend::auth::{
-    form_encode, AuthConfig, AuthError, AuthState, Authenticated, HttpOidcClient, Identity,
-    Introspection, OidcClient, TokenSet,
+    authorization_url, form_encode, AuthConfig, AuthError, AuthState, Authenticated,
+    HttpOidcClient, Identity, Introspection, OidcClient, TokenSet,
 };
 use calc_frontend::db_reader::{HISTORY_ADMIN_QUERY, HISTORY_USER_QUERY, RESULT_QUERY};
 use calc_frontend::ports::{
@@ -117,6 +117,15 @@ fn get_request(uri: &str) -> Request<Body> {
         .method("GET")
         .uri(uri)
         .body(Body::empty())
+        .unwrap()
+}
+
+fn post_request(uri: &str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
         .unwrap()
 }
 
@@ -290,6 +299,19 @@ impl OidcClient for FakeOidc {
     }
 }
 
+/// Setzt die beiden Pflicht-Redirect-URIs jeder Testkonfiguration; das Skript
+/// hat keine stillen 8443-Defaults mehr.
+fn insert_required_uris(map: &mut HashMap<String, String>) {
+    map.insert(
+        "OIDC_REDIRECT_URI".to_string(),
+        "https://localhost:8444/login/oauth2/code/rauthy".to_string(),
+    );
+    map.insert(
+        "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
+        "https://localhost:8444/".to_string(),
+    );
+}
+
 fn auth_config() -> AuthConfig {
     let mut map = HashMap::new();
     map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
@@ -297,10 +319,7 @@ fn auth_config() -> AuthConfig {
     map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
     map.insert("OIDC_AUDIENCE_FRONTEND".to_string(), "frontend".to_string());
     map.insert("OIDC_AUDIENCE_BACKEND".to_string(), "backend".to_string());
-    map.insert(
-        "OIDC_REDIRECT_URI".to_string(),
-        "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
-    );
+    insert_required_uris(&mut map);
     AuthConfig::from_map(&map).expect("Testkonfiguration ist vollständig")
 }
 
@@ -714,6 +733,10 @@ async fn protected_routes_without_session_return_401_with_challenge() {
                 .body(Body::from("{}"))
                 .unwrap(),
         ),
+        // Die OTLP-Routen liegen ebenfalls im sessiongeschützten Router.
+        ("POST /otel/v1/traces", post_request("/otel/v1/traces")),
+        ("POST /otel/v1/metrics", post_request("/otel/v1/metrics")),
+        ("POST /otel/v1/logs", post_request("/otel/v1/logs")),
     ];
 
     for (label, request) in requests {
@@ -929,7 +952,9 @@ async fn result_access_follows_owner_admin_and_timeout_matrix_with_uniform_404()
 
 #[test]
 fn result_query_encodes_owner_and_admin_status_rules() {
-    assert!(RESULT_QUERY.contains("calculation_id = $1::uuid"));
+    // tokio-postgres serialisiert den sub als String; ohne die text-Zwischenstufe
+    // scheitert die Bindung an uuid.
+    assert!(RESULT_QUERY.contains("calculation_id = $1::text::uuid"));
     assert!(RESULT_QUERY.contains("owner_sub = $2"));
     assert!(RESULT_QUERY.contains("$3 AND status IN ('done', 'error')"));
     assert!(
@@ -1109,6 +1134,7 @@ async fn http_oidc_client_requests_token_exchange_and_client_credentials() {
         "client-secret".to_string(),
     );
     map.insert("OIDC_AUDIENCE_BACKEND".to_string(), "backend".to_string());
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
 
@@ -1150,7 +1176,13 @@ async fn http_oidc_client_requests_token_exchange_and_client_credentials() {
         !credentials.contains("subject_token"),
         "client_credentials trägt keinen subject_token: {credentials}"
     );
-    assert!(credentials.contains(&format!("audience={}", form_encode("backend"))));
+    // Rauthy wertet bei client_credentials den RFC-8707-Parameter `resource`
+    // aus und ignoriert `audience`.
+    assert!(credentials.contains(&format!("resource={}", form_encode("backend"))));
+    assert!(
+        !credentials.contains("audience="),
+        "client_credentials darf kein audience senden: {credentials}"
+    );
 }
 
 // ---------------------------------------------------------------------
@@ -1412,6 +1444,7 @@ async fn http_oidc_client_rejects_active_introspection_without_sub() {
         "OIDC_INTROSPECTION_URL".to_string(),
         format!("http://{addr}/introspect"),
     );
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
 
@@ -1454,8 +1487,8 @@ async fn collector_token_endpoint(
         .into_response()
 }
 
-/// M5: Der Collector-Token wird per `client_credentials` mit der Audience
-/// `otlp-collector` und dem Collector-Client angefordert.
+/// M5: Der Collector-Token wird per `client_credentials` mit der
+/// RFC-8707-Ressource `otlp-collector` und dem Collector-Client angefordert.
 #[tokio::test(flavor = "multi_thread")]
 async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1487,6 +1520,7 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
         "OIDC_AUDIENCE_COLLECTOR".to_string(),
         "otlp-collector".to_string(),
     );
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
 
@@ -1496,7 +1530,9 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     let body = &bodies[0];
     for expected in [
         "grant_type=client_credentials",
-        "audience=otlp-collector",
+        // RFC 8707: Rauthy liest bei client_credentials `resource`, nicht
+        // das nicht standardisierte `audience`.
+        "resource=otlp-collector",
         "client_id=collector",
         "client_secret=collector-secret",
     ] {
@@ -1509,8 +1545,138 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     incomplete.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
     incomplete.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
     incomplete.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    insert_required_uris(&mut incomplete);
     let config = AuthConfig::from_map(&incomplete).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
     let err = client.collector_token().await.expect_err("ohne Client-ID Fehler");
     assert!(err.to_string().contains("OIDC_COLLECTOR_CLIENT_ID"));
+}
+
+/// OF-33.9.13: Die Authorize-URL bindet den Code per RFC 8707 an die
+/// Frontend-Audience (`resource=frontend`), damit der Code-Austausch
+/// dieselbe Ressource anfordern kann.
+#[test]
+fn authorization_url_requests_frontend_resource() {
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    insert_required_uris(&mut map);
+    let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
+
+    let url = authorization_url(&config, "state-wert", "nonce-wert", "challenge-wert");
+
+    assert!(
+        url.contains(&format!("resource={}", form_encode("frontend"))),
+        "die Authorize-URL muss die Frontend-Ressource anfordern: {url}"
+    );
+    assert!(
+        !url.contains("audience="),
+        "die Authorize-URL nutzt `resource`, nicht `audience`: {url}"
+    );
+}
+
+/// OF-33.9.13: Der Code-Austausch wiederholt das bei `authorize` angeforderte
+/// `resource=frontend`; sonst traegt der Access-Token keine Frontend-Audience
+/// und `validate_claims` weist ihn ab.
+#[tokio::test(flavor = "multi_thread")]
+async fn http_oidc_client_exchanges_code_with_frontend_resource() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/token", post(token_endpoint))
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("lokaler IdP-Listener");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    map.insert("OIDC_TOKEN_URL".to_string(), format!("http://{addr}/token"));
+    insert_required_uris(&mut map);
+    let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
+    let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
+
+    let tokens = client
+        .exchange_code("code-1", "verifier-1")
+        .await
+        .expect("Code-Austausch");
+    assert_eq!(tokens.access_token, "backend-token");
+
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 1);
+    let body = &bodies[0];
+    for expected in [
+        "grant_type=authorization_code",
+        "code=code-1",
+        "code_verifier=verifier-1",
+        "resource=frontend",
+        "client_id=bff",
+    ] {
+        assert!(
+            body.contains(expected),
+            "Code-Austausch ohne {expected}: {body}"
+        );
+    }
+    assert!(
+        !body.contains("audience="),
+        "Code-Austausch darf kein audience senden: {body}"
+    );
+}
+
+// ---------------------------------------------------------------------
+// Endpunkt-Defaults (OF-33.9.13)
+// ---------------------------------------------------------------------
+
+/// Ohne gesetzte `OIDC_*_URL`-Variablen leiten alle Endpunkte vom Issuer ab
+/// und tragen das Rauthy-Pfadpraefix `/auth/v1/oidc/...`. Exakte Gleichheit,
+/// damit ein alter Pfad (`/auth/v1/token`) auffliegt.
+#[test]
+fn oidc_endpoint_defaults_use_auth_v1_oidc_paths() {
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    insert_required_uris(&mut map);
+
+    let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
+
+    for (label, actual, suffix) in [
+        ("Authorization", &config.authorization_endpoint, "oidc/authorize"),
+        ("Token", &config.token_endpoint, "oidc/token"),
+        ("Introspektion", &config.introspection_endpoint, "oidc/introspect"),
+        ("Logout", &config.end_session_endpoint, "oidc/logout"),
+    ] {
+        assert_eq!(
+            actual,
+            &format!("{ISSUER}{suffix}"),
+            "{label}-Default muss unter /auth/v1/oidc/ liegen"
+        );
+    }
+}
+
+/// Beide Redirect-URIs sind Pflicht: ein fehlender Wert ist ein
+/// Konfigurationsfehler mit dem Variablennamen, kein stiller 8443-Default.
+#[test]
+fn auth_config_requires_both_redirect_uris() {
+    for missing in ["OIDC_REDIRECT_URI", "OIDC_POST_LOGOUT_REDIRECT_URI"] {
+        let mut map = HashMap::new();
+        map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+        map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+        map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+        insert_required_uris(&mut map);
+        map.remove(missing);
+
+        let err = AuthConfig::from_map(&map)
+            .expect_err("fehlende Pflicht-URI hätte abgelehnt werden müssen");
+        assert!(
+            err.to_string().contains(missing),
+            "Fehler nennt {missing} nicht: {err}"
+        );
+    }
 }

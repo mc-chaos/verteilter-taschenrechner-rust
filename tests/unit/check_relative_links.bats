@@ -12,6 +12,8 @@
 setup() {
   ROOT="$(cd "${BATS_TEST_FILENAME%/*}/../.." && pwd)"
   SCRIPT="$ROOT/scripts/check-relative-links.py"
+  # tmp/ ist gitignoriert und fehlt im frischen Checkout.
+  mkdir -p "$ROOT/tmp"
   FIXTURE="$(mktemp -d "$ROOT/tmp/bats-links-XXXXXX")"
   cd "$FIXTURE" || return 1
   git init -q .

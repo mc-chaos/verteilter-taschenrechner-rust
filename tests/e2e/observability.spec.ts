@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { loginAs } from "./auth-support";
 import { submitCalculation } from "./support";
 
 // docs/testing.md (End-to-End): OTel-Zähler melden angenommene Spans,
@@ -77,7 +78,15 @@ function traceIdOf(traceparent: string): string | undefined {
   )?.[1];
 }
 
-test.describe("Observability end-to-end", () => {
+// Die UI-Prüfungen laufen als user2. user1 tragen bereits die Rechen- und
+// Verlaufs-Specs, und die Meta-Trace-Prüfung soll eine eigene, kleine
+// Historie sehen. admin scheidet aus, weil er die Union aller Nutzer liest
+// (docs/SPECS.md §15) und damit fremde Einträge in die Seite mischt.
+test.describe("Observability end-to-end im Browser", () => {
+  test.beforeEach(async ({ page }) => {
+    await loginAs(page, "user2");
+  });
+
   test("eine Interaktion sendet die drei Spans gemeinsam mit einer Trace-ID", async ({ page }) => {
     const tracePayloads: OtlpSpan[][] = [];
     page.on("request", (request) => {
@@ -224,30 +233,6 @@ test.describe("Observability end-to-end", () => {
     expect(after.failed_spans).toBe(0);
   });
 
-  test("ein vom Collector abgewiesener OTLP-Export zählt nicht als angenommen", async ({
-    request,
-  }) => {
-    // Abwarten, damit späte keepalive-Exporte vorheriger Tests die Differenz
-    // nicht verfälschen.
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const before = await health(request);
-
-    const response = await request.post("/otel/v1/traces", {
-      headers: { "Content-Type": "application/json" },
-      data: '{"resourceSpans":"nope"}',
-    });
-    expect(response.status()).toBeGreaterThanOrEqual(400);
-    expect(response.status()).toBeLessThan(500);
-
-    const after = await health(request);
-    expect(after.accepted_spans, "ein 4xx ist kein angenommener Span").toBe(
-      before.accepted_spans,
-    );
-    expect(after.failed_spans, "die Abweisung muss im Fehlerzähler sichtbar sein").toBe(
-      before.failed_spans + 1,
-    );
-  });
-
   // docs/observability.md: der Nginx-Seiten-Trace aus dem HTML ist die Wurzel;
   // jede Berechnung tauscht die Trace-ID global aus, und alle Spans eines
   // Durchlaufs (Interaktion, Berechnung, Verlauf) liegen in genau einer Trace.
@@ -347,5 +332,41 @@ test.describe("Observability end-to-end", () => {
     const secondTraceId = await runCalculation("6", "*", "7");
     expect(secondTraceId).not.toBe(firstTraceId);
     expect(secondTraceId).not.toBe(pageTraceId);
+  });
+});
+
+// /api/health ist eine dokumentierte Ausnahme und ohne Session lesbar;
+// /otel/v1/* verlangt dagegen eine Session. Ohne Login bleiben die globalen
+// Zählerdifferenzen frei von zusätzlichen Browser-Spans.
+test.describe("Collector ohne Browser-Session", () => {
+  test("ein vom Collector abgewiesener OTLP-Export zählt nicht als angenommen", async ({
+    request,
+  }) => {
+    // Abwarten, damit späte keepalive-Exporte vorheriger Tests die Differenz
+    // nicht verfälschen.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const before = await health(request);
+
+    const response = await request.post("/otel/v1/traces", {
+      headers: { "Content-Type": "application/json" },
+      data: '{"resourceSpans":"nope"}',
+    });
+    // /otel verlangt seit dem Auth-Fix eine Session: exakt 401 mit Challenge.
+    // Ein beliebiger 4xx wäre auch ohne Auth grün und ist deshalb zu schwach.
+    expect(response.status(), await response.text()).toBe(401);
+    expect(
+      response.headers()["www-authenticate"],
+      "die 401-Antwort muss eine Bearer-Challenge tragen",
+    ).toMatch(/^Bearer /);
+
+    const after = await health(request);
+    // Die Auth-Schicht weist vor dem OTLP-Handler ab; weder wird ein Span
+    // angenommen noch als fehlgeschlagen gezählt.
+    expect(after.accepted_spans, "ein 401 ist kein angenommener Span").toBe(
+      before.accepted_spans,
+    );
+    expect(after.failed_spans, "ein 401 erreicht den OTLP-Handler nicht").toBe(
+      before.failed_spans,
+    );
   });
 });

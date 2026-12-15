@@ -155,12 +155,17 @@ assert_file_matches() {
     || { fail "In $file fehlt Muster: $regex"; return 1; }
 }
 
-# service_has_network <service> <network>: exact membership in the list.
+# service_has_network <service> <network>: exact membership in the list form
+# or as a key of the mapping form (networks with aliases).
 assert_service_network() {
   local service="$1" network="$2" networks
   networks="$(compose_value "services.$service.networks")" \
     || { fail "services.$service.networks fehlt"; return 1; }
-  grep -qxF -- "$network" <<<"$networks" \
+  if grep -qxF -- "$network" <<<"$networks"; then
+    return 0
+  fi
+  python3 -c 'import json, sys; sys.exit(0 if sys.argv[2] in json.loads(sys.argv[1]) else 1)' \
+    "$networks" "$network" 2>/dev/null \
     || { fail "$service ist nicht in $network (Netze: $networks)"; return 1; }
 }
 

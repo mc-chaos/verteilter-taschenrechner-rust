@@ -98,9 +98,13 @@ pub fn handle_soap(state: &AppState, body: &[u8], traceparent: Option<&str>) -> 
     // Die Annahme ist synchron; die Verarbeitung läuft asynchron weiter.
     // Ein Store-Fehler publiziert bereits ein Fehlerereignis; ein
     // Publikationsfehler hat keinen bestätigten Ergebnisweg (SPECS §5).
+    // Das Ergebnis wird trotzdem gemeldet statt verworfen.
+    let task_id = calculation_id.clone();
     tokio::spawn(async move {
         let _permit = permit;
-        let _ = worker.process_one(calc, traceparent.as_deref()).await;
+        if let Err(err) = worker.process_one(calc, traceparent.as_deref()).await {
+            eprintln!("Berechnung {task_id} ist fehlgeschlagen: {err}");
+        }
     });
 
     http_response(202, "text/xml", build_submit_response(&calculation_id))
@@ -127,11 +131,17 @@ pub fn handle_soap_owned(
     let calculation_id = calc.calculation_id().to_string();
     let owner = identity.owner();
     let traceparent = traceparent.map(str::to_string);
+    // Fehler des Hintergrund-Tasks werden gemeldet, nicht verschluckt: Sonst
+    // wartet das Frontend vergeblich auf ein Ergebnis (stiller Timeout).
+    let task_id = calculation_id.clone();
     tokio::spawn(async move {
         let _permit = permit;
-        let _ = worker
+        if let Err(err) = worker
             .process_one_owned(calc, traceparent.as_deref(), owner, accepted_at)
-            .await;
+            .await
+        {
+            eprintln!("Berechnung {task_id} ist fehlgeschlagen: {err}");
+        }
     });
 
     http_response(202, "text/xml", build_submit_response(&calculation_id))

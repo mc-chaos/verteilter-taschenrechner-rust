@@ -45,6 +45,7 @@ if [ ! -s "${TLS_CERT}" ] || [ ! -s "${TLS_KEY}" ]; then
     attempt=1
     while :; do
         if step ca certificate webui "${TLS_CERT}" "${TLS_KEY}" \
+            --san localhost --san webui \
             --ca-url "${STEP_CA_URL}" --root "${TLS_CA}" \
             --provisioner "${STEP_CA_PROVISIONER}" \
             --provisioner-password-file "${password_file}" \

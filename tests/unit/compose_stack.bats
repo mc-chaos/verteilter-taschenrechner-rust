@@ -11,9 +11,11 @@
 # Container-Haertung).
 #
 # Prover-Vertrag fuer die implementierende Rolle (warden):
-#   - podman-compose.yml: zehn Dienste `webui`, `frontend`, `backend`, `db`,
-#     `mq`, `otel-collector`, `oteltui`, `migrate`, `step-ca`, `rauthy`;
-#     Netze `edge_net`, `core_net`, `metrics_net` und `auth_net`.
+#   - podman-compose.yml: elf Dienste `webui`, `frontend`, `backend`, `db`,
+#     `mq`, `otel-collector`, `issuer-proxy`, `oteltui`, `migrate`, `step-ca`,
+#     `rauthy`; Netze `edge_net`, `core_net`, `metrics_net` und `auth_net`.
+#     Der Collector teilt den Netz-Namespace des issuer-proxy; die
+#     Netzzugehoerigkeit des Collectors steht deshalb am Proxy.
 #   - config/env-template bleibt die einzige versionierte Konfiguration;
 #     `config/local-secrets.conf` ist gitignored und wird nur zur Laufzeit
 #     per env_file geladen.
@@ -34,8 +36,14 @@ setup() {
   # Host-Port und ohne Zugang zu DB/MQ/Backend.
   assert_compose_value networks.metrics_net.internal "true" || return 1
   assert_compose_value networks.metrics_net.ipam.config.0.subnet "172.30.77.0/24" || return 1
-  assert_compose_value services.otel-collector.networks \
-    "$(printf 'core_net\nmetrics_net\nauth_net')" || return 1
+  # Der Collector laeuft im Netz-Namespace des issuer-proxy; die Netze und
+  # DNS-Aliase liegen deshalb am Proxy. Der Alias otel-collector haelt den
+  # Namen des Collectors auf allen drei Netzen stabil.
+  assert_compose_value services.otel-collector.network_mode "service:issuer-proxy" \
+    || return 1
+  assert_compose_value services.issuer-proxy.networks \
+    '{"auth_net": {"aliases": ["otel-collector"]}, "core_net": {"aliases": ["otel-collector"]}, "metrics_net": {"aliases": ["otel-collector"]}}' \
+    || return 1
   # M11 (docs/fine-concept-auth.md Abschnitt 2.8): internes auth_net ohne
   # Host-Port fuer IdP, CA und die Dienste, die Tokens selbst pruefen.
   # edge_net behaelt seine Zwei-Dienste-Grenze; rauthy und step-ca haengen
@@ -55,9 +63,14 @@ setup() {
 @test "AC1: core_net enthaelt frontend, backend, db, mq, otel-collector und oteltui" {
   assert_compose_value networks.core_net.driver bridge || return 1
   local service
-  for service in backend db mq otel-collector oteltui; do
+  for service in backend db mq oteltui; do
     assert_service_network "$service" core_net || return 1
   done
+  # Der Collector haengt ueber den geteilten Netz-Namespace des issuer-proxy
+  # in core_net; der Proxy selbst muss dort Mitglied sein.
+  assert_compose_value services.otel-collector.network_mode "service:issuer-proxy" \
+    || return 1
+  assert_service_network issuer-proxy core_net || return 1
   assert_service_network frontend core_net || return 1
   # webui hat in core_net nichts zu suchen.
   local networks
@@ -66,9 +79,9 @@ setup() {
     || fail "webui haengt unerlaubt in core_net" || return 1
 }
 
-@test "AC1: der Stack besteht aus genau den zehn spezifizierten Diensten" {
+@test "AC1: der Stack besteht aus genau den elf spezifizierten Diensten" {
   assert_compose_keys services \
-    "$(printf 'backend\ndb\nfrontend\nmigrate\nmq\notel-collector\noteltui\nrauthy\nstep-ca\nwebui')" \
+    "$(printf 'backend\ndb\nfrontend\nissuer-proxy\nmigrate\nmq\notel-collector\noteltui\nrauthy\nstep-ca\nwebui')" \
     || return 1
 }
 
@@ -206,10 +219,10 @@ setup() {
     "$(printf 'OIDC_AUDIENCE_COLLECTOR\nOIDC_ISSUER\nOTEL_MONITOR_PASSWORD\nOTEL_MONITOR_USER\nREDIS_PASSWORD')" \
     || return 1
   assert_compose_keys services.frontend.environment \
-    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUDIENCE_FRONTEND\nOIDC_CA_CERT_PATH\nOIDC_CLIENT_ID_BFF\nOIDC_CLIENT_SECRET_BFF\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
+    "$(printf 'BACKEND_SOAP_URL\nOIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUDIENCE_FRONTEND\nOIDC_AUTHORIZE_URL\nOIDC_CA_CERT_PATH\nOIDC_CLIENT_ID_BFF\nOIDC_CLIENT_SECRET_BFF\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_END_SESSION_URL\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_POST_LOGOUT_REDIRECT_URI\nOIDC_REDIRECT_URI\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\nSESSION_SECRET\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.backend.environment \
-    "$(printf 'OIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_CA_CERT_PATH\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_ISSUER\nOIDC_JWKS_URL\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
+    "$(printf 'OIDC_AUDIENCE_BACKEND\nOIDC_AUDIENCE_COLLECTOR\nOIDC_AUTHORIZE_URL\nOIDC_CA_CERT_PATH\nOIDC_COLLECTOR_CLIENT_ID\nOIDC_COLLECTOR_CLIENT_SECRET\nOIDC_END_SESSION_URL\nOIDC_INTROSPECTION_URL\nOIDC_ISSUER\nOIDC_JWKS_URL\nOIDC_TOKEN_URL\nOTEL_EXPORTER_OTLP_ENDPOINT\nOTEL_SERVICE_NAME\ndatabase_url\nredis_url')" \
     || return 1
   assert_compose_keys services.webui.environment \
     "$(printf 'STEP_CA_PROVISIONER\nSTEP_CA_PROVISIONER_PASSWORD\nSTEP_CA_URL')" \
@@ -217,7 +230,7 @@ setup() {
   assert_compose_keys services.migrate.environment \
     "$(printf 'MIGRATIONS_DIR\nPGOPTIONS\ndatabase_url')" || return 1
   assert_compose_keys services.rauthy.environment \
-    "$(printf 'ENC_KEYS\nENC_KEY_ACTIVE\nHQL_NODE_ID\nHQL_SECRET_API\nHQL_SECRET_RAFT\nPUB_URL\nRP_ID\nRP_ORIGIN\nTLS_CERT\nTLS_GENERATE_SELF_SIGNED\nTLS_KEY')" || return 1
+    "$(printf 'BOOTSTRAP_API_KEY\nBOOTSTRAP_API_KEY_SECRET\nENC_KEYS\nENC_KEY_ACTIVE\nHQL_NODE_ID\nHQL_SECRET_API\nHQL_SECRET_RAFT\nPUB_URL\nRP_ID\nRP_ORIGIN\nTLS_CERT\nTLS_GENERATE_SELF_SIGNED\nTLS_KEY')" || return 1
   assert_compose_absent services.oteltui.environment || return 1
 
   # Die alten Env-Namen sind ersetzt, nicht zusaetzlich vorhanden: Die
@@ -255,6 +268,8 @@ setup() {
     || return 1
   assert_compose_matches services.step-ca.environment.DOCKER_STEPCA_INIT_PASSWORD "$pattern" \
     || return 1
+  assert_compose_matches services.rauthy.environment.BOOTSTRAP_API_KEY "$pattern" || return 1
+  assert_compose_matches services.rauthy.environment.BOOTSTRAP_API_KEY_SECRET "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.PUB_URL "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.ENC_KEYS "$pattern" || return 1
   assert_compose_matches services.rauthy.environment.ENC_KEY_ACTIVE "$pattern" || return 1
@@ -279,17 +294,39 @@ setup() {
   assert_compose_value services.step-ca.volumes.3 "rauthy_tls:/rauthy-tls" || return 1
 
   # Interne IdP-Endpunkte laufen ueber die Container-URL, der Issuer bleibt
-  # die oeffentliche Origin.
+  # die oeffentliche Origin. Rauthy 0.38 fuehrt alle OIDC-Endpunkte unter
+  # /auth/v1/oidc/; OIDC_ISSUER endet auf /auth/v1/ und ist die Basis der
+  # Browser-URLs.
   assert_compose_value services.frontend.environment.OIDC_ISSUER '${OIDC_ISSUER:?OIDC_ISSUER fehlt}' \
     || return 1
+  assert_compose_value services.frontend.environment.OIDC_AUTHORIZE_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize' || return 1
+  # Die Redirect-URIs leiten sich aus WEBUI_PORT ab, statt fest auf 8443
+  # verdrahtet zu sein: Ein anderer Port muss Frontend-Callback und
+  # Rauthy-Registrierung (scripts/rauthy-bootstrap.sh, PUBLIC_ORIGIN)
+  # zusammenhalten. Der :?-Guard bricht ohne WEBUI_PORT ab, statt still 8443
+  # anzunehmen.
+  assert_compose_value services.frontend.environment.OIDC_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/login/oauth2/code/rauthy' \
+    || return 1
+  assert_compose_value services.frontend.environment.OIDC_POST_LOGOUT_REDIRECT_URI \
+    'https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/' || return 1
   assert_compose_value services.frontend.environment.OIDC_TOKEN_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/token' || return 1
   assert_compose_value services.frontend.environment.OIDC_INTROSPECTION_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/introspect' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/introspect' || return 1
+  assert_compose_value services.frontend.environment.OIDC_END_SESSION_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/logout' || return 1
+  assert_compose_value services.backend.environment.OIDC_AUTHORIZE_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/authorize' || return 1
   assert_compose_value services.backend.environment.OIDC_JWKS_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/jwks' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/certs' || return 1
   assert_compose_value services.backend.environment.OIDC_TOKEN_URL \
-    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/token' || return 1
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/token' || return 1
+  assert_compose_value services.backend.environment.OIDC_INTROSPECTION_URL \
+    '${RAUTHY_INTERNAL_URL:?RAUTHY_INTERNAL_URL fehlt}/auth/v1/oidc/introspect' || return 1
+  assert_compose_value services.backend.environment.OIDC_END_SESSION_URL \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}oidc/logout' || return 1
 
   # Verbindungs-URLs beziehen die Zugangsdaten nur per Interpolation, und die
   # Anwendung nutzt ihre DB-Rolle statt des postgres-Superusers.

@@ -28,7 +28,10 @@ case "${COMMON_DIR}" in
 esac
 MAIN_ROOT="$(cd "${COMMON_DIR}/.." && pwd -P)"
 readonly SCRIPT_DIR GIT_ROOT MAIN_ROOT
-readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
+# Die lokalen Secrets gehoeren zum Projekt, nicht zum Worktree: Ein Worktree
+# hat keine eigene config/local-secrets.conf (wie in scripts/stack-up.sh).
+readonly SECRETS_FILE="${MAIN_ROOT}/config/local-secrets.conf"
+readonly COMPOSE_FILE="${GIT_ROOT}/podman-compose.yml"
 readonly PROJECT_NAME="verteilter-taschenrechner"
 readonly HEALTH_TIMEOUT=60
 
@@ -43,8 +46,9 @@ usage() {
 Verwendung: scripts/run-e2e.sh [--keep-up] [--help]
 
   Raeumt den Compose-Stack inklusive Volumes ab, baut ihn auf, wartet auf
-  /api/health der WebUI (Port aus config/local-secrets.conf, Standard 8080)
-  und auf die Collector-Bereitschaft, fuehrt die Playwright-E2E-Suite auf dem
+  /api/health der WebUI ueber HTTPS (Port aus config/local-secrets.conf,
+  Standard 8443) und auf die Collector-Bereitschaft, fuehrt die
+  Playwright-E2E-Suite auf dem
   Host aus und baut den Stack anschliessend wieder inklusive Volumes ab. Der
   Exit-Code der Suite wird weitergegeben. Gleichzeitige Laeufe werden ueber
   eine Sperre unter tmp/ verhindert.
@@ -53,6 +57,54 @@ Verwendung: scripts/run-e2e.sh [--keep-up] [--help]
     --keep-up     Laesst Stack und Volumes nach dem Lauf stehen.
     -h, --help    Zeigt diese Hilfe.
 USAGE
+}
+
+# Laedt die gemeinsame lokale Konfiguration des Haupt-Checkouts und
+# exportiert nur die fuer die E2E-Suite relevanten, nicht-leeren Werte.
+# Werte werden nie geloggt; E2E_* bleibt optional.
+load_e2e_secrets() {
+  local key
+  if [[ ! -f "${SECRETS_FILE}" ]]; then
+    printf 'FEHLER: %s fehlt.\n' "${SECRETS_FILE}" >&2
+    exit 1
+  fi
+  # shellcheck source=/dev/null
+  source "${SECRETS_FILE}"
+  while IFS= read -r key; do
+    case "${key}" in
+      RAUTHY_* | OIDC_* | E2E_* | WEBUI_PORT)
+        [[ -n "${!key:-}" ]] && export "${key?}"
+        ;;
+    esac
+  done < <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "${SECRETS_FILE}")
+}
+
+# Im Abnahme-Modus ist ein stiller Skip ein falsches Gruen: fehlt ein Wert fuer
+# Login oder Backend-API, bricht der Lauf ab. E2E_* bleibt bewusst optional
+# (config/env-template: ein leerer Wert laesst den Test sichtbar skippen).
+require_e2e_secrets() {
+  local key
+  local -a missing=()
+  local -a required=(
+    RAUTHY_ADMIN_EMAIL
+    "RAUTHY_ADMIN_PASSWORD"
+    RAUTHY_USER1_EMAIL
+    "RAUTHY_USER1_PASSWORD"
+    RAUTHY_USER2_EMAIL
+    "RAUTHY_USER2_PASSWORD"
+    OIDC_ISSUER
+    OIDC_CLIENT_ID_BACKEND
+    OIDC_CLIENT_SECRET_BACKEND
+    OIDC_AUDIENCE_BACKEND
+  )
+  for key in "${required[@]}"; do
+    [[ -n "${!key:-}" ]] || missing+=("${key}")
+  done
+  if ((${#missing[@]})); then
+    printf 'FEHLER: Pflichtwerte fuer die E2E-Abnahme fehlen in %s: %s\n' \
+      "${SECRETS_FILE}" "${missing[*]}" >&2
+    exit 1
+  fi
 }
 
 keep_up=false
@@ -124,15 +176,41 @@ printf 'Raeume alten Stack ab (Projekt %s) ...\n' "${PROJECT_NAME}"
 if [[ -f "${SECRETS_FILE}" ]]; then
   "${GIT_ROOT}/scripts/stack-up.sh"
 else
+  # Ohne Port kann stack-up.sh keine Konfiguration erzeugen. Ist der Port
+  # nicht exportiert und aus OIDC_ISSUER nicht ableitbar, gilt der
+  # dokumentierte Stack-Standard 8443.
+  if [[ -z "${WEBUI_PORT:-}" && -z "${OIDC_ISSUER:-}" ]]; then
+    WEBUI_PORT=8443
+  fi
   "${GIT_ROOT}/scripts/stack-up.sh" --init-local-secrets
 fi
 
+# Nach stack-up: es kann fehlende Werte (z. B. Testnutzer-Passwoerter)
+# ergaenzt haben. Erst laden, dann Pflichtwerte pruefen.
+load_e2e_secrets
+require_e2e_secrets
+
 # Der WebUI-Port steht in der lokalen Konfiguration (stack-up.sh hat sie
 # sichergestellt); er wird uebernommen, damit die E2E-Pruefung nicht auf einem
-# festen 8080 haengt. Ohne Eintrag bleibt 8080 der Standard.
+# festen Port haengt. Ohne Eintrag bleibt 8443 der Standard (TLS seit M11).
 webui_port="$(sed -n 's/^WEBUI_PORT=//p' "${SECRETS_FILE}" 2>/dev/null | tail -n 1)"
-webui_port="${webui_port:-8080}"
-HEALTH_URL="http://localhost:${webui_port}/api/health"
+webui_port="${webui_port:-8443}"
+BASE_URL="https://localhost:${webui_port}"
+HEALTH_URL="${BASE_URL}/api/health"
+
+# Seit M11 terminiert nginx TLS mit einem Leaf der Dev-CA step-ca. Den Root
+# holen wir wie stack-up.sh aus dem step-ca-Container; ohne ihn schlaegt jeder
+# curl-Versuch fehl. `--insecure` waere ein blinder Fleck und bleibt bewusst
+# ungenutzt.
+compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
+ca_file="${TMPDIR}/step-ca-root.crt"
+rm -f "${ca_file}"
+podman-compose "${compose_args[@]}" exec -T step-ca \
+  cat /home/step/certs/root_ca.crt >"${ca_file}" 2>/dev/null || true
+if [[ ! -s "${ca_file}" ]]; then
+  printf 'FEHLER: step-ca-Root konnte nicht gelesen werden (%s).\n' "${ca_file}" >&2
+  exit 1
+fi
 
 # Auf Erreichbarkeit von ${HEALTH_URL} UND Collector-Bereitschaft warten: ein
 # erreichbarer Stack mit collector_healthy=false wuerde die E2E-Suite ohne
@@ -143,13 +221,14 @@ collector_ready=false
 health_body=""
 while ((SECONDS < deadline)); do
   if health_body="$(curl --fail --silent --show-error --max-time 2 \
-    "${HEALTH_URL}" 2>/dev/null)" \
+    --cacert "${ca_file}" "${HEALTH_URL}" 2>/dev/null)" \
     && [[ "${health_body}" == *'"collector_healthy":true'* ]]; then
     collector_ready=true
     break
   fi
   sleep 2
 done
+rm -f "${ca_file}"
 if [[ "${collector_ready}" != true ]]; then
   printf 'FEHLER: Collector innerhalb von %s s nicht bereit (%s).\n' \
     "${HEALTH_TIMEOUT}" "${HEALTH_URL}" >&2
@@ -188,6 +267,6 @@ fi
 
 # Playwright-Suite auf dem Host (kein npx im Rust-Container).
 cd "${E2E_DIR}"
-E2E_BASE_URL="http://localhost:${webui_port}" \
+E2E_BASE_URL="${BASE_URL}" \
   PLAYWRIGHT_BROWSERS_PATH="${BROWSERS_PATH}" \
   npx playwright test

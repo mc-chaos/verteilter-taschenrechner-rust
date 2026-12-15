@@ -188,6 +188,14 @@ Receiver); die Berechnung läuft weiter. Ob alle internen
 Produzenten (etwa `pg_otel`) Token senden können, ist offen
 und wird hier nicht behauptet.
 
+Zusätzlich stehen die Gateway-Pfade des Frontends
+(`/otel/v1/traces`, `/otel/v1/metrics`, `/otel/v1/logs`) seit
+dem Auth-Fix hinter der Session-Prüfung: Anonyme Anfragen
+antworten `401` mit Bearer-Challenge, bevor der
+OTLP-Handler läuft, und verändern weder die angenommenen
+noch die fehlgeschlagenen Span-Zähler. Offen ohne Session
+bleiben nur `/healthz` und `/api/health`.
+
 Das Frontend betreibt zusätzlich ein TCP-Relay von Port `4317` zum
 Collector-gRPC-Endpunkt. Schlägt der Verbindungsaufbau zum Collector fehl,
 meldet `run_grpc_relay` (`services/frontend/src/otel.rs`) den Fehler an

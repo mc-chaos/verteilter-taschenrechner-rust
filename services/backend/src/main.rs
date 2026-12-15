@@ -68,10 +68,9 @@ async fn run_server() {
     // er, bleibt der Export ohne Bearer; der Fehler ist sichtbar.
     let collector_token = match config.oidc_collector_client_id.as_deref() {
         Some(client_id) => {
-            let token_url = config
-                .oidc_token_url
-                .clone()
-                .unwrap_or_else(|| format!("{}/token", config.oidc_issuer.trim_end_matches('/')));
+            let token_url = config.oidc_token_url.clone().unwrap_or_else(|| {
+                format!("{}/oidc/token", config.oidc_issuer.trim_end_matches('/'))
+            });
             match calc_backend::auth::collector_token(
                 &token_url,
                 client_id,
@@ -112,7 +111,7 @@ async fn run_server() {
         }
     };
 
-    let publisher = match RedisPublisher::new(&config.redis_url).await {
+    let publisher = match RedisPublisher::new(&config.redis_url) {
         Ok(publisher) => publisher,
         Err(err) => {
             eprintln!("Redis-Verbindung fehlgeschlagen: {err}");

@@ -35,11 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added TLS on port `8443` via the `step-ca` dev CA:
   nginx terminates TLS, leaf certificates are issued
   and renewed in the `webui` container (`step ca renew`
-  daemon); the renewal credential comes only from the
-  runtime environment.
+  daemon) with SANs `localhost` and `webui`; the renewal
+  credential comes only from the runtime environment.
 - Added OIDC authentication at the OTLP collector: the
   OTLP receivers require a valid token; telemetry
   without one is discarded and the calculation continues.
+- Added the M11 acceptance suite (`TASK-33.9`, 28 E2E
+  tests passing): browser login via the Rauthy page,
+  roles and ownership, per-user history, the admin
+  union (at most 30 rows), uniform `404` without
+  existence disclosure, and `401` for anonymous OTLP.
 - Added the database migrations and roles for M11: a
   one-off `migrate` service (refinery) adds `owner_sub`,
   `owner_name`, and `status` (`done`/`error`/`timeout`),
@@ -231,9 +236,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `$` count as references — YAML anchors and aliases (`&`, `*`) are no
   longer exempt, because they can carry literals. The known-secret patterns
   still scan the unchanged line.
-- `scripts/run-e2e.sh` now reads `WEBUI_PORT` from
-  `config/local-secrets.conf` (fallback `8080`) for the `/api/health`
-  wait and for `E2E_BASE_URL`, instead of a fixed port `8080`.
+- `scripts/run-e2e.sh` now reads the shared secrets from
+  `config/local-secrets.conf` in the main checkout (not
+  the worktree), requires the login and backend-API
+  values instead of silently skipping, and reads
+  `WEBUI_PORT` from there (fallback `8443`, HTTPS) for
+  the `/api/health` wait and for `E2E_BASE_URL`. The CA
+  root for the health wait is fetched from the `step-ca`
+  container.
+- `OIDC_REDIRECT_URI` and
+  `OIDC_POST_LOGOUT_REDIRECT_URI` are now mandatory
+  configuration for the frontend BFF; the former
+  hardcoded `https://localhost:8443` defaults were
+  removed, so a non-default port fails fast instead of
+  silently using the wrong redirect target.
 - `scripts/stack-up.sh` validates the Compose file with
   `podman-compose config -q` before `up` and aborts without starting
   the stack if it is invalid or cannot be fully interpolated.
@@ -256,6 +272,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed the frontend OTLP routes (`/otel/v1/traces`,
+  `/otel/v1/metrics`, `/otel/v1/logs`): they now sit
+  behind the session check like the calculation and
+  history routes. Anonymous requests answer `401` with
+  a Bearer challenge before the OTLP handler runs, so
+  neither the accepted nor the failed span counters
+  move; only `/healthz` and `/api/health` stay open.
+- Fixed the WebUI security headers in nginx: the strict
+  WebUI CSP is now included per location (static
+  delivery and BFF/API paths) instead of at server
+  level. Proxied Rauthy responses under `/auth/v1/`
+  keep Rauthy's own CSP; only the missing
+  `Permissions-Policy` header is added there, because
+  two CSP headers would block Rauthy's inline bootstrap
+  and proof-of-work worker.
 - Fixed quoting in `scripts/stack-up.sh
   --init-local-secrets`: generated values are now written
   with `%q`, so values containing spaces or special

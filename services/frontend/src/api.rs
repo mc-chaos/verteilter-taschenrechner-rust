@@ -122,15 +122,19 @@ pub fn router(state: AppState) -> Router {
 
 /// Baut den authentifizierten Router des BFF.
 ///
-/// `/api/calculate`, `/api/history` und `/api/results/{id}` verlangen eine
-/// Session; `/auth/login`, der Callback und `/auth/logout` bilden den
-/// OIDC-Ablauf. `/healthz`, `/api/health` und die OTLP-Pfade bleiben wie
-/// bisher offen (docs/SPECS.md §15, FR-05).
+/// `/api/calculate`, `/api/history`, `/api/results/{id}` und die OTLP-Pfade
+/// verlangen eine Session; `/auth/login`, der Callback und `/auth/logout`
+/// bilden den OIDC-Ablauf. Nur `/healthz` und `/api/health` bleiben offen
+/// (docs/SPECS.md §15, FR-05). Anonyme Telemetrie wird verworfen
+/// (docs/design-auth.md Abschnitt 5).
 pub fn router_with_auth(state: AppState, auth: AuthState) -> Router {
     let protected = Router::new()
         .route("/api/calculate", post(calculate_authenticated))
         .route("/api/history", get(history_authenticated))
         .route("/api/results/{id}", get(result_handler))
+        .route("/otel/v1/traces", post(otel_traces_handler))
+        .route("/otel/v1/metrics", post(otel_metrics_handler))
+        .route("/otel/v1/logs", post(otel_logs_handler))
         .route_layer(from_fn_with_state(auth.clone(), require_session));
 
     let auth_pages: Router<AppState> = Router::new()
@@ -144,10 +148,7 @@ pub fn router_with_auth(state: AppState, auth: AuthState) -> Router {
 
     let open: Router<AppState> = Router::new()
         .route("/api/health", get(health_handler))
-        .route("/healthz", get(healthz_handler))
-        .route("/otel/v1/traces", post(otel_traces_handler))
-        .route("/otel/v1/metrics", post(otel_metrics_handler))
-        .route("/otel/v1/logs", post(otel_logs_handler));
+        .route("/healthz", get(healthz_handler));
 
     protected
         .merge(auth_pages)

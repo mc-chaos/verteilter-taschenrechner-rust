@@ -484,16 +484,32 @@ async fn config_from_map_defaults_overrides_and_invalid_values() {
     );
 }
 
-/// `from_env` liest exakt `WORKER_MAX_CONCURRENCY` und `WORKER_MAX_PENDING`.
-/// Der Test kontrolliert seine Voraussetzungen selbst: Er entfernt beide
-/// Variablen, setzt sie explizit und räumt am Ende auf. Kein anderer Test
-/// liest diese Variablen.
+/// Ohne `OIDC_JWKS_URL` zeigt der Default auf den Rauthy-Certs-Endpunkt
+/// `/auth/v1/oidc/certs` statt auf einen geratenen Well-Known-Pfad.
+#[test]
+fn config_default_jwks_url_uses_oidc_certs_path() {
+    let empty: HashMap<String, String> = HashMap::new();
+    let config = Config::from_map(&empty).expect("leere Map liefert Defaults");
+    assert_eq!(config.oidc_issuer, "https://localhost:8443/auth/v1/");
+    assert_eq!(
+        config.oidc_jwks_url,
+        "https://localhost:8443/auth/v1/oidc/certs"
+    );
+}
+
+/// `from_env` liest exakt `WORKER_MAX_CONCURRENCY`, `WORKER_MAX_PENDING` und
+/// `redis_url`. Der Test kontrolliert seine Voraussetzungen selbst: Er
+/// entfernt die Variablen, setzt sie explizit und räumt am Ende auf. Kein
+/// anderer Test liest diese Variablen. Die Env-Mutationen liegen bewusst in
+/// einem Test, weil die Prozessumgebung zwischen parallelen Tests geteilt ist.
 #[tokio::test]
 async fn config_from_env_reads_exact_variable_names_and_rejects_invalid_numbers() {
     const CONCURRENCY: &str = "WORKER_MAX_CONCURRENCY";
     const PENDING: &str = "WORKER_MAX_PENDING";
+    const REDIS_URL: &str = "redis_url";
     std::env::remove_var(CONCURRENCY);
     std::env::remove_var(PENDING);
+    std::env::remove_var(REDIS_URL);
 
     let defaults = match Config::from_env() {
         Ok(config) => config,
@@ -501,15 +517,24 @@ async fn config_from_env_reads_exact_variable_names_and_rejects_invalid_numbers(
     };
     assert_eq!(defaults.worker_max_concurrency, 16);
     assert_eq!(defaults.worker_max_pending, 128);
+    assert_eq!(
+        defaults.redis_url, "redis://mq:6379",
+        "ohne redis_url gilt der Default ohne Passwort"
+    );
 
     std::env::set_var(CONCURRENCY, "4");
     std::env::set_var(PENDING, "8");
+    std::env::set_var(REDIS_URL, "redis://mq:6379/1?password=dummy");
     let overridden = match Config::from_env() {
         Ok(config) => config,
         Err(_) => panic!("from_env hätte die gesetzten Overrides übernehmen müssen"),
     };
     assert_eq!(overridden.worker_max_concurrency, 4);
     assert_eq!(overridden.worker_max_pending, 8);
+    assert_eq!(
+        overridden.redis_url, "redis://mq:6379/1?password=dummy",
+        "from_env muss redis_url aus der Umgebung lesen"
+    );
 
     std::env::set_var(CONCURRENCY, "abc");
     assert!(
@@ -519,6 +544,7 @@ async fn config_from_env_reads_exact_variable_names_and_rejects_invalid_numbers(
 
     std::env::remove_var(CONCURRENCY);
     std::env::remove_var(PENDING);
+    std::env::remove_var(REDIS_URL);
 }
 
 // ---------------------------------------------------------------------
