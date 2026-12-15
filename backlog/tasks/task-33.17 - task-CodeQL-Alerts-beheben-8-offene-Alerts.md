@@ -1,10 +1,10 @@
 ---
 id: TASK-33.17
 title: '[task] CodeQL-Alerts beheben (8 offene Alerts)'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-15 07:20'
-updated_date: '2026-12-15 07:35'
+updated_date: '2026-12-15 07:53'
 labels: []
 dependencies: []
 parent_task_id: TASK-33
@@ -35,5 +35,17 @@ Nachweise der vollen Kette (promptseitig Exit 0, artefaktseitig geprüft): tmp/c
 Restbefunde (nicht blockierend): (1) Das formale CodeQL-Ergebnis liegt erst im CI des PR vor. Pflicht nach PR/Merge (Aufgabe selbst): für #1 bis #8 prüfen, dass die Alerts auf GitHub geschlossen sind, ohne Dismiss; sollte CodeQL die verbleibenden Value-Operanden (api.rs:221-225, api.rs:233) weiter als unsafe-deserialization melden, ist der Befund erneut zu openen. (2) Nicht zu den acht Alerts gehörende {text}-Interpolationen bleiben in tests/tests/frontend_auth.rs:1458,1473,1486-1489 bestehen; sie waren nicht Gegenstand der acht gemeldeten Stellen und sind Sache von Review/Devil, kein Judge-Blocker.
 
 Verdict: pass
+---
+
+author: paladin
+created: 2026-12-15 07:53
+---
+Review-Abschlussvotum (ausgeführt von fast-generic für paladin): PASS. #1/#2/#3 nutzen echte Laufzeit-Entropie, Duplikat-Schlüssel-Semantik und explizites null erhalten, keine Secret-/Debug-Interpolationen mehr. Nicht blockierend: formale #8-Schließung erst nach PR-CI.
+---
+
+author: orchestrator
+created: 2026-12-15 07:53
+---
+Gates grün: Test (volle Kette), Judge PASS, Review PASS, CHANGELOG aktualisiert. Merge nach main, Veröffentlichung per PR.
 ---
 <!-- COMMENTS:END -->
