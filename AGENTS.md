@@ -334,6 +334,11 @@ und ein Branch ohne Task-ID dem Muster widerspräche. Ab dem ersten
 angelegten Task gilt die Task-Pflicht ohne Ausnahme. Weitere
 Backlog-Änderungen laufen über Worktree, Branch und Merge.
 
+**Merge-Trailer:** Merge-Commits werden immer mit
+`-m "Role: <rolle>" -m "Task: <id>"` abgeschlossen. Bricht der Hook den
+Merge-Commit ab, wird der Merge mit `git commit` samt Trailern nachgezogen
+statt erneut zu mergen.
+
 Details: [docs/workflow.md](docs/workflow.md).
 
 ## 2. Sicherheit

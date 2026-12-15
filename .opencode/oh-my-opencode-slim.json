@@ -861,18 +861,21 @@
         "edit": {
           "*": "deny",
           "AGENTS.md": "allow",
+          "worktrees/**/AGENTS.md": "allow",
           "**/AGENTS.md": "allow",
           ".bus/**": "allow"
         },
         "write": {
           "*": "deny",
           "AGENTS.md": "allow",
+          "worktrees/**/AGENTS.md": "allow",
           "**/AGENTS.md": "allow",
           ".bus/**": "allow"
         },
         "apply_patch": {
           "*": "deny",
           "AGENTS.md": "allow",
+          "worktrees/**/AGENTS.md": "allow",
           ".bus/**": "allow"
         },
         "bash": {
@@ -1115,7 +1118,8 @@
           "services/db/**": "allow",
           "services/otel/**": "allow",
           "scripts/**": "allow",
-          ".github/workflows/**": "allow",
+          ".github/**": "allow",
+          "worktrees/**/.github/**": "allow",
           ".githooks/**": "allow",
           ".megalinter.yaml": "allow",
           ".yamllint": "allow",
@@ -1132,7 +1136,6 @@
           "worktrees/**/services/db/**": "allow",
           "worktrees/**/services/otel/**": "allow",
           "worktrees/**/scripts/**": "allow",
-          "worktrees/**/.github/workflows/**": "allow",
           "worktrees/**/.githooks/**": "allow",
           "worktrees/**/.megalinter.yaml": "allow",
           "worktrees/**/.yamllint": "allow",
@@ -1151,7 +1154,8 @@
           "services/db/**": "allow",
           "services/otel/**": "allow",
           "scripts/**": "allow",
-          ".github/workflows/**": "allow",
+          ".github/**": "allow",
+          "worktrees/**/.github/**": "allow",
           ".githooks/**": "allow",
           ".megalinter.yaml": "allow",
           ".yamllint": "allow",
@@ -1168,7 +1172,6 @@
           "worktrees/**/services/db/**": "allow",
           "worktrees/**/services/otel/**": "allow",
           "worktrees/**/scripts/**": "allow",
-          "worktrees/**/.github/workflows/**": "allow",
           "worktrees/**/.githooks/**": "allow",
           "worktrees/**/.megalinter.yaml": "allow",
           "worktrees/**/.yamllint": "allow",
@@ -1180,7 +1183,11 @@
           "worktrees/**/.tools/**": "allow",
           "worktrees/**/opencode.jsonc": "allow"
         },
-        "apply_patch": "deny",
+        "apply_patch": {
+          "*": "deny",
+          ".github/**": "allow",
+          "worktrees/**/.github/**": "allow"
+        },
         "bash": {
           "*": "allow",
           "sed -i*": "deny",
