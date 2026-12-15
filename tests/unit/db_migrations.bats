@@ -183,11 +183,12 @@ migrate_as_migrator() {
   done < <(migration_files)
 }
 
-# seed_owner <owner_sub> <owner_name> <anzahl> <stunden-offset>
+# seed_owner <owner_sub> <owner_name> <anzahl> <stunden-offset> [status]
 # Deterministische Zeitstempel: innerhalb eines Nutzers ist g=1 am neuesten,
-# ein hoeherer Stunden-Offset macht den Nutzer insgesamt neuer.
+# ein hoeherer Stunden-Offset macht den Nutzer insgesamt neuer. status ist
+# optional und steht fuer die Ranking-Tests auf timeout.
 seed_owner() {
-  local owner="$1" name="$2" count="$3" hours="$4"
+  local owner="$1" name="$2" count="$3" hours="$4" status="${5:-done}"
   exec_psql -- -c "
     INSERT INTO calculations
       (calculation_id, operand_a, operator, operand_b, result,
@@ -196,7 +197,7 @@ seed_owner() {
            TIMESTAMPTZ '2026-01-01 00:00:00+00'
              - (g || ' minutes')::interval
              + ($hours * interval '1 hour'),
-           '$owner', '$name', 'done'
+           '$owner', '$name', '$status'
     FROM generate_series(1, $count) AS g;"
 }
 
@@ -408,6 +409,22 @@ count_selected() {
   [ "$(count_selected "$rows" "owner_sub = 'user-a' AND status = 'timeout'")" -eq 1 ]
   [ "$(count_selected "$rows" "owner_sub = 'user-b' AND status = 'timeout'")" -eq 0 ]
   [ "$(count_selected "$rows" "owner_sub = 'user-b' AND status = 'done'")" -eq 3 ]
+
+  # Ranking-Reihenfolge: die Sichtbarkeit muss VOR dem Ranking greifen.
+  # Ein fremder Nutzer mit mehr als 10 neueren timeout-Zeilen belegt sonst
+  # dessen 10 Rangplaetze; die lesbaren done-Zeilen fielen nach dem Ranking
+  # heraus (alte Query: 10 Zeilen, B-done 0). Filtert die Query vor dem
+  # Ranking, bleiben die drei done-Zeilen sichtbar (neue Query: 13 Zeilen).
+  exec_psql -- -c 'TRUNCATE calculations' || return 1
+  seed_owner user-a A-name 12 0 || return 1
+  seed_owner user-b B-done 3 -10 done || return 1
+  seed_owner user-b B-timeout 12 10 timeout || return 1
+
+  rows="$(history_admin user-a)"
+  [ "$(grep -c . <<<"$rows")" -eq 13 ]
+  [ "$(count_selected "$rows" "owner_sub = 'user-b' AND status = 'done'")" -eq 3 ]
+  [ "$(count_selected "$rows" "owner_sub = 'user-b' AND status = 'timeout'")" -eq 0 ]
+  [ "$(count_selected "$rows" "owner_sub = 'user-a'")" -eq 10 ]
 
   # Vier Nutzer mit je 12 Zeilen: 40 Kandidaten, das LIMIT 30 schneidet ab.
   exec_psql -- -c 'TRUNCATE calculations' || return 1
