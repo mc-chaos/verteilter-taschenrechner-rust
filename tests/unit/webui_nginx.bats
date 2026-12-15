@@ -12,6 +12,53 @@ setup() {
   setup_webui_paths
 }
 
+# --- Helfer fuer die Rauthy-Allowlist -------------------------------------
+# nginx wertet Map-Eintraege mit "~" als PCRE in Dateireihenfolge aus, der
+# erste Treffer gewinnt, ohne Treffer gilt default. Diese Helfer lesen genau
+# den Map-Block aus nginx.conf und werten ihn gegen einen Pfad aus. Fuer den
+# Vergleich mit grep -E wird nur "(?:" zu "(" normalisiert; das aendert die
+# Treffersemantik nicht, weil keine Rueckwaertsreferenzen vorkommen.
+rauthy_map_block() {
+  nginx_active | awk '
+    $1 == "map" && $2 == "$uri" { inside = 1 }
+    inside { print }
+    inside && /\}/ { exit }
+  '
+}
+
+rauthy_allowed() {
+  local uri="$1" block line regex value default=""
+  local re_default='^[[:space:]]*default[[:space:]]+([01])[[:space:]]*;'
+  local re_entry='^[[:space:]]*~([^[:space:]]+)[[:space:]]+([01])[[:space:]]*;'
+  block="$(rauthy_map_block)"
+  [ -n "$block" ] || { fail "map \$uri \$rauthy_path_allowed fehlt"; return 1; }
+  while IFS= read -r line; do
+    if [[ "$line" =~ $re_default ]]; then
+      default="${BASH_REMATCH[1]}"
+      continue
+    fi
+    if [[ "$line" =~ $re_entry ]]; then
+      regex="${BASH_REMATCH[1]}"
+      value="${BASH_REMATCH[2]}"
+      regex="${regex//(?:/(}"
+      if printf '%s\n' "$uri" | grep -qE -- "$regex"; then
+        printf '%s\n' "$value"
+        return 0
+      fi
+    fi
+  done <<<"$block"
+  printf '%s\n' "$default"
+}
+
+# log_format <name>: der vollstaendige log_format-Block (mehrzeilig).
+nginx_log_format() {
+  nginx_active | awk -v name="$1" '
+    $1 == "log_format" && $2 == name { inside = 1 }
+    inside { print }
+    inside && /;/ { exit }
+  '
+}
+
 @test "AC5: Nginx lauscht oeffentlich auf 8443 (TLS) und intern auf 8080 (Metriken)" {
   # Oeffentliche TLS-Endstelle (SPECS §15, docs/fine-concept-auth.md).
   assert_nginx_matches 'listen[[:space:]]+8443[[:space:]]+ssl' || return 1
@@ -60,6 +107,22 @@ setup() {
   csp="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
   grep -qF -- "$csp" <<<"$flat" \
     || fail "Content-Security-Policy entspricht nicht der Spezifikation" || return 1
+}
+
+@test "R1: nosniff ist je OTLP- und Health-Location gesetzt" {
+  local path pattern
+  for path in /otel/v1/traces /otel/v1/metrics /otel/v1/logs; do
+    pattern="location[[:space:]]*=[[:space:]]*$path"
+    assert_location_matches "$pattern" \
+      'X-Content-Type-Options[[:space:]]+"?nosniff' || return 1
+  done
+  # Auch der /otel/-Catch-all und /healthz antworten ohne CSP, aber mit nosniff.
+  pattern='location[[:space:]]+/otel/'
+  assert_location_matches "$pattern" \
+    'X-Content-Type-Options[[:space:]]+"?nosniff' || return 1
+  pattern='location[[:space:]]*=[[:space:]]*/healthz'
+  assert_location_matches "$pattern" \
+    'X-Content-Type-Options[[:space:]]+"?nosniff' || return 1
 }
 
 @test "AC7: API wird mit Rate-Limit weitergeleitet" {
@@ -156,23 +219,130 @@ setup() {
   assert_location_matches "$pattern" 'proxy_set_header[[:space:]]+Host[[:space:]]+\$host' || return 1
 }
 
-@test "Auth: Admin-Pfade unter /auth/v1/ liefern 403 statt Durchreichung" {
-  local pattern='location[[:space:]]+~.*auth/v1.*admin'
-  assert_location_matches "$pattern" 'return[[:space:]]+403' || return 1
+@test "Auth: Allowlist ist fail-closed und laesst nur Login-Pfade durch" {
+  local block uri
+  block="$(rauthy_map_block)"
+  [ -n "$block" ] || { fail "map \$uri \$rauthy_path_allowed fehlt"; return 1; }
+  grep -qE '^[[:space:]]*default[[:space:]]+0[[:space:]]*;' <<<"$block" \
+    || { fail "Allowlist-Default ist nicht 0 (fail-closed)"; return 1; }
 
+  # Erlaubter Browser-Login und oeffentliche OIDC-Endpunkte.
+  [ "$(rauthy_allowed /auth/v1/)" = 1 ] \
+    || { fail "/auth/v1/ ist nicht erlaubt"; return 1; }
+  [ "$(rauthy_allowed /auth/v1/oidc/authorize)" = 1 ] \
+    || { fail "/auth/v1/oidc/authorize ist nicht erlaubt"; return 1; }
+
+  # Verwaltung, die nackte users-Route und Unbekanntes bleiben gesperrt.
+  for uri in /auth/v1/admin /auth/v1/admin/users /auth/v1/users /auth/v1/unbekannt; do
+    [ "$(rauthy_allowed "$uri")" = 0 ] \
+      || { fail "$uri ist nicht gesperrt"; return 1; }
+  done
+}
+
+@test "Auth: Admin-Pfade unter /auth/v1/ liefern 403 statt Durchreichung" {
+  local pattern='location[[:space:]]+~[[:space:]]+.*auth/v1/admin'
   local block
   block="$(location_block "$pattern")"
   [ -n "$block" ] || { fail "Keine Admin-Sperre unter /auth/v1/"; return 1; }
 
-  local name
-  for name in admin users roles clients; do
-    grep -qF -- "$name" <<<"$block" \
-      || fail "Admin-Pfad $name ist nicht gesperrt" || return 1
+  # Die Sperre wird an ihrem echten Treffer geprueft, nicht am Meldungstext.
+  local header regex uri
+  header="$(head -n1 <<<"$block")"
+  regex="$(sed -nE 's/.*location[[:space:]]+~[[:space:]]+([^[:space:]]+)[[:space:]]*\{.*/\1/p' <<<"$header")"
+  [ -n "$regex" ] || { fail "Admin-Location hat kein Regex-Muster: $header"; return 1; }
+  regex="${regex//(?:/(}"
+
+  for uri in /auth/v1/admin /auth/v1/admin/users /auth/v1/admin/roles /auth/v1/admin/clients; do
+    grep -qE -- "$regex" <<<"$uri" \
+      || { fail "Admin-Sperre matcht $uri nicht"; return 1; }
+  done
+  # Nicht zu breit: normale Auth-Pfade und ein Praefix-Nachbar bleiben frei.
+  for uri in /auth/v1/administrator /auth/v1/users /auth/v1/oidc/authorize; do
+    ! grep -qE -- "$regex" <<<"$uri" \
+      || { fail "Admin-Sperre matcht $uri zu breit"; return 1; }
   done
 
+  assert_location_matches "$pattern" 'return[[:space:]]+403' || return 1
   # Die gesperrten Pfade werden nicht doch an Rauthy weitergeleitet.
   ! grep -q 'proxy_pass' <<<"$block" \
     || fail "Admin-Pfade werden trotz 403 weitergeleitet" || return 1
+}
+
+@test "Auth: Auth-Logformat enthaelt keine Query und keinen Referer" {
+  local format forbidden
+  format="$(nginx_log_format auth_no_query)"
+  [ -n "$format" ] || { fail "log_format auth_no_query fehlt"; return 1; }
+
+  grep -qF '$uri' <<<"$format" \
+    || { fail "auth_no_query loggt nicht \$uri (Pfad ohne Query)"; return 1; }
+  grep -qF '$request_method' <<<"$format" \
+    || { fail "auth_no_query loggt die Methode nicht"; return 1; }
+
+  for forbidden in '$http_referer' '$request_uri' '$args' '$query_string' \
+    '$http_cookie' '$http_authorization'; do
+    ! grep -qF -- "$forbidden" <<<"$format" \
+      || { fail "auth_no_query enthaelt $forbidden"; return 1; }
+  done
+  # $request (mit Query) ist verboten, $request_method nicht.
+  ! grep -qE '\$request([^_]|$)' <<<"$format" \
+    || { fail "auth_no_query enthaelt \$request inklusive Query"; return 1; }
+}
+
+@test "Auth: alle vier Auth-Locations loggen mit auth_no_query" {
+  local pattern
+  local patterns=(
+    'location[[:space:]]+~[[:space:]]+.*auth/v1/admin'
+    'location[[:space:]]+/auth/v1/'
+    'location[[:space:]]+~[[:space:]]+.*auth/[(]login'
+    'location[[:space:]]*=[[:space:]]*/login/oauth2/code/rauthy'
+  )
+  for pattern in "${patterns[@]}"; do
+    assert_location_matches "$pattern" \
+      'access_log[[:space:]]+/dev/stdout[[:space:]]+auth_no_query' || return 1
+  done
+}
+
+@test "Auth: otel_trace off an allen vier Auth-Locations" {
+  local pattern
+  local patterns=(
+    'location[[:space:]]+~[[:space:]]+.*auth/v1/admin'
+    'location[[:space:]]+/auth/v1/'
+    'location[[:space:]]+~[[:space:]]+.*auth/[(]login'
+    'location[[:space:]]*=[[:space:]]*/login/oauth2/code/rauthy'
+  )
+  # Kein Span auf Auth-Pfaden: die Query traegt code, state und id_token_hint.
+  for pattern in "${patterns[@]}"; do
+    assert_location_matches "$pattern" 'otel_trace off' || return 1
+  done
+}
+
+@test "Auth: Map-Wert 0 fuehrt in /auth/v1/ wirklich zum 403-Zweig" {
+  local pattern='location[[:space:]]+/auth/v1/'
+  local block uri
+  block="$(location_block "$pattern")"
+  [ -n "$block" ] || { fail "location /auth/v1/ fehlt"; return 1; }
+
+  # Die Location muss den Allowlist-Wert ueberhaupt auswerten ...
+  local re_guard="if[[:space:]]*\([[:space:]]*[$]rauthy_path_allowed[[:space:]]*=[[:space:]]*0[[:space:]]*\)"
+  grep -qE "$re_guard" <<<"$block" \
+    || { fail "/auth/v1/ verzweigt nicht auf \$rauthy_path_allowed = 0"; return 1; }
+
+  # ... und der 0-Zweig muss selbst mit 403 antworten. Map=0 allein sperrt
+  # nichts: faellt der return weg, reicht nginx trotzdem an Rauthy durch.
+  local if_block
+  if_block="$(awk '
+    /\$rauthy_path_allowed[[:space:]]*=[[:space:]]*0/ { inside = 1 }
+    inside { print }
+    inside && /}/ { exit }
+  ' <<<"$block")"
+  grep -qE 'return[[:space:]]+403' <<<"$if_block" \
+    || { fail "Der 0-Zweig liefert kein return 403: $if_block"; return 1; }
+
+  # Beide Pfade sind wirklich Map-Wert 0 und laufen nur ueber den 403-Zweig.
+  for uri in /auth/v1/users /auth/v1/unbekannt; do
+    [ "$(rauthy_allowed "$uri")" = 0 ] \
+      || { fail "$uri hat nicht Map-Wert 0"; return 1; }
+  done
 }
 
 @test "Auth: BFF-Pfade /auth/login|logout|callback gehen an das Frontend" {

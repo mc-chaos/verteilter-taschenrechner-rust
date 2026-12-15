@@ -61,6 +61,35 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
   `Permissions-Policy`. Zwei CSP-Header würden die
   Schnittmenge erzwingen und Rauthys Bootstrap brechen.
 
+### IdP-Allowlist von nginx
+
+Nginx reicht unter `/auth/v1/` nur die in
+`services/webui/nginx.conf` über `$rauthy_path_allowed`
+freigegebenen Rauthy-Pfade an den IdP durch; alles andere
+antwortet mit `403`, die Admin-Pfade von Rauthy ebenfalls.
+Die Bewertung der Pfade für Browser-Login und BFF ist gegen
+den Rauthy-Quelltext und das Image `0.38.3` (v0.38.3)
+verifiziert (TASK-33.16, geprüft am 15.12.2026):
+
+| Bewertung | Pfade (unter `/auth/v1/`) | Begründung |
+|---|---|---|
+| Benötigt und erlaubt | `oidc/authorize` (samt `oidc/authorize/refresh`), `oidc/session`, `oidc/token`, `oidc/introspect`, `oidc/certs`, `oidc/logout`; `_app/*`, `assets/*`, `theme/{client_id}/{ts}`, `clients/{id}/favicon` und `clients/{id}/logo` (nur `GET`/`HEAD`), `pow`, `keep_alive`; `tos/latest`, `tos/accept`, `tos/deny`; `users/otp_start`, `users/otp_finish`, `users/otp_resend`, `users/webauthn_start`, `users/webauthn_finish` | Browser-Login und BFF |
+| Nicht benötigt, entfernt | `oidc/userinfo`, `ping` | Für Browser-Login/BFF nicht erforderlich; nicht in der Allowlist-Map |
+| Nicht für den Login benötigt, weiter erlaubt | `oidc/certs/{kid}` (optional), `health`, Index `/auth/v1/`, `.well-known/openid-configuration` | `health` bleibt wegen der Projekt-Skripte/Tests erlaubt, die `/auth/v1/health` über nginx nutzen; die übrigen Einträge stehen so in der Allowlist-Map in `services/webui/nginx.conf` |
+
+Bewertung von `users/otp_resend` (ebenfalls TASK-33.16,
+Rauthy v0.38.3):
+
+- Kein Session-Check; Voraussetzung ist der 48-stellige
+  Zufallscode aus `otp_start` mit 5-Minuten-TTL.
+- Kein Rate-Limit in Rauthy; nginx hat an `/auth/v1/` kein
+  `limit_req` (die Zonen gelten nur für `/api/` und OTLP).
+- Bei geleaktem Code wäre die Folge eine Mail-Flut, kein
+  Account-Takeover.
+- Empfehlung: `otp_resend` erlaubt lassen und optional ein
+  `limit_req` (z. B. `3r/m`) erwägen; umgesetzt ist das
+  Limit nicht.
+
 ## Secrets und sensible Daten
 
 - Keine Passwörter, Tokens, API-Keys, privaten Schlüssel oder rohen IP-Adressen

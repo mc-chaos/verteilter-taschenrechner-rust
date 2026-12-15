@@ -53,7 +53,8 @@ dieser Festlegung, soweit sie Abschnitt 12 offen lässt.
 unverändert durch; eine Token-Prüfung ist `nginx` in den
 Quellen nicht zugewiesen. Über `nginx` sind nur
 OIDC-Endpunkte und die Login-UI von Rauthy erreichbar;
-Admin-Pfade antworten mit `403` (Abschnitt 11).
+Admin-Pfade antworten mit `403` (Abschnitt 11;
+Allowlist verifiziert, TASK-33.16, Abschnitt 12).
 
 Jede empfangende Komponente validiert empfangene Tokens
 selbst: `iss`, `exp`, die eigene `aud` und `typ` `at+jwt`.
@@ -339,6 +340,9 @@ Health-Ausnahmen `/healthz` und `/api/health`.
   Rollen, konkrete Client-IDs und Scopes sowie das
   reproduzierbare Seeding sind in ADR, PDR und SPECS
   nicht verifiziert und gegen Rauthy 0.38.3 zu prüfen.
+  Die Admin-Pfad-/Login-Allowlist unter `/auth/v1/`
+  ist dagegen verifiziert (TASK-33.16; Tabelle in
+  [security.md](security.md#idp-allowlist-von-nginx)).
 - **Weitere Festlegungen:** Netz-Zugehörigkeit von
   Rauthy und `step-ca`, genaue Kombination von
   Token-Exchange und Backend-Client-Credentials (§5),
