@@ -25,7 +25,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RUST_TOOLCHAIN_IMAGE: localhost/calc-rust-toolchain:1.100.1
+  # Lokaler Image-Name der gepinnten Rust-Toolchain, kein Debug-Code.
+  RUST_TOOLCHAIN_IMAGE: localhost/calc-rust-toolchain:1.100.1  # devskim: ignore DS162092
 
 jobs:
   release:
