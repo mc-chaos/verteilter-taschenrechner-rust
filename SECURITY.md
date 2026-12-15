@@ -17,7 +17,8 @@ security fixes.
 This policy applies to the distributed calculator as a
 whole: the Rust core, the backend, frontend, and WebUI
 services, and the Podman Compose stack with its database,
-message queue, and OpenTelemetry Collector.
+message queue, identity provider, development CA for
+TLS, and OpenTelemetry Collector.
 
 ## Reporting a Vulnerability
 
@@ -26,12 +27,10 @@ issues. A public report can expose other users before a
 fix is available.
 
 The sole reporting channel is GitHub Private
-Vulnerability Reporting. This project currently has no
-remote repository, so until the repository is hosted
-on GitHub there is no official reporting channel.
-Once the repository is hosted on GitHub, use the
-Security tab of the repository and choose
-"Report a vulnerability" there.
+Vulnerability Reporting. Use the Security tab
+of this repository
+(`mc-chaos/verteilter-taschenrechner-rust`)
+and choose "Report a vulnerability" there.
 
 A useful report contains:
 
