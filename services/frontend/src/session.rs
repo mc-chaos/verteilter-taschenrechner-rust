@@ -19,6 +19,9 @@ use uuid::Uuid;
 
 /// Name des Session-Cookies.
 pub const SESSION_COOKIE: &str = "calc_session";
+/// Name des kurzlebigen Cookies, das den `state` eines offenen Login-Vorgangs
+/// an den initiierenden Browser bindet (RFC 9700, Login-CSRF).
+pub const LOGIN_STATE_COOKIE: &str = "calc_login_state";
 /// Gueltigkeitsdauer eines offenen Login-Vorgangs (state/PKCE) in Sekunden.
 pub const PENDING_LOGIN_TTL_SECS: u64 = 600;
 
@@ -250,13 +253,13 @@ pub fn verify_session(secret: &[u8], value: &str) -> Option<String> {
     }
 }
 
-/// Liest das Session-Cookie aus den Request-Headern.
-pub fn session_cookie(headers: &HeaderMap) -> Option<&str> {
+/// Liest ein Cookie mit exakt diesem Namen aus den Request-Headern.
+fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let raw = headers.get(header::COOKIE)?.to_str().ok()?;
     for part in raw.split(';') {
         let part = part.trim();
         if let Some(value) = part
-            .strip_prefix(SESSION_COOKIE)
+            .strip_prefix(name)
             .and_then(|rest| rest.strip_prefix('='))
         {
             if !value.is_empty() {
@@ -267,19 +270,45 @@ pub fn session_cookie(headers: &HeaderMap) -> Option<&str> {
     None
 }
 
-/// Baut den `Set-Cookie`-Header fuer eine Session.
-pub fn session_set_cookie(value: &str, max_age_secs: u64, secure: bool) -> HeaderValue {
+/// Liest das Session-Cookie aus den Request-Headern.
+pub fn session_cookie(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, SESSION_COOKIE)
+}
+
+/// Liest das Login-state-Cookie aus den Request-Headern.
+pub fn login_state_cookie(headers: &HeaderMap) -> Option<&str> {
+    cookie_value(headers, LOGIN_STATE_COOKIE)
+}
+
+/// Baut einen `Set-Cookie`-Header mit den gemeinsamen Attributen
+/// (`Path=/`, `HttpOnly`, `SameSite=Lax`, `Max-Age`; `Secure` bei Bedarf).
+fn set_cookie(name: &str, value: &str, max_age_secs: u64, secure: bool) -> HeaderValue {
     let mut cookie =
-        format!("{SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}");
+        format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}");
     if secure {
         cookie.push_str("; Secure");
     }
-    HeaderValue::from_str(&cookie).expect("Session-Cookie ist ein gueltiger Header")
+    HeaderValue::from_str(&cookie).expect("Cookie ist ein gueltiger Header")
+}
+
+/// Baut den `Set-Cookie`-Header fuer eine Session.
+pub fn session_set_cookie(value: &str, max_age_secs: u64, secure: bool) -> HeaderValue {
+    set_cookie(SESSION_COOKIE, value, max_age_secs, secure)
 }
 
 /// Baut den `Set-Cookie`-Header zum Loeschen der Session.
 pub fn session_clear_cookie(secure: bool) -> HeaderValue {
     session_set_cookie("", 0, secure)
+}
+
+/// Baut den `Set-Cookie`-Header fuer das Login-state-Cookie.
+pub fn login_state_set_cookie(value: &str, max_age_secs: u64, secure: bool) -> HeaderValue {
+    set_cookie(LOGIN_STATE_COOKIE, value, max_age_secs, secure)
+}
+
+/// Baut den `Set-Cookie`-Header zum Loeschen des Login-state-Cookies.
+pub fn login_state_clear_cookie(secure: bool) -> HeaderValue {
+    login_state_set_cookie("", 0, secure)
 }
 
 // -------------------------------------------------------------------------
