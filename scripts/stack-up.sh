@@ -20,7 +20,11 @@ esac
 MAIN_ROOT="$(cd "${COMMON_DIR}/.." && pwd -P)"
 readonly SCRIPT_DIR GIT_ROOT MAIN_ROOT
 readonly COMPOSE_FILE="${GIT_ROOT}/podman-compose.yml"
-readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
+# Die lokalen Secrets gehoeren zum Projekt, nicht zum Worktree: Ein Worktree
+# hat keine eigene config/local-secrets.conf, und ein temporaerer Symlink
+# waere nicht dauerhaft. MAIN_ROOT ist die Git-Wurzel des gemeinsamen
+# Repositories (im Haupt-Checkout identisch mit GIT_ROOT).
+readonly SECRETS_FILE="${MAIN_ROOT}/config/local-secrets.conf"
 readonly OTEL_CONFIG_FILE="${GIT_ROOT}/services/otel/otel-collector-config.yaml"
 readonly PROJECT_NAME="verteilter-taschenrechner"
 readonly HEALTH_TIMEOUT_DEFAULT=90
@@ -108,6 +112,12 @@ random_hex() {
 # mindestens API_KEY_LENGTH (64) Zeichen und bricht sonst beim Start ab.
 random_secret_64() {
   printf '%s%s' "$(random_hex)" "$(random_hex)"
+}
+
+# Passwort, das Rauthys Standard-Policy erfuellt (Gross-/Kleinbuchstabe,
+# Ziffer, Sonderzeichen). random_hex allein ist nur lowercase.
+random_password() {
+  printf '%sAa1!' "$(random_hex)"
 }
 
 # 32 zufaellige Bytes als Base64: genau das Format, das Rauthy fuer einen
@@ -234,6 +244,8 @@ init_local_secrets() {
     RAUTHY_ADMIN_PASSWORD
     RAUTHY_DB_PASSWORD
     RAUTHY_BOOTSTRAP_API_KEY
+    "RAUTHY_USER1_PASSWORD"
+    "RAUTHY_USER2_PASSWORD"
     RAUTHY_ADMIN_EMAIL
     RAUTHY_USER1_EMAIL
     RAUTHY_USER2_EMAIL
@@ -264,13 +276,15 @@ init_local_secrets() {
   secret_values[OIDC_AUDIENCE_BACKEND]="backend"
   secret_values[OIDC_AUDIENCE_COLLECTOR]="otlp-collector"
   secret_values[OIDC_CLIENT_ID_BFF]="bff"
-  secret_values[OIDC_CLIENT_SECRET_BFF]="$(random_hex)"
+  # 64 Zeichen: Rauthy akzeptiert ein extern gesetztes Client-Secret nur mit
+  # SECRET_LEN_CLIENTS (scripts/rauthy-bootstrap.sh setzt es deklarativ).
+  secret_values[OIDC_CLIENT_SECRET_BFF]="$(random_secret_64)"
   secret_values[OIDC_CLIENT_ID_BACKEND]="backend"
-  secret_values[OIDC_CLIENT_SECRET_BACKEND]="$(random_hex)"
+  secret_values[OIDC_CLIENT_SECRET_BACKEND]="$(random_secret_64)"
   secret_values[OIDC_CLIENT_ID_OPERATOR]="operator"
-  secret_values[OIDC_CLIENT_SECRET_OPERATOR]="$(random_hex)"
+  secret_values[OIDC_CLIENT_SECRET_OPERATOR]="$(random_secret_64)"
   secret_values[OIDC_COLLECTOR_CLIENT_ID]="collector"
-  secret_values[OIDC_COLLECTOR_CLIENT_SECRET]="$(random_hex)"
+  secret_values[OIDC_COLLECTOR_CLIENT_SECRET]="$(random_secret_64)"
   secret_values[SESSION_SECRET]="$(random_hex)"
   secret_values[STEP_CA_NAME]="Rechner Dev CA"
   secret_values[STEP_CA_URL]="https://step-ca:9000"
@@ -285,7 +299,9 @@ init_local_secrets() {
   secret_values[DB_BACKEND_USER]="backend_app"
   secret_values[DB_BACKEND_PASSWORD]="$(random_hex)"
   secret_values[RAUTHY_ADMIN_USER]="admin"
-  secret_values[RAUTHY_ADMIN_PASSWORD]="$(random_hex)"
+  secret_values[RAUTHY_ADMIN_PASSWORD]="$(random_password)"
+  secret_values["RAUTHY_USER1_PASSWORD"]="$(random_password)"
+  secret_values["RAUTHY_USER2_PASSWORD"]="$(random_password)"
   secret_values[RAUTHY_DB_PASSWORD]="$(random_hex)"
   # Der Admin-API-Key fuer scripts/rauthy-bootstrap.sh und die Admin-Sub-
   # Ermittlung in stack-up. Rauthy erwartet den Header
@@ -382,6 +398,116 @@ load_secrets() {
   )
 }
 
+# Schreibt die uebergebenen Werte in SECRETS_FILE: vorhandene Zeilen werden
+# ersetzt, fehlende Schluessel ergaenzt. Die Datei bleibt 0600; Werte werden
+# nie ausgegeben.
+persist_secret_values() {
+  local -n values="$1"
+  local key tmp line replaced
+  local -a keys=("${!values[@]}")
+  ((${#keys[@]})) || return 0
+  tmp="$(mktemp "${SECRETS_FILE}.tmp.XXXXXX")"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    replaced=false
+    for key in "${keys[@]}"; do
+      if [[ "${line}" == "${key}="* ]]; then
+        printf '%s=%q\n' "${key}" "${values[${key}]}"
+        replaced=true
+        break
+      fi
+    done
+    [[ "${replaced}" == true ]] || printf '%s\n' "${line}"
+  done <"${SECRETS_FILE}" >"${tmp}"
+  for key in "${keys[@]}"; do
+    grep -qE "^${key}=" "${tmp}" \
+      || printf '%s=%q\n' "${key}" "${values[${key}]}" >>"${tmp}"
+  done
+  chmod 600 "${tmp}"
+  mv "${tmp}" "${SECRETS_FILE}"
+}
+
+# Rauthy verlangt fuer ein extern gesetztes Client-Secret genau 64 Zeichen
+# (SECRET_LEN_CLIENTS). Kurze Altwerte aus frueheren Versionen werden einmalig
+# erneuert und in der Secrets-Datei festgehalten, damit Stack und
+# scripts/rauthy-bootstrap.sh denselben Wert sehen.
+migrate_client_secrets() {
+  local -a keys=(
+    OIDC_CLIENT_SECRET_BFF
+    OIDC_CLIENT_SECRET_BACKEND
+    OIDC_CLIENT_SECRET_OPERATOR
+    "OIDC_COLLECTOR_CLIENT_SECRET"
+  )
+  local key value
+  local -a changed=()
+  declare -A replacements=()
+  for key in "${keys[@]}"; do
+    value="${!key:-}"
+    [[ -n "${value}" && ${#value} -eq 64 ]] && continue
+    replacements[${key}]="$(random_secret_64)"
+    printf -v "${key}" '%s' "${replacements[${key}]}"
+    export "${key?}"
+    changed+=("${key}")
+  done
+  ((${#changed[@]})) || return 0
+  printf 'WARNUNG: %s waren nicht 64 Zeichen lang und werden neu erzeugt (Rauthy SECRET_LEN_CLIENTS).\n' \
+    "${changed[*]}" >&2
+  persist_secret_values replacements
+}
+
+# Die Testnutzer brauchen ein Passwort, sonst kann das Login-Formular nicht
+# abgeschlossen werden. Fehlende Werte werden erzeugt und dauerhaft abgelegt.
+migrate_user_passwords() {
+  local -a keys=(RAUTHY_ADMIN_PASSWORD RAUTHY_USER1_PASSWORD "RAUTHY_USER2_PASSWORD")
+  local key value
+  local -a changed=()
+  declare -A replacements=()
+  for key in "${keys[@]}"; do
+    value="${!key:-}"
+    # Rauthys Standard-Policy: Gross-/Kleinbuchstabe, Ziffer, Sonderzeichen.
+    if [[ -n "${value}" && "${value}" == *[A-Z]* && "${value}" == *[a-z]* &&
+      "${value}" == *[0-9]* && "${value}" == *[!A-Za-z0-9]* ]]; then
+      continue
+    fi
+    replacements[${key}]="$(random_password)"
+    printf -v "${key}" '%s' "${replacements[${key}]}"
+    export "${key?}"
+    changed+=("${key}")
+  done
+  ((${#changed[@]})) || return 0
+  printf 'WARNUNG: %s fehlten oder erfuellten die Passwort-Policy nicht und werden neu erzeugt.\n' \
+    "${changed[*]}" >&2
+  persist_secret_values replacements
+}
+
+# Haelt den einmal ermittelten Admin-Sub dauerhaft in der gemeinsamen
+# Secrets-Datei fest, damit spaetere Starts die Admin-API nicht erneut
+# brauchen. Die Datei bleibt 0600; der Wert wird nie ausgegeben.
+persist_admin_sub() {
+  local value="$1" tmp line written=false
+  [[ -n "${value}" ]] || return 0
+  if grep -qE '^ADMIN_SUB=' "${SECRETS_FILE}" &&
+    [[ "$(sed -n 's/^ADMIN_SUB=//p' "${SECRETS_FILE}" | tail -n 1)" == "${value}" ]]; then
+    return 0
+  fi
+  tmp="$(mktemp "${SECRETS_FILE}.tmp.XXXXXX")"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    if [[ "${line}" == ADMIN_SUB=* ]]; then
+      printf 'ADMIN_SUB=%q\n' "${value}"
+      written=true
+    else
+      printf '%s\n' "${line}"
+    fi
+  done <"${SECRETS_FILE}" >"${tmp}"
+  if [[ "${written}" != true ]]; then
+    if [[ -s "${tmp}" && -n "$(tail -c1 "${tmp}")" ]]; then
+      printf '\n' >>"${tmp}"
+    fi
+    printf 'ADMIN_SUB=%q\n' "${value}" >>"${tmp}"
+  fi
+  chmod 600 "${tmp}"
+  mv "${tmp}" "${SECRETS_FILE}"
+}
+
 if [[ "${init_secrets}" == true ]]; then
   mkdir -p "$(dirname "${SECRETS_FILE}")"
   init_local_secrets
@@ -399,6 +525,8 @@ if grep -q '<' "${SECRETS_FILE}"; then
 fi
 
 load_secrets
+migrate_client_secrets
+migrate_user_passwords
 
 # Migration und Ableitung des Bootstrap-API-Keys. Rauthy 0.38.3 erwartet
 # `Authorization: API-Key <name>$<secret>` und fuer den Start
@@ -453,7 +581,7 @@ derive_bootstrap_api_key() {
   command -v base64 >/dev/null 2>&1 \
     || { printf 'FEHLER: base64 fehlt, BOOTSTRAP_API_KEY kann nicht gebildet werden.\n' >&2; exit 1; }
   json="$(printf '%s' \
-    '{"name":"'"${name}"'","exp":null,"access":[{"group":"Roles","access_rights":["read","create"]},{"group":"Users","access_rights":["read","create"]},{"group":"Clients","access_rights":["read","create"]}]}')"
+    '{"name":"'"${name}"'","exp":null,"access":[{"group":"Roles","access_rights":["read","create"]},{"group":"Users","access_rights":["read","create","update"]},{"group":"Clients","access_rights":["read","create","update"]},{"group":"Secrets","access_rights":["update"]}]}')"
   BOOTSTRAP_API_KEY="$(printf '%s' "${json}" | base64 | tr -d '\n')"
   BOOTSTRAP_API_KEY_SECRET="${secret}"
   export BOOTSTRAP_API_KEY BOOTSTRAP_API_KEY_SECRET
@@ -858,6 +986,8 @@ else:
   fi
 fi
 if [[ -n "${admin_sub}" ]]; then
+  persist_admin_sub "${admin_sub}"
+  printf 'ADMIN_SUB ist dauerhaft in %s hinterlegt.\n' "${SECRETS_FILE}"
   export PGOPTIONS="-c app.admin_sub=${admin_sub}"
   printf 'app.admin_sub fuer migrate gesetzt.\n'
 fi

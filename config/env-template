@@ -67,7 +67,9 @@ OIDC_AUDIENCE_FRONTEND=<OIDC_AUDIENCE_FRONTEND>
 OIDC_AUDIENCE_BACKEND=<OIDC_AUDIENCE_BACKEND>
 OIDC_AUDIENCE_COLLECTOR=<OIDC_AUDIENCE_COLLECTOR>
 
-# Client-IDs (oeffentlich) und Client-Secrets (geheim).
+# Client-IDs (oeffentlich) und Client-Secrets (geheim). Jedes Client-Secret
+# hat genau 64 Zeichen (Rauthy SECRET_LEN_CLIENTS); scripts/stack-up.sh erzeugt
+# sie mit --init-local-secrets und erneuert zu kurze Altwerte.
 OIDC_CLIENT_ID_BFF=<OIDC_CLIENT_ID_BFF>
 OIDC_CLIENT_SECRET_BFF=<OIDC_CLIENT_SECRET_BFF>
 OIDC_CLIENT_ID_BACKEND=<OIDC_CLIENT_ID_BACKEND>
@@ -113,6 +115,12 @@ RAUTHY_DB_PASSWORD=<RAUTHY_DB_PASSWORD>
 # BOOTSTRAP_API_KEY (base64-JSON) und BOOTSTRAP_API_KEY_SECRET ab. Niemals
 # im Skript oder in einer versionierten Datei ablegen.
 RAUTHY_BOOTSTRAP_API_KEY=<RAUTHY_BOOTSTRAP_API_KEY>
+
+# OIDC-Sub des Admin-Kontos. Wird von scripts/stack-up.sh nach der
+# Ermittlung ueber die Rauthy-Admin-API automatisch geschrieben und beim
+# naechsten Start gelesen; ein manuell gesetzter Wert gewinnt. Nicht
+# versionieren.
+ADMIN_SUB=<ADMIN_SUB>
 
 # E-Mail-Adressen der drei Test-Nutzer. RAUTHY_ADMIN_EMAIL muss zum
 # Bootstrap-Admin von Rauthy passen, damit kein zweiter Admin entsteht.
