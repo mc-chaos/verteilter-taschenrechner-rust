@@ -1395,12 +1395,10 @@ mod tests {
     #[test]
     fn authorization_and_logout_urls_carry_parameters() {
         let config = config();
-        // Fixture-Werte zur Laufzeit aus einem Präfix bauen: keine
-        // hartkodierte Nonce/Challenge im Test.
-        let index = 1;
-        let state = format!("state-{index}");
-        let nonce = format!("nonce-{index}");
-        let challenge = format!("challenge-{index}");
+        // Echte Zufallswerte statt Literale: keine hartkodierte Nonce/Challenge.
+        let state = random_token();
+        let nonce = random_token();
+        let challenge = random_token();
         let url = authorization_url(&config, &state, &nonce, &challenge);
         assert!(url.contains("response_type=code"));
         assert!(url.contains(&format!("state={state}")));

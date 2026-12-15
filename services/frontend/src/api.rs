@@ -215,22 +215,52 @@ async fn calculate_authenticated(
 /// Nur die Operanden bleiben `Value`, weil Text und Zahl erlaubt sind. Ein
 /// explizites `null` ist kein fehlendes Feld und bleibt als `Value::Null`
 /// erhalten; nur ein wirklich abwesender Schlüssel ist `None`.
-#[derive(Deserialize)]
 struct CalculateBody {
-    #[serde(default, deserialize_with = "present_or_missing")]
     operand_a: Option<Value>,
-    #[serde(default, deserialize_with = "present_or_missing")]
     operator: Option<Value>,
-    #[serde(default, deserialize_with = "present_or_missing")]
     operand_b: Option<Value>,
 }
 
-/// Liest ein Feld als vorhandenen Wert, auch wenn es `null` ist.
-fn present_or_missing<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Value::deserialize(deserializer).map(Some)
+impl<'de> Deserialize<'de> for CalculateBody {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct BodyVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for BodyVisitor {
+            type Value = CalculateBody;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("ein JSON-Objekt")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<CalculateBody, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut body = CalculateBody {
+                    operand_a: None,
+                    operator: None,
+                    operand_b: None,
+                };
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "operand_a" => body.operand_a = Some(map.next_value()?),
+                        "operator" => body.operator = Some(map.next_value()?),
+                        "operand_b" => body.operand_b = Some(map.next_value()?),
+                        // Unbekannte Felder bleiben wie bisher ignoriert.
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(body)
+            }
+        }
+
+        deserializer.deserialize_map(BodyVisitor)
+    }
 }
 
 /// Gemeinsame Berechnungslogik.
@@ -252,21 +282,10 @@ async fn calculate_inner(
     let trace_parent = traceparent.as_deref().and_then(TraceParent::parse);
     let mut request_metrics = RequestGuard::new();
 
-    // `serde` akzeptiert für Structs auch JSON-Sequenzen; §3 verlangt aber ein
-    // Objekt. Die erste nicht-leere Byte-Position unterscheidet beides, bevor
-    // der getippte Body gelesen wird.
-    let starts_with_object = body
-        .iter()
-        .find(|byte| !byte.is_ascii_whitespace())
-        .is_some_and(|byte| *byte == b'{');
+    // `CalculateBody` liest ausschließlich JSON-Objekte; ein gültiges, aber
+    // anderes JSON-Dokument ist damit ein Data-Fehler.
     let parsed: CalculateBody = match serde_json::from_slice(&body) {
-        Ok(parsed) if starts_with_object => parsed,
-        Ok(_) => {
-            return detail_response(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Der Request-Body muss ein JSON-Objekt sein.",
-            );
-        }
+        Ok(parsed) => parsed,
         Err(err) if err.classify() == serde_json::error::Category::Data => {
             return detail_response(
                 StatusCode::UNPROCESSABLE_ENTITY,
