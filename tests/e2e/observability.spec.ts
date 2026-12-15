@@ -335,9 +335,9 @@ test.describe("Observability end-to-end im Browser", () => {
   });
 });
 
-// Collector-Ingest und Health brauchen keine Browser-Session: /api/health ist
-// eine dokumentierte Ausnahme, /otel nimmt anonyme Exporte an. Ohne Login
-// bleiben die globalen Zählerdifferenzen frei von zusätzlichen Browser-Spans.
+// /api/health ist eine dokumentierte Ausnahme und ohne Session lesbar;
+// /otel/v1/* verlangt dagegen eine Session. Ohne Login bleiben die globalen
+// Zählerdifferenzen frei von zusätzlichen Browser-Spans.
 test.describe("Collector ohne Browser-Session", () => {
   test("ein vom Collector abgewiesener OTLP-Export zählt nicht als angenommen", async ({
     request,
@@ -351,15 +351,22 @@ test.describe("Collector ohne Browser-Session", () => {
       headers: { "Content-Type": "application/json" },
       data: '{"resourceSpans":"nope"}',
     });
-    expect(response.status()).toBeGreaterThanOrEqual(400);
-    expect(response.status()).toBeLessThan(500);
+    // /otel verlangt seit dem Auth-Fix eine Session: exakt 401 mit Challenge.
+    // Ein beliebiger 4xx wäre auch ohne Auth grün und ist deshalb zu schwach.
+    expect(response.status(), await response.text()).toBe(401);
+    expect(
+      response.headers()["www-authenticate"],
+      "die 401-Antwort muss eine Bearer-Challenge tragen",
+    ).toMatch(/^Bearer /);
 
     const after = await health(request);
-    expect(after.accepted_spans, "ein 4xx ist kein angenommener Span").toBe(
+    // Die Auth-Schicht weist vor dem OTLP-Handler ab; weder wird ein Span
+    // angenommen noch als fehlgeschlagen gezählt.
+    expect(after.accepted_spans, "ein 401 ist kein angenommener Span").toBe(
       before.accepted_spans,
     );
-    expect(after.failed_spans, "die Abweisung muss im Fehlerzähler sichtbar sein").toBe(
-      before.failed_spans + 1,
+    expect(after.failed_spans, "ein 401 erreicht den OTLP-Handler nicht").toBe(
+      before.failed_spans,
     );
   });
 });

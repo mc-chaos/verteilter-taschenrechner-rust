@@ -290,6 +290,19 @@ impl OidcClient for FakeOidc {
     }
 }
 
+/// Setzt die beiden Pflicht-Redirect-URIs jeder Testkonfiguration; das Skript
+/// hat keine stillen 8443-Defaults mehr.
+fn insert_required_uris(map: &mut HashMap<String, String>) {
+    map.insert(
+        "OIDC_REDIRECT_URI".to_string(),
+        "https://localhost:8444/login/oauth2/code/rauthy".to_string(),
+    );
+    map.insert(
+        "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
+        "https://localhost:8444/".to_string(),
+    );
+}
+
 fn auth_config() -> AuthConfig {
     let mut map = HashMap::new();
     map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
@@ -297,10 +310,7 @@ fn auth_config() -> AuthConfig {
     map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
     map.insert("OIDC_AUDIENCE_FRONTEND".to_string(), "frontend".to_string());
     map.insert("OIDC_AUDIENCE_BACKEND".to_string(), "backend".to_string());
-    map.insert(
-        "OIDC_REDIRECT_URI".to_string(),
-        "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
-    );
+    insert_required_uris(&mut map);
     AuthConfig::from_map(&map).expect("Testkonfiguration ist vollständig")
 }
 
@@ -1111,6 +1121,7 @@ async fn http_oidc_client_requests_token_exchange_and_client_credentials() {
         "client-secret".to_string(),
     );
     map.insert("OIDC_AUDIENCE_BACKEND".to_string(), "backend".to_string());
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
 
@@ -1420,6 +1431,7 @@ async fn http_oidc_client_rejects_active_introspection_without_sub() {
         "OIDC_INTROSPECTION_URL".to_string(),
         format!("http://{addr}/introspect"),
     );
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
 
@@ -1495,6 +1507,7 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
         "OIDC_AUDIENCE_COLLECTOR".to_string(),
         "otlp-collector".to_string(),
     );
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
 
@@ -1519,6 +1532,7 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     incomplete.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
     incomplete.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
     incomplete.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    insert_required_uris(&mut incomplete);
     let config = AuthConfig::from_map(&incomplete).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
     let err = client.collector_token().await.expect_err("ohne Client-ID Fehler");
@@ -1534,6 +1548,7 @@ fn authorization_url_requests_frontend_resource() {
     map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
     map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
     map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
 
     let url = authorization_url(&config, "state-wert", "nonce-wert", "challenge-wert");
@@ -1570,6 +1585,7 @@ async fn http_oidc_client_exchanges_code_with_frontend_resource() {
     map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
     map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
     map.insert("OIDC_TOKEN_URL".to_string(), format!("http://{addr}/token"));
+    insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
 
@@ -1613,6 +1629,7 @@ fn oidc_endpoint_defaults_use_auth_v1_oidc_paths() {
     map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
     map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
     map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    insert_required_uris(&mut map);
 
     let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
 
@@ -1626,6 +1643,27 @@ fn oidc_endpoint_defaults_use_auth_v1_oidc_paths() {
             actual,
             &format!("{ISSUER}{suffix}"),
             "{label}-Default muss unter /auth/v1/oidc/ liegen"
+        );
+    }
+}
+
+/// Beide Redirect-URIs sind Pflicht: ein fehlender Wert ist ein
+/// Konfigurationsfehler mit dem Variablennamen, kein stiller 8443-Default.
+#[test]
+fn auth_config_requires_both_redirect_uris() {
+    for missing in ["OIDC_REDIRECT_URI", "OIDC_POST_LOGOUT_REDIRECT_URI"] {
+        let mut map = HashMap::new();
+        map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+        map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+        map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+        insert_required_uris(&mut map);
+        map.remove(missing);
+
+        let err = AuthConfig::from_map(&map)
+            .expect_err("fehlende Pflicht-URI hätte abgelehnt werden müssen");
+        assert!(
+            err.to_string().contains(missing),
+            "Fehler nennt {missing} nicht: {err}"
         );
     }
 }
