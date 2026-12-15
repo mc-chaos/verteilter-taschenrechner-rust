@@ -1254,7 +1254,7 @@ mod tests {
         );
         map.insert(
             "SESSION_SECRET".to_string(),
-            "0123456789abcdef0123456789abcdef".to_string(),
+            "0123456789abcdef0123456789abcdef".to_string(), // devskim: ignore DS173237 (Testdummy, kein Geheimnis)
         );
         AuthConfig::from_map(&map).unwrap()
     }
@@ -1314,7 +1314,7 @@ mod tests {
         );
         map.insert(
             "SESSION_SECRET".to_string(),
-            "0123456789abcdef0123456789abcdef".to_string(),
+            "0123456789abcdef0123456789abcdef".to_string(), // devskim: ignore DS173237 (Testdummy, kein Geheimnis)
         );
         map.insert(
             "OIDC_CA_CERT_PATH".to_string(),
