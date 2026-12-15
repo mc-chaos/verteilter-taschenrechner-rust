@@ -1,9 +1,10 @@
 ---
 id: TASK-33.12
 title: '[task] Login-State an Browser-Cookie binden (CSRF)'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15 04:26'
+updated_date: '2026-12-15 04:44'
 labels: []
 dependencies: []
 parent_task_id: TASK-33
