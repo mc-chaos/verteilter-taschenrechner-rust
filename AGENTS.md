@@ -248,10 +248,17 @@ Tasks `Done` und gemergt sind. `compact` ist die Kontextverdichtung des
 Hosts (in OpenCode der Compact-Mechanismus der Sitzung) – ein
 Host-Mechanismus, keine Shell-Ausführung; er bricht die Regel „Der
 Orchestrator führt keine Befehle aus" nicht. Ist die Verdichtung im Host
-nicht verfügbar, meldet der Orchestrator das dem Menschen und lässt die
-Übergabe nach `docs/uebergabe.md` schreiben. Das ist Pflicht, keine
-Empfehlung: Ohne verdichteten Kontext startet er keine weitere Einheit.
-Das `compact` senkt den Kontextverbrauch und hält die Übergabe klein.
+nicht verfügbar, bestellt der Orchestrator sie per Agent-Bus beim
+Workroot (`opencode-slim-test`): eine Task-Nachricht mit Betreff
+„Bestellung: /compact", `refs.project` = eigene Projekt-ID, kurzem Grund
+und der Bitte um ein `event` (`completed` oder `failed`) auf die
+Task-ID. Nur der Workroot kann fremde Panes ansprechen; die Zuordnung
+läuft über Projektpfad und Arbeitsverzeichnis, nie über geratene
+Pane-IDs (Details: Skill `agent-bus`). Bleibt auch das ohne Erfolg,
+meldet der Orchestrator das dem Menschen und lässt die Übergabe nach
+`docs/uebergabe.md` schreiben. Das ist Pflicht, keine Empfehlung: Ohne
+verdichteten Kontext startet er keine weitere Einheit. Das `compact`
+senkt den Kontextverbrauch und hält die Übergabe klein.
 
 ### Status-Übergabe
 
