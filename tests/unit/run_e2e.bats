@@ -83,6 +83,11 @@ SH
   cat >"$STUB_BIN/npx" <<'SH'
 #!/usr/bin/env bash
 echo "npx $*" >>"${CALL_LOG:?}"
+# Zustand der CA-Root beim Suite-Start protokollieren: tls.spec.ts prueft die
+# TLS-Kette strikt und braucht NODE_EXTRA_CA_CERTS auf eine existierende Datei.
+ca="${NODE_EXTRA_CA_CERTS:-}"
+if [ -n "$ca" ] && [ -s "$ca" ]; then ca_state=vorhanden; else ca_state=fehlt; fi
+printf 'npx-env NODE_EXTRA_CA_CERTS=%s %s\n' "$ca" "$ca_state" >>"${CALL_LOG:?}"
 if [ "${NPX_SIGNAL_INT:-0}" = 1 ]; then
   kill -INT "$PPID"
 fi
@@ -193,6 +198,22 @@ call_line() {
   first_curl_line="$(grep -n '^curl' "$CALL_LOG" | head -1 | cut -d: -f1)"
   [ -n "$ca_line" ] && [ -n "$first_curl_line" ] && [ "$ca_line" -lt "$first_curl_line" ] \
     || { fail "Der step-ca-Root wird nicht vor der Health-Abfrage gelesen: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M11: die step-ca-Root liegt bis zur Suite und wird im EXIT-Trap geloescht" {
+  # NODE_EXTRA_CA_CERTS aus der Umgebung entfernen: der beobachtete Wert darf
+  # nur aus run-e2e.sh stammen.
+  run env -u NODE_EXTRA_CA_CERTS PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -eq 0 ] || { fail "Lauf endete mit $status: $output"; return 1; }
+  # Die Suite startet mit der gelesenen Root als NODE_EXTRA_CA_CERTS, und die
+  # Datei existiert zu diesem Zeitpunkt noch (sonst kann tls.spec.ts die
+  # TLS-Kette nicht strikt pruefen).
+  local ca="$FAKE/tmp/step-ca-root.crt"
+  grep -qF "npx-env NODE_EXTRA_CA_CERTS=$ca vorhanden" "$CALL_LOG" \
+    || { fail "Suite ohne vorhandene CA-Root in NODE_EXTRA_CA_CERTS: $(cat "$CALL_LOG")"; return 1; }
+  # Nach dem Lauf hat der EXIT-Trap die Datei geloescht.
+  [ ! -e "$ca" ] \
+    || { fail "EXIT-Trap loescht die CA-Root nicht: $ca"; return 1; }
 }
 
 @test "M7: fehlende Pflichtwerte brechen vor der Suite mit Namensliste ab" {
