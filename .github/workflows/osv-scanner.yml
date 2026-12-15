@@ -1,48 +1,83 @@
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
-# A sample workflow which sets up periodic OSV-Scanner scanning for vulnerabilities,
-# in addition to a PR check which fails if new vulnerabilities are introduced.
+---
+# OSV-Scanner läuft als eigener Scan statt über den Reusable Workflow von
+# google/osv-scanner-action. Grund: Der Reusable Workflow ruft intern
+# ungepinnte Actions auf (z. B. actions/upload-artifact@v4); die
+# Repository-Policy blockt den Check scan-pr deshalb, obwohl unser Caller
+# SHA-gepinnt war.
 #
-# For more examples and options, including how to ignore specific vulnerabilities,
-# see https://google.github.io/osv-scanner/github-action/
-
+# Der Scanner wird als offizielles Release-Binary geladen und per SHA-256
+# verifiziert. Version und Prüfsumme sind fest verdrahtet; ein Update ist
+# eine bewusste Änderung an dieser Datei.
+#
+# Pull Request und wöchentlicher Schedule bleiben erhalten. Bewusste
+# Abweichung zum alten PR-Workflow: Es gibt keinen Baseline-Vergleich, jeder
+# Befund lässt den Job fehlschlagen (strenger, nicht laxer). Die SARIF-Datei
+# wird auch bei Befunden hochgeladen, damit sie im Security-Tab erscheint.
 name: OSV-Scanner
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
   merge_group:
-    branches: [ "main" ]
+    branches: ["main"]
   schedule:
     - cron: '26 17 * * 6'
   push:
-    branches: [ "main" ]
+    branches: ["main"]
 
 permissions:
-  # Require writing security events to upload SARIF file to security tab
+  # SARIF-Datei in den Security-Tab schreiben
   security-events: write
-  # Read commit contents
+  # Repository und Scanner-Release lesen
   contents: read
 
 jobs:
-  scan-scheduled:
-    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
-    uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@1f1242919d8a60496dd1874b24b62b2370ed4c78" # v1.7.1
-    with:
-      # Example of specifying custom arguments
-      scan-args: |-
-        -r
-        --skip-git
-        ./
-  scan-pr:
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-    uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@1f1242919d8a60496dd1874b24b62b2370ed4c78" # v1.7.1
-    with:
-      # Example of specifying custom arguments
-      scan-args: |-
-        -r
-        --skip-git
-        ./
+  scan:
+    name: OSV-Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Version und Prüfsumme stammen aus osv-scanner_SHA256SUMS des
+      # Releases v2.7.1 (linux_amd64, Runner ist x86_64). Die Prüfsumme ist
+      # kein Geheimnis; der DevSkim-Fund DS173237 darauf ist ein False Positive.
+      OSV_SCANNER_VERSION: "2.7.1"
+      OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"  # devskim: ignore DS173237
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: OSV-Scanner herunterladen und verifizieren
+        run: |
+          set -euo pipefail
+          binary="${RUNNER_TEMP}/osv-scanner"
+          base_url="https://github.com/google/osv-scanner/releases/download"
+          url="${base_url}/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          # Offizielles Release-Binary laden
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "${binary}" "${url}"
+          # Prüfsumme gegen den fest verdrahteten Wert prüfen
+          echo "${OSV_SCANNER_SHA256}  ${binary}" | sha256sum --check --strict -
+          chmod +x "${binary}"
+          "${binary}" --version
+
+      - name: OSV-Scan ausführen
+        run: |
+          set -euo pipefail
+          # v2.7.1: SARIF in Datei schreiben; Befunde ergeben Exit-Code 1.
+          # --x-exclude schließt exakte Verzeichnispfade (relativ zur Wurzel) aus.
+          # .agents/skills/rf-setup/assets/examples ist ein Beispiel-Asset,
+          # keine ausgelieferte Abhängigkeit. Cargo.lock und tests/Cargo.lock
+          # bleiben vollständig im Scan.
+          "${RUNNER_TEMP}/osv-scanner" scan source -r . \
+            --x-exclude .agents/skills/rf-setup/assets/examples \
+            --format sarif --output-file osv.sarif
+
+      - name: SARIF hochladen
+        # Auch bei Befunden hochladen; der Scan-Schritt ist dann bereits rot
+        if: always() && hashFiles('osv.sarif') != ''
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063  # v3.39.7
+        with:
+          sarif_file: osv.sarif
+          category: osv-scanner
