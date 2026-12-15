@@ -26,8 +26,10 @@ in [SPECS.md](SPECS.md) und der Teststrategie in
   (Entscheidung `TASK-25`); die menschliche Abnahme
   selbst steht weiter aus (siehe „Entscheidung
   festhalten“ unten und F-46 in [findings.md](findings.md)).
-- Das Repository hat kein Remote. Der GitHub-Actions-Workflow
-  in `.github/workflows/ci.yml` ist eine inaktive Vorbereitung
+- Zum damaligen Prüfstand war der GitHub-Actions-Workflow
+  in `.github/workflows/ci.yml` eine inaktive Vorbereitung.
+  Inzwischen liegt das Repository auf GitHub (Remote
+  `upstream`); der Workflow läuft bei Push und Pull Request
   (Details: [quality.md](quality.md#github-ci)).
 
 Autonom vorbereitet wurden diese Checkliste, der Endstand der

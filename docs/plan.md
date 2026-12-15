@@ -36,7 +36,7 @@ die Reihenfolge der Meilensteine selbst bleibt linear.
 | `M6` | DB + MQ + otel-collector | PostgreSQL, Redis-Stream und Collector im Compose-Stack | abgeschlossen | `TASK-7` |
 | `M7` | abnahme-Tests inkl. E2E-Observability Testing | Abnahme-, E2E- und Observability-Tests | abgeschlossen | `TASK-8` |
 | `M8` | Dokumenation vollständig, geprüft und abgenommen | vollständige, geprüfte Dokumentation | abgeschlossen | `TASK-9` |
-| `M9` | Github CI funktioniert fehlerfrei | Workflow als inaktive Vorbereitung (siehe unten) | abgeschlossen | `TASK-10` |
+| `M9` | Github CI funktioniert fehlerfrei | Workflow-Vorbereitung, später auf GitHub aktiviert (siehe unten) | abgeschlossen | `TASK-10` |
 | `M10` | Abnahme durch einen Menschen | menschliche Abnahme nach [abnahme.md](abnahme.md) | abgeschlossen | `TASK-11` |
 
 Der Status `abgeschlossen` folgt dem `TASK`-Status `Done` in
@@ -47,10 +47,12 @@ der Otel-TUI) ist `Done`, und alle Findings sind
 geschlossen (`OFFEN` 0).
 
 Zu `M9`: Der GitHub-Actions-Workflow in
-`.github/workflows/ci.yml` ist eine **inaktive Vorbereitung**
-und nie gelaufen — das Projekt hat kein Remote-Repository.
-`M9` ist damit als Vorbereitung abgeschlossen, nicht als
-laufende CI. Details stehen in
+`.github/workflows/ci.yml` war zum Abschluss von `M9` eine
+**inaktive Vorbereitung** und nie gelaufen. Inzwischen liegt
+das Projekt auf GitHub (Remote `upstream`; Pull Request #1
+und #2 sind gemergt) und der Workflow läuft bei Push und
+Pull Request. `M9` bleibt als Vorbereitung abgeschlossen;
+maßgeblich bleiben die lokalen Gates. Details stehen in
 [quality.md](quality.md#github-ci).
 
 ## Rollenverantwortung

@@ -27,12 +27,24 @@ Backlog-Änderungen laufen in eigenem Worktree und Branch.
 ## 2. Merge-Regel
 
 Direkte Commits auf `main` sind verboten. Nach grünen Gates erfolgt die
-Integration ausschließlich lokal mit `git merge --no-ff`. Es gibt kein Remote
-und keinen Pull Request.
+Integration lokal mit `git merge --no-ff`. Die Veröffentlichung nach
+GitHub läuft über denselben Feature-Branch per Pull Request gegen
+`main` – nie per Direkt-Push auf `main`. Der Remote heißt `upstream`
+(`mc-chaos/verteilter-taschenrechner-rust`). Auf diesem Weg sind
+beispielsweise Pull Request #1 und #2 gemergt worden.
 
 ```bash
 git switch main
 git merge --no-ff M1/task-12
+```
+
+Für die GitHub-Veröffentlichung wird der Feature-Branch nach
+`upstream` gepusht und per `gh pr create` als Pull Request gegen
+`main` gestellt; gemergt wird nach grünen CI-Checks:
+
+```bash
+git push upstream M1/task-12
+gh pr create --base main --head M1/task-12
 ```
 
 Der Branch und Worktree werden nach erfolgreichem Merge aufgeräumt. Ein
