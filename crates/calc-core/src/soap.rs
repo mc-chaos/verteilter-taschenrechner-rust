@@ -144,15 +144,12 @@ pub fn parse_submit_request(input: &[u8]) -> Result<SubmitCalculationRequest, So
             Event::Decl(_) | Event::PI(_) | Event::Comment(_) => {}
             Event::CData(t) => {
                 if current_field.is_some() {
-                    text.push_str(&String::from_utf8_lossy(&t));
+                    text.push_str(&t);
                 }
             }
             Event::Text(t) => {
                 if current_field.is_some() {
-                    match t.decode() {
-                        Ok(decoded) => text.push_str(&decoded),
-                        Err(_) => return Err(SoapError::client(MSG_MALFORMED)),
-                    }
+                    text.push_str(&t);
                 }
             }
             Event::GeneralRef(r) => {
@@ -170,7 +167,7 @@ pub fn parse_submit_request(input: &[u8]) -> Result<SubmitCalculationRequest, So
                         if saw_root {
                             return Err(SoapError::client(MSG_MALFORMED));
                         }
-                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE.as_bytes()) && name == b"Envelope" {
+                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE) && name == "Envelope" {
                             saw_root = true;
                             depth = 1;
                         } else {
@@ -178,7 +175,7 @@ pub fn parse_submit_request(input: &[u8]) -> Result<SubmitCalculationRequest, So
                         }
                     }
                     1 => {
-                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE.as_bytes()) && name == b"Body" {
+                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE) && name == "Body" {
                             body_seen = true;
                             depth = 2;
                         } else {
@@ -189,9 +186,7 @@ pub fn parse_submit_request(input: &[u8]) -> Result<SubmitCalculationRequest, So
                         if request_seen {
                             return Err(SoapError::client(MSG_NO_REQUEST));
                         }
-                        if ns_is(&ns, SOAP_NAMESPACE.as_bytes())
-                            && name == b"SubmitCalculationRequest"
-                        {
+                        if ns_is(&ns, SOAP_NAMESPACE) && name == "SubmitCalculationRequest" {
                             request_seen = true;
                             depth = 3;
                         } else {
@@ -202,8 +197,8 @@ pub fn parse_submit_request(input: &[u8]) -> Result<SubmitCalculationRequest, So
                         if current_field.is_some() || field_index >= FIELD_NAMES.len() {
                             return Err(SoapError::client(MSG_UNEXPECTED));
                         }
-                        let expected = FIELD_NAMES[field_index].as_bytes();
-                        if ns_is(&ns, SOAP_NAMESPACE.as_bytes()) && name == expected {
+                        let expected = FIELD_NAMES[field_index];
+                        if ns_is(&ns, SOAP_NAMESPACE) && name == expected {
                             current_field = Some(field_index);
                             field_index += 1;
                             text.clear();
@@ -344,15 +339,12 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
             Event::Decl(_) | Event::PI(_) | Event::Comment(_) => {}
             Event::CData(t) => {
                 if current_field.is_some() {
-                    text.push_str(&String::from_utf8_lossy(&t));
+                    text.push_str(&t);
                 }
             }
             Event::Text(t) => {
                 if current_field.is_some() {
-                    match t.decode() {
-                        Ok(decoded) => text.push_str(&decoded),
-                        Err(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
-                    }
+                    text.push_str(&t);
                 }
             }
             Event::GeneralRef(r) => {
@@ -370,7 +362,7 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
                         if saw_root {
                             return Err(SoapError::client(MSG_RESPONSE_MALFORMED));
                         }
-                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE.as_bytes()) && name == b"Envelope" {
+                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE) && name == "Envelope" {
                             saw_root = true;
                             depth = 1;
                         } else {
@@ -378,7 +370,7 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
                         }
                     }
                     1 => {
-                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE.as_bytes()) && name == b"Body" {
+                        if ns_is(&ns, SOAP_ENVELOPE_NAMESPACE) && name == "Body" {
                             body_seen = true;
                             depth = 2;
                         } else {
@@ -389,9 +381,7 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
                         if response_seen {
                             return Err(SoapError::client(MSG_NO_RESPONSE));
                         }
-                        if ns_is(&ns, SOAP_NAMESPACE.as_bytes())
-                            && name == b"SubmitCalculationResponse"
-                        {
+                        if ns_is(&ns, SOAP_NAMESPACE) && name == "SubmitCalculationResponse" {
                             response_seen = true;
                             depth = 3;
                         } else {
@@ -402,8 +392,8 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
                         if current_field.is_some() || field_index >= RESPONSE_FIELD_NAMES.len() {
                             return Err(SoapError::client(MSG_RESPONSE_UNEXPECTED));
                         }
-                        let expected = RESPONSE_FIELD_NAMES[field_index].as_bytes();
-                        if ns_is(&ns, SOAP_NAMESPACE.as_bytes()) && name == expected {
+                        let expected = RESPONSE_FIELD_NAMES[field_index];
+                        if ns_is(&ns, SOAP_NAMESPACE) && name == expected {
                             current_field = Some(field_index);
                             field_index += 1;
                             text.clear();
@@ -572,15 +562,15 @@ fn resolve_reference(reference: &BytesRef<'_>) -> Option<String> {
         Ok(None) => {}
         Err(_) => return None,
     }
-    let name = reference.decode().ok()?;
+    let name: &str = reference;
     quick_xml::escape::unescape(&format!("&{name};"))
         .ok()
         .map(|value| value.into_owned())
 }
 
 /// Prüft, ob ein aufgelöster Elementname den erwarteten Namespace trägt.
-fn ns_is(ns: &ResolveResult<'_>, expected: &[u8]) -> bool {
-    matches!(ns, ResolveResult::Bound(n) if n.as_ref() == expected)
+fn ns_is(ns: &ResolveResult<'_>, expected: &str) -> bool {
+    matches!(ns, ResolveResult::Bound(n) if n.into_inner() == expected)
 }
 
 /// Escaped XML-Sonderzeichen in Text- und Attributwerten.
