@@ -91,6 +91,42 @@ fn cookie_pair(set_cookie: &str) -> String {
     set_cookie.split(';').next().unwrap().trim().to_string()
 }
 
+/// Alle `Set-Cookie`-Header einer Antwort (Login-Callback setzt mehrere).
+fn set_cookies(response: &Response) -> Vec<String> {
+    response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap().to_string())
+        .collect()
+}
+
+/// Das `Set-Cookie` mit genau diesem Cookie-Namen, falls vorhanden.
+fn find_cookie<'a>(cookies: &'a [String], name: &str) -> Option<&'a String> {
+    let prefix = format!("{name}=");
+    cookies.iter().find(|cookie| cookie.starts_with(&prefix))
+}
+
+/// Das kurzlebige Login-state-Cookie muss gelöscht worden sein.
+fn assert_login_state_cleared(response: &Response, context: &str) {
+    let cookies = set_cookies(response);
+    let cleared = find_cookie(&cookies, "calc_login_state")
+        .unwrap_or_else(|| panic!("{context}: calc_login_state muss gelöscht werden: {cookies:?}"));
+    assert!(
+        cleared.contains("Max-Age=0"),
+        "{context}: calc_login_state muss mit Max-Age=0 gelöscht werden: {cleared}"
+    );
+}
+
+/// Die Antwort darf kein Session-Cookie setzen.
+fn assert_no_session_cookie(response: &Response, context: &str) {
+    let cookies = set_cookies(response);
+    assert!(
+        find_cookie(&cookies, "calc_session").is_none(),
+        "{context}: es darf kein Session-Cookie gesetzt werden: {cookies:?}"
+    );
+}
+
 /// Wert eines Query-Parameters (die Testwerte sind unreserved, kein Decoding).
 fn query_param(url: &str, name: &str) -> Option<String> {
     let query = url.split_once('?')?.1;
@@ -585,10 +621,8 @@ async fn callback_rejects_invalid_state_and_missing_code_without_session_cookie(
             StatusCode::BAD_REQUEST,
             "{label} hätte 400 liefern müssen"
         );
-        assert!(
-            set_cookie(&response).is_none(),
-            "{label} darf kein Session-Cookie setzen"
-        );
+        assert_no_session_cookie(&response, label);
+        assert_login_state_cleared(&response, label);
         detail_of(&body_string(response).await);
     }
 }
@@ -600,6 +634,7 @@ async fn callback_sets_hardened_session_cookie_that_unlocks_protected_routes() {
     let app = router_with_auth(empty_state(), auth.clone());
 
     let login = app.clone().oneshot(get_request("/auth/login")).await.unwrap();
+    let login_cookie = set_cookie(&login).expect("/auth/login muss das state-Cookie setzen");
     let url = location(&login);
     let state = query_param(&url, "state").unwrap();
     let nonce = query_param(&url, "nonce").unwrap();
@@ -607,7 +642,10 @@ async fn callback_sets_hardened_session_cookie_that_unlocks_protected_routes() {
     *oidc.id_token.lock().unwrap() = Some(id_token(&nonce));
 
     let response = app
-        .oneshot(get_request(&format!("/auth/callback?code=code-1&state={state}")))
+        .oneshot(get_cookie(
+            &format!("/auth/callback?code=code-1&state={state}"),
+            &cookie_pair(&login_cookie),
+        ))
         .await
         .unwrap();
 
@@ -616,7 +654,10 @@ async fn callback_sets_hardened_session_cookie_that_unlocks_protected_routes() {
         "erfolgreicher Callback muss weiterleiten, war {}",
         response.status()
     );
-    let cookie_header = set_cookie(&response).expect("erfolgreicher Callback muss das Session-Cookie setzen");
+    let cookies = set_cookies(&response);
+    let cookie_header = find_cookie(&cookies, "calc_session")
+        .expect("erfolgreicher Callback muss das Session-Cookie setzen")
+        .clone();
     for attribute in ["calc_session=", "Path=/", "HttpOnly", "Secure", "SameSite=Lax", "Max-Age="] {
         assert!(
             cookie_header.contains(attribute),
@@ -625,6 +666,7 @@ async fn callback_sets_hardened_session_cookie_that_unlocks_protected_routes() {
     }
     assert!(auth.pending.is_empty(), "state muss einmalig verbraucht sein");
     assert_eq!(auth.sessions.len(), 1);
+    assert_login_state_cleared(&response, "erfolgreicher Callback");
 
     let exchanged = oidc.exchanged_codes.lock().unwrap().clone();
     assert_eq!(exchanged.len(), 1);
@@ -656,19 +698,25 @@ async fn callback_rejects_nonce_mismatch_and_inactive_introspection() {
     let app = router_with_auth(empty_state(), auth.clone());
 
     let login = app.clone().oneshot(get_request("/auth/login")).await.unwrap();
+    let login_cookie = set_cookie(&login).expect("/auth/login muss das state-Cookie setzen");
     let state = query_param(&location(&login), "state").unwrap();
     *oidc.access_token.lock().unwrap() = access_token(USER_SUB, &["user"]);
     *oidc.id_token.lock().unwrap() = Some(id_token("falsche-nonce"));
 
     let response = app
         .clone()
-        .oneshot(get_request(&format!("/auth/callback?code=code-1&state={state}")))
+        .oneshot(get_cookie(
+            &format!("/auth/callback?code=code-1&state={state}"),
+            &cookie_pair(&login_cookie),
+        ))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "falsche Nonce");
-    assert!(set_cookie(&response).is_none());
+    assert_no_session_cookie(&response, "falsche Nonce");
+    assert_login_state_cleared(&response, "falsche Nonce");
 
     let login = app.clone().oneshot(get_request("/auth/login")).await.unwrap();
+    let login_cookie = set_cookie(&login).expect("/auth/login muss das state-Cookie setzen");
     let url = location(&login);
     let state = query_param(&url, "state").unwrap();
     let nonce = query_param(&url, "nonce").unwrap();
@@ -679,7 +727,10 @@ async fn callback_rejects_nonce_mismatch_and_inactive_introspection() {
     };
 
     let response = app
-        .oneshot(get_request(&format!("/auth/callback?code=code-1&state={state}")))
+        .oneshot(get_cookie(
+            &format!("/auth/callback?code=code-1&state={state}"),
+            &cookie_pair(&login_cookie),
+        ))
         .await
         .unwrap();
     assert_eq!(
@@ -687,7 +738,90 @@ async fn callback_rejects_nonce_mismatch_and_inactive_introspection() {
         StatusCode::UNAUTHORIZED,
         "inaktiver Token muss abgelehnt werden"
     );
-    assert!(set_cookie(&response).is_none());
+    assert_no_session_cookie(&response, "inaktiver Token");
+    assert_login_state_cleared(&response, "inaktiver Token");
+}
+
+#[tokio::test]
+async fn callback_without_state_cookie_is_rejected_without_consuming_pending_login() {
+    let auth = auth_state(Arc::new(FakeOidc::new()));
+    let app = router_with_auth(empty_state(), auth.clone());
+
+    let login = app.clone().oneshot(get_request("/auth/login")).await.unwrap();
+    let state = query_param(&location(&login), "state").unwrap();
+    assert_eq!(auth.pending.len(), 1, "Login muss einen offenen Vorgang anlegen");
+
+    let response = app
+        .oneshot(get_request(&format!("/auth/callback?code=code-1&state={state}")))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        auth.pending.len(),
+        1,
+        "ohne state-Cookie darf der PendingLogin nicht verbraucht werden"
+    );
+    assert_no_session_cookie(&response, "fehlendes state-Cookie");
+    assert_login_state_cleared(&response, "fehlendes state-Cookie");
+    detail_of(&body_string(response).await);
+}
+
+#[tokio::test]
+async fn callback_with_mismatched_state_cookie_is_rejected() {
+    let auth = auth_state(Arc::new(FakeOidc::new()));
+    let app = router_with_auth(empty_state(), auth.clone());
+
+    let login = app.clone().oneshot(get_request("/auth/login")).await.unwrap();
+    let state = query_param(&location(&login), "state").unwrap();
+
+    let response = app
+        .oneshot(get_cookie(
+            &format!("/auth/callback?code=code-1&state={state}"),
+            "calc_login_state=ein-anderer-state",
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        auth.pending.len(),
+        1,
+        "ein fremdes state-Cookie darf den PendingLogin nicht verbrauchen"
+    );
+    assert_no_session_cookie(&response, "abweichendes state-Cookie");
+    assert_login_state_cleared(&response, "abweichendes state-Cookie");
+    detail_of(&body_string(response).await);
+}
+
+#[tokio::test]
+async fn successful_callback_clears_login_state_cookie() {
+    let oidc = Arc::new(FakeOidc::new());
+    let auth = auth_state(oidc.clone());
+    let app = router_with_auth(empty_state(), auth.clone());
+
+    let login = app.clone().oneshot(get_request("/auth/login")).await.unwrap();
+    let login_cookie = set_cookie(&login).expect("/auth/login muss das state-Cookie setzen");
+    let url = location(&login);
+    let state = query_param(&url, "state").unwrap();
+    let nonce = query_param(&url, "nonce").unwrap();
+    *oidc.access_token.lock().unwrap() = access_token(USER_SUB, &["user"]);
+    *oidc.id_token.lock().unwrap() = Some(id_token(&nonce));
+
+    let response = app
+        .oneshot(get_cookie(
+            &format!("/auth/callback?code=code-1&state={state}"),
+            &cookie_pair(&login_cookie),
+        ))
+        .await
+        .unwrap();
+
+    assert!(
+        response.status().is_redirection(),
+        "erfolgreicher Callback muss weiterleiten, war {}",
+        response.status()
+    );
+    assert_login_state_cleared(&response, "erfolgreicher Callback");
 }
 
 #[tokio::test]
