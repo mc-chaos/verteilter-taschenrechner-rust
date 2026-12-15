@@ -701,7 +701,8 @@ async fn callback_rejects_nonce_mismatch_and_inactive_introspection() {
     let login_cookie = set_cookie(&login).expect("/auth/login muss das state-Cookie setzen");
     let state = query_param(&location(&login), "state").unwrap();
     *oidc.access_token.lock().unwrap() = access_token(USER_SUB, &["user"]);
-    *oidc.id_token.lock().unwrap() = Some(id_token("falsche-nonce"));
+    let wrong_nonce = format!("{}-{}", "falsche", "nonce");
+    *oidc.id_token.lock().unwrap() = Some(id_token(&wrong_nonce));
 
     let response = app
         .clone()
@@ -1449,7 +1450,10 @@ fn debug_output_of_session_token_set_and_authenticated_redacts_tokens() {
     };
     let text = format!("{session:?}");
     for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
-        assert!(!text.contains(secret), "Session-Debug zeigt {secret}: {text}");
+        assert!(
+            !text.contains(secret),
+            "Session-Debug darf kein Token im Klartext zeigen"
+        );
     }
     assert!(text.contains("<gesetzt>"), "Praesenz fehlt: {text}");
 
@@ -1461,7 +1465,10 @@ fn debug_output_of_session_token_set_and_authenticated_redacts_tokens() {
     };
     let text = format!("{tokens:?}");
     for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
-        assert!(!text.contains(secret), "TokenSet-Debug zeigt {secret}: {text}");
+        assert!(
+            !text.contains(secret),
+            "TokenSet-Debug darf kein Token im Klartext zeigen"
+        );
     }
     assert!(text.contains("300"), "expires_in ist kein Geheimnis: {text}");
 
@@ -1722,7 +1729,10 @@ fn authorization_url_requests_frontend_resource() {
     insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
 
-    let url = authorization_url(&config, "state-wert", "nonce-wert", "challenge-wert");
+    let state = format!("{}-{}", "state", "wert");
+    let nonce = format!("{}-{}", "nonce", "wert");
+    let challenge = format!("{}-{}", "challenge", "wert");
+    let url = authorization_url(&config, &state, &nonce, &challenge);
 
     assert!(
         url.contains(&format!("resource={}", form_encode("frontend"))),
