@@ -1,0 +1,101 @@
+---
+# Release bei einem Tag vX.Y.Z.
+#
+# Ablauf: Tests (Workspace und Integrationstests) -> Release-Build ->
+# GitHub-Release mit dem Abschnitt "## [X.Y.Z]" aus CHANGELOG.md.
+#
+# Ausschliesslich das automatisch bereitgestellte github.token wird
+# verwendet; es gibt keine eigenen Geheimnisse. Das Token wird per stdin
+# an gh uebergeben, nicht als Umgebungsvariable hinterlegt.
+#
+# Die Rust-Toolchain kommt wie lokal aus dem gepinnten Container-Image
+# (scripts/cargo.sh, .tools/rust-toolchain.Containerfile).
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN_IMAGE: localhost/calc-rust-toolchain:1.100.1
+
+jobs:
+  release:
+    name: Tests, Build und Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Tag und Cargo-Version vergleichen
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          cargo_version="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          if [ "${version}" != "${cargo_version}" ]; then
+            printf 'FEHLER: Tag v%s passt nicht zur Cargo.toml-Version %s.\n' \
+              "${version}" "${cargo_version}" >&2
+            exit 1
+          fi
+      - name: Release-Notizen aus CHANGELOG.md extrahieren
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          awk -v version="${version}" '
+            index($0, "## [" version "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            printf 'FEHLER: CHANGELOG.md enthaelt keinen Abschnitt "## [%s]".\n' \
+              "${version}" >&2
+            exit 1
+          fi
+      - name: Podman bereitstellen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            podman uidmap slirp4netns fuse-overlayfs
+      - name: Toolchain-Image bauen
+        run: >
+          podman build
+          -t "${RUST_TOOLCHAIN_IMAGE}"
+          -f .tools/rust-toolchain.Containerfile
+          .tools/
+      - name: Workspace-Tests
+        run: scripts/cargo.sh test --workspace
+      - name: Integrationstests
+        run: scripts/cargo.sh test --manifest-path tests/Cargo.toml
+      - name: Release-Build
+        run: scripts/cargo.sh build --workspace --release
+      - name: Release-Artefakte pruefen
+        run: |
+          set -euo pipefail
+          for binary in calc-backend calc-frontend; do
+            if [ ! -x "target/release/${binary}" ]; then
+              printf 'FEHLER: Release-Binary %s fehlt.\n' "${binary}" >&2
+              exit 1
+            fi
+          done
+      - name: gh anmelden
+        run: gh auth login --with-token <<< "${{ github.token }}"
+      - name: GitHub-Release anlegen
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            target/release/calc-backend \
+            target/release/calc-frontend

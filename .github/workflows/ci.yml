@@ -61,7 +61,10 @@ jobs:
         run: shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/*
       - name: Yamllint
         run: yamllint .
+      # Bewusste Ausnahme: markdownlint-cli wird exakt versioniert, aber
+      # ohne Lockfile installiert (kein Manifest im Repo). Kein Geheimnis.
       - name: markdownlint-cli projektlokal installieren
+        # zizmor: ignore[adhoc-packages]
         run: >
           npm install --no-save --ignore-scripts
           --prefix "${RUNNER_TEMP}/markdownlint"
@@ -87,6 +90,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bats python3-yaml
       - name: markdownlint-cli projektlokal installieren
+        # zizmor: ignore[adhoc-packages]
         run: >
           npm install --no-save --ignore-scripts
           --prefix "${RUNNER_TEMP}/markdownlint"
@@ -105,6 +109,20 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           persist-credentials: false
+      # Cache: CARGO_HOME (Registry- und Git-Checkouts der Abhaengigkeiten)
+      # und target (kompilierte Artefakte). Der Schluessel besteht nur aus
+      # Betriebssystem und Hashes der oeffentlichen Lockdateien; es steckt
+      # kein Geheimnis darin. Der Cache enthaelt ausschliesslich
+      # oeffentliche Crates und daraus gebaute Artefakte.
+      - name: Cargo-Cache wiederherstellen
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            tmp/cargo-home
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'tests/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
       - name: Podman bereitstellen
         run: |
           sudo apt-get update
