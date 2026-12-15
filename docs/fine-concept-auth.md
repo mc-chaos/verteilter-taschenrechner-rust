@@ -437,9 +437,10 @@ Auth-Routen ergaenzt.
   Login-UI von Rauthy erreichbar; Admin-Pfade
   antworten mit `403` (ADR-002 Entscheidung 2).
   Die exakten Pfade der Login-UI und der
-  OIDC-Endpunkte unter `/auth/v1/` sind gegen Rauthy
-  `0.38.3` zu verifizieren (**offen**); die
-  Admin-Pfade sind davon abzusetzen.
+  OIDC-Endpunkte unter `/auth/v1/` sowie die
+  Absetzung der Admin-Pfade sind gegen Rauthy
+  `0.38.3` verifiziert (TASK-33.16; Tabelle in
+  [security.md](security.md#idp-allowlist-von-nginx)).
 - `/otlp/` im Sinne der Aufgabe entspricht den
   bestehenden exakten `/otel/v1/*`-Locations; eine
   Umbenennung auf `/otlp/` entscheiden die Quellen

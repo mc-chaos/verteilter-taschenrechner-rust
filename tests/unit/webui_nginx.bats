@@ -302,6 +302,49 @@ nginx_log_format() {
   done
 }
 
+@test "Auth: otel_trace off an allen vier Auth-Locations" {
+  local pattern
+  local patterns=(
+    'location[[:space:]]+~[[:space:]]+.*auth/v1/admin'
+    'location[[:space:]]+/auth/v1/'
+    'location[[:space:]]+~[[:space:]]+.*auth/[(]login'
+    'location[[:space:]]*=[[:space:]]*/login/oauth2/code/rauthy'
+  )
+  # Kein Span auf Auth-Pfaden: die Query traegt code, state und id_token_hint.
+  for pattern in "${patterns[@]}"; do
+    assert_location_matches "$pattern" 'otel_trace off' || return 1
+  done
+}
+
+@test "Auth: Map-Wert 0 fuehrt in /auth/v1/ wirklich zum 403-Zweig" {
+  local pattern='location[[:space:]]+/auth/v1/'
+  local block uri
+  block="$(location_block "$pattern")"
+  [ -n "$block" ] || { fail "location /auth/v1/ fehlt"; return 1; }
+
+  # Die Location muss den Allowlist-Wert ueberhaupt auswerten ...
+  local re_guard="if[[:space:]]*\([[:space:]]*[$]rauthy_path_allowed[[:space:]]*=[[:space:]]*0[[:space:]]*\)"
+  grep -qE "$re_guard" <<<"$block" \
+    || { fail "/auth/v1/ verzweigt nicht auf \$rauthy_path_allowed = 0"; return 1; }
+
+  # ... und der 0-Zweig muss selbst mit 403 antworten. Map=0 allein sperrt
+  # nichts: faellt der return weg, reicht nginx trotzdem an Rauthy durch.
+  local if_block
+  if_block="$(awk '
+    /\$rauthy_path_allowed[[:space:]]*=[[:space:]]*0/ { inside = 1 }
+    inside { print }
+    inside && /}/ { exit }
+  ' <<<"$block")"
+  grep -qE 'return[[:space:]]+403' <<<"$if_block" \
+    || { fail "Der 0-Zweig liefert kein return 403: $if_block"; return 1; }
+
+  # Beide Pfade sind wirklich Map-Wert 0 und laufen nur ueber den 403-Zweig.
+  for uri in /auth/v1/users /auth/v1/unbekannt; do
+    [ "$(rauthy_allowed "$uri")" = 0 ] \
+      || { fail "$uri hat nicht Map-Wert 0"; return 1; }
+  done
+}
+
 @test "Auth: BFF-Pfade /auth/login|logout|callback gehen an das Frontend" {
   local pattern='location.*login.*logout.*callback'
   local block
