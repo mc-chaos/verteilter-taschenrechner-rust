@@ -1,10 +1,10 @@
 ---
 id: TASK-33.9
 title: '[story] Abnahme: Browser-Login und API-Tests mit Token'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14 09:41'
-updated_date: '2026-12-15 04:15'
+updated_date: '2026-12-15 04:30'
 labels: []
 dependencies: []
 parent_task_id: TASK-33
@@ -43,5 +43,11 @@ Judge-Votum (Runde 2, Endstand HEAD 0a330bd, Branch M11/task-33.9-acceptance): P
 Offen, nicht blockierend (Folge-Auflagen, kein AC widerlegt): M2 Playwright ignoreHTTPSErrors (tests/e2e/playwright.config.ts:25) - Browser-E2E verifiziert Kette/SAN nicht selbst; N2 State-Cookie-Bindung; N4 Token-Hygiene; N5 Admin-Pfad-Heuristik (nginx.conf:94, Kommentar nennt Verifikation gegen Rauthy 0.38.3 offen); N6 Admin-History-Reihenfolge. Fuer diese Punkte sind Folge-Tasks anzulegen; sie aendern kein Abnahmeurteil zu den oben belegten Kriterien.
 
 Keine neuen TODO-Kommentare ohne Task im Diff (git diff main..HEAD, keine TODO-Zeilen). Doku-Gate steht nach Review noch aus (Gate-Kette), ist kein Judge-Blocker. Story abschliessbar nach gruenem Review + Doku-Gate.
+---
+
+author: orchestrator
+created: 2026-12-15 04:30
+---
+Abnahme gruen: E2E 28/28 (0 skips), bats, cargo, shellcheck, yamllint, doctor. Judge PASS, Devil PASS (nach Nachpruefung), Review PASS. Offene Folgeauflagen in TASK-33.12/33.13.
 ---
 <!-- COMMENTS:END -->
