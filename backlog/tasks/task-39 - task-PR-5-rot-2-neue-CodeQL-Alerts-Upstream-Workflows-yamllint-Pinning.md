@@ -1,10 +1,10 @@
 ---
 id: TASK-39
 title: '[task] PR #5 rot: 2 neue CodeQL-Alerts, Upstream-Workflows yamllint/Pinning'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-15 08:03'
-updated_date: '2026-12-15 08:16'
+updated_date: '2026-12-15 08:29'
 labels: []
 dependencies: []
 ordinal: 103000
@@ -33,5 +33,11 @@ Nachweise (Artefakte geprueft): tmp/cargo-fmt-39.log leer, tmp/cargo-clippy-39.l
 Restbefunde (nicht blockierend): (1) Das formale CodeQL-/Policy-Ergebnis kommt erst aus dem PR-CI; laut Auftrag ist es dort zu pruefen, ebenso der letzte Satz der Beschreibung (PR #5 erneut pruefen und bei Gruen mergen) - sollte CodeQL oder die Pinning-Policy die neuen Muster (from_slice in CalculateBody api.rs:457, SHA-Pins devskim.yml:26-32) weiter melden, ist der Befund erneut zu oeffnen. (2) Ob die SHA-Pins exakt den kommentierten Versionen entsprechen (z. B. devskim.yml:29 v1.0.16, devskim.yml:32 v3.39.7), ist lokal nicht verifizierbar und erst durch den Upstream-Check im PR-CI bestaetigt.
 
 Verdict: pass
+---
+
+author: orchestrator
+created: 2026-12-15 08:29
+---
+Gates gruen: volle Kette, Judge PASS, Review PASS. PR #5 wird aktualisiert.
 ---
 <!-- COMMENTS:END -->
