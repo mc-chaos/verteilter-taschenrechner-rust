@@ -8,7 +8,7 @@ name = "calc_core"
 path = "src/lib.rs"
 
 [dependencies]
-num-bigint = "0.4.8"
+num-bigint = "0.5.1"
 quick-xml = "=0.42.0"
 uuid = "=1.29.3"
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace", "metrics", "logs"] }
