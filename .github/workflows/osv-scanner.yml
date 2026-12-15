@@ -36,6 +36,12 @@ jobs:
     name: OSV-Scan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # Version und Prüfsumme stammen aus osv-scanner_SHA256SUMS des
+      # Releases v2.7.1 (linux_amd64, Runner ist x86_64). Die Prüfsumme ist
+      # kein Geheimnis; der DevSkim-Fund DS173237 darauf ist ein False Positive.
+      OSV_SCANNER_VERSION: "2.7.1"
+      OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"  # devskim: ignore DS173237
     steps:
       - name: Repository auschecken
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -43,11 +49,6 @@ jobs:
           persist-credentials: false
 
       - name: OSV-Scanner herunterladen und verifizieren
-        env:
-          # Version und Prüfsumme stammen aus osv-scanner_SHA256SUMS des
-          # Releases v2.7.1 (linux_amd64, Runner ist x86_64).
-          OSV_SCANNER_VERSION: "2.7.1"
-          OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
         run: |
           set -euo pipefail
           binary="${RUNNER_TEMP}/osv-scanner"
@@ -64,8 +65,13 @@ jobs:
       - name: OSV-Scan ausführen
         run: |
           set -euo pipefail
-          # v2.7.1: SARIF in Datei schreiben; Befunde ergeben Exit-Code 1
+          # v2.7.1: SARIF in Datei schreiben; Befunde ergeben Exit-Code 1.
+          # --x-exclude schließt exakte Verzeichnispfade (relativ zur Wurzel) aus.
+          # .agents/skills/rf-setup/assets/examples ist ein Beispiel-Asset,
+          # keine ausgelieferte Abhängigkeit. Cargo.lock und tests/Cargo.lock
+          # bleiben vollständig im Scan.
           "${RUNNER_TEMP}/osv-scanner" scan source -r . \
+            --x-exclude .agents/skills/rf-setup/assets/examples \
             --format sarif --output-file osv.sarif
 
       - name: SARIF hochladen
