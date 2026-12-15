@@ -253,11 +253,13 @@ fn random_hex(len: usize) -> String {
     use std::fmt::Write as _;
     use std::io::Read;
 
-    let mut bytes = vec![0u8; len];
+    let mut bytes = Vec::with_capacity(len);
     std::fs::File::open("/dev/urandom")
         .expect("/dev/urandom muss lesbar sein")
-        .read_exact(&mut bytes)
+        .take(len as u64)
+        .read_to_end(&mut bytes)
         .expect("/dev/urandom muss Zufall liefern");
+    assert_eq!(bytes.len(), len, "/dev/urandom muss {len} Bytes liefern");
 
     let mut hex = String::with_capacity(len * 2);
     for byte in bytes {
