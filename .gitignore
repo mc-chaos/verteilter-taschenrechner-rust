@@ -16,6 +16,7 @@
 # für Projekte reserviert, die den Skill dort installieren.
 .claude/
 .opencode/*
+!.opencode/oh-my-opencode-slim/
 !.opencode/plugins/
 !.opencode/commands/
 !.opencode/omoslim-free-model-config/
