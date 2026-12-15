@@ -52,10 +52,11 @@ impl RedisPublisher {
     async fn connect(&self) -> Result<MultiplexedConnection, PublishError> {
         let (addr, username, password) = {
             let info = self.client.get_connection_info();
+            let redis = info.redis_settings();
             (
-                info.addr.to_string(),
-                info.redis.username.clone(),
-                info.redis.password.clone(),
+                info.addr().to_string(),
+                redis.username().map(str::to_string),
+                redis.password().map(str::to_string),
             )
         };
         let userinfo = userinfo_presence(username.as_deref(), password.as_deref());
