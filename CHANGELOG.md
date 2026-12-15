@@ -204,6 +204,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Corrected `docs/threat-model.md` and
+  `docs/security-architecture.md` (trust-boundary section
+  including the network and gateway rows) to the M11
+  state (`TASK-41`): Rauthy login, roles, per-user history,
+  and TLS termination via `step-ca` replace the former
+  anonymous, global-history description.
 - Changed the WebUI endpoint from `http://localhost:8080`
   to `https://localhost:8443` (`WEBUI_PORT` default
   `8443`, TLS terminated by nginx). Inside the container,
