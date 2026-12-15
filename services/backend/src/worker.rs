@@ -133,6 +133,23 @@ impl Worker {
         self
     }
 
+    /// Veröffentlicht ein Fehlerereignis für einen Auftrag.
+    ///
+    /// Ein fehlgeschlagener Publikationsversuch wird gemeldet statt
+    /// verschluckt; einen bestätigten Ergebnisweg gibt es dann nicht
+    /// (SPECS §5).
+    async fn publish_error(&self, calculation_id: &str, traceparent: Option<&str>) {
+        if let Err(err) = self
+            .publisher
+            .publish_error(calculation_id, traceparent)
+            .await
+        {
+            eprintln!(
+                "Fehlerereignis für {calculation_id} konnte nicht veröffentlicht werden: {err}"
+            );
+        }
+    }
+
     /// Verarbeitet eine validierte Berechnung asynchron.
     ///
     /// Reihenfolge: erst `store.insert`, danach `publisher.publish_result`.
@@ -161,10 +178,7 @@ impl Worker {
                 Ok(result) => result,
                 Err(err) => {
                     telemetry::record_calculation(&operator, CalculationStatus::Rejected);
-                    let _ = self
-                        .publisher
-                        .publish_error(calc.calculation_id(), traceparent)
-                        .await;
+                    self.publish_error(calc.calculation_id(), traceparent).await;
                     return Err(ProcessError::new(err.to_string()));
                 }
             }
@@ -178,10 +192,7 @@ impl Worker {
             Ok(stored) => stored,
             Err(err) => {
                 telemetry::record_calculation(&operator, CalculationStatus::Error);
-                let _ = self
-                    .publisher
-                    .publish_error(calc.calculation_id(), traceparent)
-                    .await;
+                self.publish_error(calc.calculation_id(), traceparent).await;
                 return Err(ProcessError::new(err.to_string()));
             }
         };
@@ -241,10 +252,7 @@ impl Worker {
                 Ok(result) => result,
                 Err(err) => {
                     telemetry::record_calculation(&operator, CalculationStatus::Rejected);
-                    let _ = self
-                        .publisher
-                        .publish_error(calc.calculation_id(), traceparent)
-                        .await;
+                    self.publish_error(calc.calculation_id(), traceparent).await;
                     return Err(ProcessError::new(err.to_string()));
                 }
             }
@@ -264,10 +272,7 @@ impl Worker {
             Ok(stored) => stored,
             Err(err) => {
                 telemetry::record_calculation(&operator, CalculationStatus::Error);
-                let _ = self
-                    .publisher
-                    .publish_error(calc.calculation_id(), traceparent)
-                    .await;
+                self.publish_error(calc.calculation_id(), traceparent).await;
                 return Err(ProcessError::new(err.to_string()));
             }
         };

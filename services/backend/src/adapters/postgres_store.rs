@@ -86,8 +86,12 @@ impl CalculationStore for PostgresStore {
         let result_str = result.to_canonical_string();
 
         let mut sql = String::from(
+            // Die Parameter kommen als Rust-String. Ein direkter Cast auf
+            // uuid/numeric wuerde den Parametertyp schon im Prepared Statement
+            // festlegen; tokio-postgres kann String nicht dafuer serialisieren.
+            // Der Zwischenschritt ueber text laesst PostgreSQL den Wert casten.
             "INSERT INTO calculations (calculation_id, operand_a, operator, operand_b, result) \
-             VALUES ($1::uuid, $2::numeric, $3, $4::numeric, $5::numeric) \
+             VALUES ($1::text::uuid, $2::text::numeric, $3, $4::text::numeric, $5::text::numeric) \
              RETURNING to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')::text",
         );
         if let Some(traceparent) = traceparent {
@@ -163,7 +167,7 @@ impl CalculationStore for PostgresStore {
         let row = tx
             .query_one(
                 "INSERT INTO calculations (calculation_id, operand_a, operator, operand_b, result, owner_sub, owner_name, status) \
-                 VALUES ($1::uuid, $2::numeric, $3, $4::numeric, $5::numeric, $6, $7, $8) \
+                 VALUES ($1::text::uuid, $2::text::numeric, $3, $4::text::numeric, $5::text::numeric, $6, $7, $8) \
                  RETURNING to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')::text",
                 &[
                     &calculation_id,
@@ -214,7 +218,7 @@ impl CalculationStore for PostgresStore {
         let status_str = status.as_str();
         let updated = client
             .execute(
-                "UPDATE calculations SET status = $2 WHERE calculation_id = $1::uuid",
+                "UPDATE calculations SET status = $2 WHERE calculation_id = $1::text::uuid",
                 &[&calculation_id, &status_str],
             )
             .await
