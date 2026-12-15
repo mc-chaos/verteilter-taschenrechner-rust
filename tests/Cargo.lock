@@ -188,6 +188,7 @@ dependencies = [
  "deadpool-postgres",
  "redis",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-postgres",
