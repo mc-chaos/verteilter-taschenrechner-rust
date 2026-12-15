@@ -7,8 +7,8 @@ Bitte lies zuerst `AGENTS.md` und befolge alle dort definierten Regeln. Besonder
 wichtig:
 
 - Jede Arbeit in einem eigenen Feature-Branch; Merge nach `main`
-  ausschließlich lokal mit `git merge --no-ff` (kein Remote, kein Pull
-  Request).
+  lokal mit `git merge --no-ff` nach grünen Gates, Veröffentlichung
+  nach GitHub per Pull Request (Remote `upstream`).
 - Direkte Pushes auf `main` sind nicht erlaubt (zusätzlich durch den
   `pre-push`-Hook blockiert).
 - Agents und Agent Skills nur unter `.agents/` ablegen (siehe `AGENTS.md`,

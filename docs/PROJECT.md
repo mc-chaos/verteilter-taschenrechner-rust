@@ -20,13 +20,13 @@ für anonyme Nutzer, dessen Komponenten in getrennten Containern laufen.
 - Projektlokale Governance, Tests und reproduzierbare Toolchain.
 
 Nicht-Ziele: Benutzerkonten, mandantenfähige Verläufe, freie Formelausdrücke,
-Remote-Repository, externe CI, Cloud- oder Kubernetes-Deployment.
+Cloud- oder Kubernetes-Deployment.
 
 Der GitHub-Actions-Workflow in `.github/workflows/ci.yml`
-hebt dieses Nicht-Ziel nicht auf: Er ist eine
-**inaktive Vorbereitung**, die die verbindlichen lokalen
-Prüfungen spiegelt. Ohne Remote-Repository läuft er
-nie; maßgeblich bleiben die lokalen Gates. Details
+spiegelt die verbindlichen lokalen Prüfungen auf GitHub
+(Remote `upstream`, `mc-chaos/verteilter-taschenrechner-rust`):
+Er läuft bei Push und Pull Request und ersetzt die lokalen
+Gates nicht; maßgeblich bleiben die lokalen Gates. Details
 stehen in [quality.md](quality.md#github-ci).
 
 ## Erfolgskriterien
@@ -67,11 +67,13 @@ stehen in [quality.md](quality.md#github-ci).
 | `M10` | Abnahme durch einen Menschen | nicht festgelegt | abgeschlossen | TASK-11 |
 
 ¹ `M9` bezeichnet die abgeschlossene Vorbereitung des
-GitHub-Actions-Workflows in `.github/workflows/ci.yml`:
-Der Workflow ist inaktiv, ist nie gelaufen (das Projekt hat
-kein Remote-Repository) und spiegelt nur die lokalen
-Pflichtprüfungen — „fehlerfrei“ ist daher nicht als laufende
-CI zu lesen (Details: [quality.md](quality.md#github-ci)).
+GitHub-Actions-Workflows in `.github/workflows/ci.yml`.
+Zum damaligen Abschluss war der Workflow inaktiv und nie
+gelaufen; inzwischen liegt das Projekt auf GitHub (Remote
+`upstream`; Pull Request #1 und #2 sind gemergt) und der
+Workflow läuft bei Push und Pull Request. Er spiegelt nur
+die lokalen Pflichtprüfungen — maßgeblich bleiben die
+lokalen Gates (Details: [quality.md](quality.md#github-ci)).
 
 Statuswerte sind `geplant`, `aktiv`, `abgeschlossen` oder `abgebrochen`;
 maßgeblich ist der Status des jeweiligen Milestone-Tasks in `backlog/`.

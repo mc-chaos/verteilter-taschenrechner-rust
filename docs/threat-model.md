@@ -107,7 +107,7 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   setzte eine Signatur-Infrastruktur (Trust
   Root, `cosign`/policy-controller, Netz für
   Rekor) voraus, die dieses Referenzprojekt
-  ohne Remote und CI nicht betreibt. Das
+  nicht betreibt. Das
   Restrisiko ist für den Referenzbetrieb
   benannt und akzeptiert.
 - **Verlauf global:** Mitnutzer sehen Einträge. Keine

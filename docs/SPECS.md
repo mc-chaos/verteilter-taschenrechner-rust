@@ -44,12 +44,10 @@ Nicht-Ziele:
 
 - Freitext-Formeln, Klammern oder Operator-Präzedenz. Eine Anfrage enthält
   genau zwei Operanden und einen Operator aus `+`, `-`, `*`, `/`.
-- Remote-Repository, Pull Request, externe CI-Runner, Cloud- oder
-  Kubernetes-Deployment. Der GitHub-Actions-Workflow
-  (`.github/workflows/ci.yml`) hebt dieses Nicht-Ziel
-  nicht auf: Er ist eine inaktive Vorbereitung, die die
-  verbindlichen lokalen Prüfungen spiegelt, läuft ohne
-  Remote-Repository nie und ersetzt die lokalen Gates
+- Cloud- oder Kubernetes-Deployment. Der GitHub-Actions-Workflow
+  (`.github/workflows/ci.yml`) spiegelt die verbindlichen
+  lokalen Prüfungen auf GitHub (Remote `upstream`), läuft
+  bei Push und Pull Request und ersetzt die lokalen Gates
   nicht (siehe [quality.md](quality.md#github-ci)).
 
 ## 2. Zahlenvertrag und Zeitstempel
@@ -771,9 +769,10 @@ Verbindliche Entscheidungen:
   `^M[0-9]+(\.[0-9]+)?/task-[0-9]+(\.[0-9]+)?(-[a-z0-9-]+)?$`.
 - Jeder Task hat genau einen Feature-Branch und Worktree unter `worktrees/`;
   Branch- und Worktree-Name sind identisch.
-- Haupt-Checkout bleibt auf `main`. Nach grünen Gates erfolgt ausschließlich
-  lokaler Merge mit `git merge --no-ff`; es gibt kein Remote und keinen Pull
-  Request.
+- Haupt-Checkout bleibt auf `main`. Nach grünen Gates erfolgt der
+  lokale Merge mit `git merge --no-ff`; die Veröffentlichung nach
+  GitHub läuft per Feature-Branch und Pull Request gegen `main`
+  (Remote `upstream`), nie per Direkt-Push auf `main`.
 - Commit-Nachrichten folgen Conventional Commits; jeder Commit trägt
   `Role:`- und `Task:`-Trailer.
 - Einmaliges Bootstrap-Anlegen von Milestone und Tasks darf auf `main`

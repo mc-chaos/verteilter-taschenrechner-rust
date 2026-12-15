@@ -40,6 +40,10 @@ export TMPDIR="${MAIN_ROOT}/tmp"
 mkdir -p "${TMPDIR}"
 # Gemeinsame Sperre aller Worktrees desselben Repositories.
 readonly LOCK_FILE="${TMPDIR}/run-e2e.lock"
+# Root der Dev-CA. Sie wird nicht nur fuer die Health-Pruefung gebraucht,
+# sondern bis nach der Playwright-Suite (NODE_EXTRA_CA_CERTS) und erst im
+# EXIT-Trap geloescht.
+ca_file="${TMPDIR}/step-ca-root.crt"
 
 usage() {
   cat <<'USAGE'
@@ -149,6 +153,10 @@ teardown() {
   fi
   TEARDOWN_DONE=true
   trap - EXIT INT TERM
+  if [[ -n "${ca_file}" && -e "${ca_file}" ]]; then
+    rm -f "${ca_file}" \
+      || printf 'WARNUNG: %s konnte nicht geloescht werden.\n' "${ca_file}" >&2
+  fi
   if [[ "${keep_up}" == true ]]; then
     printf 'Stack bleibt stehen (--keep-up, Projekt %s).\n' "${PROJECT_NAME}"
     exit "${rc}"
@@ -201,9 +209,10 @@ HEALTH_URL="${BASE_URL}/api/health"
 # Seit M11 terminiert nginx TLS mit einem Leaf der Dev-CA step-ca. Den Root
 # holen wir wie stack-up.sh aus dem step-ca-Container; ohne ihn schlaegt jeder
 # curl-Versuch fehl. `--insecure` waere ein blinder Fleck und bleibt bewusst
-# ungenutzt.
+# ungenutzt. Die Datei bleibt bis nach der Playwright-Suite liegen: tls.spec.ts
+# prueft die TLS-Kette strikt per APIRequestContext und braucht sie als
+# NODE_EXTRA_CA_CERTS.
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
-ca_file="${TMPDIR}/step-ca-root.crt"
 rm -f "${ca_file}"
 podman-compose "${compose_args[@]}" exec -T step-ca \
   cat /home/step/certs/root_ca.crt >"${ca_file}" 2>/dev/null || true
@@ -228,7 +237,6 @@ while ((SECONDS < deadline)); do
   fi
   sleep 2
 done
-rm -f "${ca_file}"
 if [[ "${collector_ready}" != true ]]; then
   printf 'FEHLER: Collector innerhalb von %s s nicht bereit (%s).\n' \
     "${HEALTH_TIMEOUT}" "${HEALTH_URL}" >&2
@@ -265,8 +273,11 @@ if [[ -z "$(ls -A "${BROWSERS_PATH}" 2>/dev/null)" ]]; then
     npx playwright install chromium)
 fi
 
-# Playwright-Suite auf dem Host (kein npx im Rust-Container).
+# Playwright-Suite auf dem Host (kein npx im Rust-Container). Die step-ca-Root
+# wird als NODE_EXTRA_CA_CERTS mitgegeben, damit tls.spec.ts die TLS-Kette
+# strikt pruefen kann; der EXIT-Trap loescht sie danach.
 cd "${E2E_DIR}"
 E2E_BASE_URL="${BASE_URL}" \
+  NODE_EXTRA_CA_CERTS="${ca_file}" \
   PLAYWRIGHT_BROWSERS_PATH="${BROWSERS_PATH}" \
   npx playwright test

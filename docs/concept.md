@@ -52,9 +52,10 @@ Multi-Agent-Orchestrierung mit Rollen und Gate-Kette
 ## Nicht-Ziele und Grenzen
 
 Keine Benutzerkonten, keine Mandantenfähigkeit, keine
-freien Formelausdrücke, kein Remote und keine externe CI
-([PROJECT.md](PROJECT.md#ziele-und-scope)). Die
-GitHub-Actions-Vorbereitung bleibt ohne Remote inaktiv.
+freien Formelausdrücke ([PROJECT.md](PROJECT.md#ziele-und-scope)).
+Der GitHub-Actions-Workflow spiegelt die lokalen Gates auf
+GitHub (Remote `upstream`) und läuft bei Push und Pull
+Request; die lokalen Gates bleiben maßgeblich.
 Bekannte technische Grenzen des Ist-Zustands:
 Rust-Anwendungstelemetrie wird erfasst und per OTLP/gRPC an den
 Collector exportiert (`crates/calc-core/src/otlp.rs`); die DB-Host-Auth

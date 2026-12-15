@@ -25,13 +25,15 @@ Kein Commit mit roten Prüfungen und kein Merge ohne grüne Checks.
 
 ## GitHub CI
 
-Der Workflow in `.github/workflows/ci.yml` ist eine
-**inaktive Vorbereitung**, keine laufende CI: Das
-Projekt hat kein Remote-Repository, daher kann der
-Workflow hier weder bei Push noch bei Pull Request
-laufen. Er spiegelt die Pflichtprüfungen oben
-(Pflichtbefehle vor dem Merge) — maßgeblich bleiben
-die lokalen Gates oben, nicht ein späterer Workflow-Lauf.
+Der Workflow in `.github/workflows/ci.yml` spiegelt
+die Pflichtprüfungen oben (Pflichtbefehle vor dem
+Merge) auf GitHub: Das Projekt liegt im Repository
+`mc-chaos/verteilter-taschenrechner-rust` (Remote
+`upstream`); der Workflow läuft bei Push, Pull Request und
+`workflow_dispatch` (Pull Request #1 und #2 sind auf
+diesem Weg gemergt worden). Er ersetzt die lokalen
+Gates nicht — maßgeblich bleiben die lokalen Gates
+oben, nicht ein späterer Workflow-Lauf.
 Zusätzlich enthält nur der Job `lint` zwei Prüfungen,
 die **nicht** in der Pflichtbefehlsliste oben stehen
 (`scripts/check-markdownlint.sh` und
@@ -39,9 +41,8 @@ die **nicht** in der Pflichtbefehlsliste oben stehen
 keine verbindlichen lokalen Pflichtbefehle vor dem
 Merge, sondern werden lokal nur manuell ausgeführt,
 wenn sie gebraucht werden (für die menschliche Abnahme
-siehe [abnahme.md](abnahme.md), Schritt 1). Auslöser
-wären `push`, `pull_request` und `workflow_dispatch`;
-die Berechtigung ist auf `contents: read` begrenzt,
+siehe [abnahme.md](abnahme.md), Schritt 1). Die
+Berechtigung ist auf `contents: read` begrenzt,
 Actions sind per Commit-SHA gepinnt, und der Workflow
 enthält keine Secrets.
 

@@ -30,9 +30,10 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde_json::{json, Value};
 
 use crate::session::{
-    base64url_decode, code_challenge, code_verifier, random_token, session_clear_cookie,
-    session_cookie, session_set_cookie, sign_session, unix_now, verify_session, PendingLogin,
-    PendingLogins, Session, SessionStore,
+    base64url_decode, code_challenge, code_verifier, login_state_clear_cookie, login_state_cookie,
+    login_state_set_cookie, random_token, session_clear_cookie, session_cookie, session_set_cookie,
+    sign_session, unix_now, verify_session, PendingLogin, PendingLogins, Session, SessionStore,
+    PENDING_LOGIN_TTL_SECS,
 };
 
 /// Vorgabe fuer den Rollen-Claim.
@@ -1010,14 +1011,40 @@ pub async fn login_handler(Extension(auth): Extension<AuthState>) -> Response {
         now,
     );
     let url = authorization_url(&auth.config, &state, &nonce, &code_challenge(&verifier));
-    Redirect::to(&url).into_response()
+    let mut response = Redirect::to(&url).into_response();
+    // Bindet den state an diesen Browser: der Callback verlangt dieses
+    // Cookie. Kurzlebig wie der PendingLogin-Eintrag.
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        login_state_set_cookie(&state, PENDING_LOGIN_TTL_SECS, auth.config.cookie_secure),
+    );
+    response
 }
+
+/// Generische Meldung fuer einen fehlenden, fremden oder abgelaufenen `state`.
+const STATE_INVALID: &str = "Der state-Parameter ist ungültig oder abgelaufen.";
 
 /// `GET /auth/callback` (auch `/login/oauth2/code/rauthy`): Code-Tausch,
 /// Token-Pruefung und Session-Anlage.
+///
+/// Das `state`-Cookie wird auf jedem Pfad geloescht (einmalig verwendbar).
 pub async fn callback_handler(
     Extension(auth): Extension<AuthState>,
+    headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let cookie_secure = auth.config.cookie_secure;
+    let mut response = callback_response(auth, &headers, params).await;
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, login_state_clear_cookie(cookie_secure));
+    response
+}
+
+async fn callback_response(
+    auth: AuthState,
+    headers: &HeaderMap,
+    params: HashMap<String, String>,
 ) -> Response {
     if let Some(error) = params.get("error") {
         let description = params
@@ -1041,11 +1068,18 @@ pub async fn callback_handler(
             "Der Callback enthält keinen state-Parameter.",
         );
     };
+    // RFC 9700: der state muss zum initiierenden Browser gehoeren, sonst
+    // koennte ein Angreifer einen fremden Login unterschieben. Ein
+    // Konstantzeitvergleich ist hier nicht noetig: state ist ein
+    // oeffentlicher Zufallswert in der URL und kein Geheimnis.
+    let Some(cookie_state) = login_state_cookie(headers) else {
+        return detail(StatusCode::BAD_REQUEST, STATE_INVALID);
+    };
+    if cookie_state != state.as_str() {
+        return detail(StatusCode::BAD_REQUEST, STATE_INVALID);
+    }
     let Some(pending) = auth.pending.take(state) else {
-        return detail(
-            StatusCode::BAD_REQUEST,
-            "Der state-Parameter ist ungültig oder abgelaufen.",
-        );
+        return detail(StatusCode::BAD_REQUEST, STATE_INVALID);
     };
 
     let tokens = match auth.oidc.exchange_code(code, &pending.code_verifier).await {
@@ -1507,5 +1541,138 @@ mod tests {
 
         assert_eq!(unchanged.access_token, "alt");
         assert!(oidc.refreshed.lock().unwrap().is_empty());
+    }
+
+    fn auth_state() -> AuthState {
+        AuthState::new(
+            config(),
+            Arc::new(FakeOidc {
+                refreshed: std::sync::Mutex::new(Vec::new()),
+            }),
+        )
+    }
+
+    fn pending(state: &AuthState, value: &str) {
+        state.pending.insert(
+            value.to_string(),
+            PendingLogin {
+                code_verifier: "verifier".to_string(),
+                nonce: "nonce".to_string(),
+                created_at: unix_now(),
+            },
+            unix_now(),
+        );
+    }
+
+    fn query(pairs: &[(&str, &str)]) -> Query<HashMap<String, String>> {
+        Query(
+            pairs
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+        )
+    }
+
+    fn set_cookie(response: &Response) -> &str {
+        response
+            .headers()
+            .get(header::SET_COOKIE)
+            .expect("Set-Cookie fehlt")
+            .to_str()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn login_sets_state_cookie_bound_to_redirect() {
+        let response = login_handler(Extension(auth_state())).await;
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let cookie = set_cookie(&response);
+        assert!(cookie.starts_with("calc_login_state="), "{cookie}");
+        assert!(cookie.contains("Path=/"), "{cookie}");
+        assert!(cookie.contains("HttpOnly"), "{cookie}");
+        assert!(cookie.contains("SameSite=Lax"), "{cookie}");
+        assert!(cookie.contains("Secure"), "{cookie}");
+        assert!(
+            cookie.contains(&format!("Max-Age={PENDING_LOGIN_TTL_SECS}")),
+            "{cookie}"
+        );
+        let value = cookie
+            .split(';')
+            .next()
+            .unwrap()
+            .strip_prefix("calc_login_state=")
+            .unwrap();
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(location.contains(&format!("state={value}")), "{location}");
+    }
+
+    #[tokio::test]
+    async fn callback_without_state_cookie_is_rejected_without_consuming_pending() {
+        let state = auth_state();
+        pending(&state, "state-1");
+
+        let response = callback_handler(
+            Extension(state.clone()),
+            HeaderMap::new(),
+            query(&[("code", "code-1"), ("state", "state-1")]),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(state.pending.len(), 1);
+        let cookie = set_cookie(&response);
+        assert!(cookie.starts_with("calc_login_state=;"), "{cookie}");
+        assert!(cookie.contains("Max-Age=0"), "{cookie}");
+    }
+
+    #[tokio::test]
+    async fn callback_with_foreign_state_cookie_is_rejected_without_consuming_pending() {
+        let state = auth_state();
+        pending(&state, "state-1");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("calc_login_state=state-2"),
+        );
+
+        let response = callback_handler(
+            Extension(state.clone()),
+            headers,
+            query(&[("code", "code-1"), ("state", "state-1")]),
+        )
+        .await;
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(state.pending.len(), 1);
+        assert!(set_cookie(&response).contains("Max-Age=0"));
+    }
+
+    #[tokio::test]
+    async fn callback_with_matching_state_cookie_consumes_pending() {
+        let state = auth_state();
+        pending(&state, "state-1");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("calc_session=abc.def; calc_login_state=state-1"),
+        );
+
+        let response = callback_handler(
+            Extension(state.clone()),
+            headers,
+            query(&[("code", "code-1"), ("state", "state-1")]),
+        )
+        .await;
+
+        // Der Code-Tausch scheitert am Fake-IdP; entscheidend ist, dass der
+        // PendingLogin nach dem erfolgreichen state-Vergleich verbraucht wurde.
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(state.pending.len(), 0);
     }
 }
