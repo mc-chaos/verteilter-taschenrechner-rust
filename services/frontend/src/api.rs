@@ -12,7 +12,7 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Number};
 use uuid::Uuid;
 
 use calc_core::otel::{SpanLink, TraceParent};
@@ -210,15 +210,185 @@ async fn calculate_authenticated(
     calculate_inner(state, Some(&auth), Some(&authenticated), headers, body).await
 }
 
+/// Ein Operand aus dem JSON-Body, ohne `serde_json::Value`.
+///
+/// Die Varianten bilden genau die Fälle ab, die `parse_operand` unterscheidet:
+/// Text und Zahl werden geparst, `Bool` wird abgelehnt, `Null`, `Array` und
+/// `Object` gelten als nicht unterstützt. Arrays und Objekte werden vollständig
+/// konsumiert, ohne ihren Inhalt zwischenzuspeichern.
+enum JsonOperand {
+    Str(String),
+    Num(Number),
+    Null,
+    Bool,
+    Array,
+    Object,
+}
+
+impl<'de> Deserialize<'de> for JsonOperand {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct OperandVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for OperandVisitor {
+            type Value = JsonOperand;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("ein JSON-Wert")
+            }
+
+            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+                Ok(JsonOperand::Bool)
+            }
+
+            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+                Ok(JsonOperand::Num(Number::from(value)))
+            }
+
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(JsonOperand::Num(Number::from(value)))
+            }
+
+            fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Number::from_f64(value)
+                    .map(JsonOperand::Num)
+                    .ok_or_else(|| E::custom("keine gültige JSON-Zahl"))
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(JsonOperand::Str(value.to_string()))
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+                Ok(JsonOperand::Str(value))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(JsonOperand::Null)
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(JsonOperand::Null)
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(JsonOperand::Array)
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(JsonOperand::Object)
+            }
+        }
+
+        deserializer.deserialize_any(OperandVisitor)
+    }
+}
+
+/// Der Operator aus dem JSON-Body, ohne `serde_json::Value`.
+///
+/// Nur ein String kann ein gültiges Symbol tragen; jeder andere JSON-Typ wird
+/// konsumiert und als `Other` gemeldet, damit er wie bisher als
+/// `InvalidOperator` beantwortet wird.
+enum JsonOperator {
+    Str(String),
+    Other,
+}
+
+impl<'de> Deserialize<'de> for JsonOperator {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct OperatorVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for OperatorVisitor {
+            type Value = JsonOperator;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("ein JSON-Wert")
+            }
+
+            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Other)
+            }
+
+            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Other)
+            }
+
+            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Other)
+            }
+
+            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Other)
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Str(value.to_string()))
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Str(value))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Other)
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(JsonOperator::Other)
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(JsonOperator::Other)
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(JsonOperator::Other)
+            }
+        }
+
+        deserializer.deserialize_any(OperatorVisitor)
+    }
+}
+
 /// Getippter Request-Body von `POST /api/calculate`.
 ///
-/// Nur die Operanden bleiben `Value`, weil Text und Zahl erlaubt sind. Ein
-/// explizites `null` ist kein fehlendes Feld und bleibt als `Value::Null`
-/// erhalten; nur ein wirklich abwesender Schlüssel ist `None`.
+/// Text und Zahl sind als Operanden erlaubt. Ein explizites `null` ist kein
+/// fehlendes Feld, sondern `Some(JsonOperand::Null)`; nur ein wirklich
+/// abwesender Schlüssel ist `None`.
 struct CalculateBody {
-    operand_a: Option<Value>,
-    operator: Option<Value>,
-    operand_b: Option<Value>,
+    operand_a: Option<JsonOperand>,
+    operator: Option<JsonOperator>,
+    operand_b: Option<JsonOperand>,
 }
 
 impl<'de> Deserialize<'de> for CalculateBody {
@@ -320,7 +490,9 @@ async fn calculate_inner(
     };
 
     let operator = match operator_value {
-        Value::String(symbol) if matches!(symbol.as_str(), "+" | "-" | "*" | "/") => symbol.clone(),
+        JsonOperator::Str(symbol) if matches!(symbol.as_str(), "+" | "-" | "*" | "/") => {
+            symbol.clone()
+        }
         _ => {
             return detail_response(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -725,15 +897,17 @@ fn entry_json(entry: &HistoryEntry) -> String {
 }
 
 /// Parst einen JSON-Operandenwert in einen `Decimal`.
-fn parse_operand(value: &Value) -> Result<Decimal, CalcError> {
-    match value {
-        Value::String(text) => Decimal::parse_operand(Operand::Text(text.as_str())),
-        Value::Number(number) => {
+fn parse_operand(operand: &JsonOperand) -> Result<Decimal, CalcError> {
+    match operand {
+        JsonOperand::Str(text) => Decimal::parse_operand(Operand::Text(text.as_str())),
+        JsonOperand::Num(number) => {
             let text = number.to_string();
             Decimal::parse_operand(Operand::Text(&text))
         }
-        Value::Bool(_) => Err(CalcError::BoolOperand),
-        _ => Err(CalcError::UnsupportedOperand),
+        JsonOperand::Bool => Err(CalcError::BoolOperand),
+        JsonOperand::Null | JsonOperand::Array | JsonOperand::Object => {
+            Err(CalcError::UnsupportedOperand)
+        }
     }
 }
 
