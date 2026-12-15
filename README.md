@@ -30,10 +30,12 @@ abarbeiten!
 
 1. Lies [docs/project-start.md](docs/project-start.md) vollständig und
    handle danach.
-2. Repository lokal bereitstellen. Es gibt kein Remote und keinen Pull
-   Request; Integration nach `main` erfolgt ausschließlich lokal mit
-   `git merge --no-ff` nach grünen Gates (siehe
-   [docs/workflow.md](docs/workflow.md)).
+2. Repository lokal bereitstellen. Der Remote heißt `upstream`
+   (`mc-chaos/verteilter-taschenrechner-rust`). Die Integration nach
+   `main` erfolgt lokal mit `git merge --no-ff` nach grünen Gates;
+   die Veröffentlichung nach GitHub läuft per Feature-Branch und
+   Pull Request gegen `main`, nie per Direkt-Push auf `main`
+   (siehe [docs/workflow.md](docs/workflow.md)).
 3. Initialisierung von `backlog.md` im Git-Wurzelverzeichnis. Ab diesem
    Zeitpunkt gilt: **keine Aufgabe ohne Backlog-Ticket.** Gearbeitet wird
    mit Feature-Branches in Git-Worktrees; die Backlog-Ticket-ID dient als
@@ -167,16 +169,18 @@ Security Policy: **[SECURITY.md](SECURITY.md)**.
 ## Mitwirken
 
 **Jede Änderung** gehört zu einem Task **UND** Feature-Branch **und**
-Git-Worktree unter `worktrees/`. Nach grünen Gates wird `main`
-ausschließlich lokal mit `git merge --no-ff` aktualisiert.
+Git-Worktree unter `worktrees/`. Nach grünen Gates wird `main` lokal
+mit `git merge --no-ff` aktualisiert; die Veröffentlichung nach
+GitHub erfolgt per Feature-Branch und Pull Request gegen `main`
+(Remote `upstream`), nie per Direkt-Push auf `main`.
 Die Gate-Kette lautet Test → Judge → Devil → Review → Dokumentation →
 Merge. Siehe auch [Workflow](docs/workflow.md).
 Nach grünem Review bringt der `chronicler` `CHANGELOG.md`, `README.md` und
 die betroffenen `docs/*.md` auf den Stand. Verbindliche Einzelheiten stehen
 in [AGENTS.md](AGENTS.md) und [docs/workflow.md](docs/workflow.md).
 
-Die CI-Vorbereitung spiegelt die Pflichtprüfungen
-vor dem Merge. Zusätzlich enthält nur ihr `lint`-Job
+Der GitHub-Workflow spiegelt die Pflichtprüfungen
+vor dem Merge. Zusätzlich enthält nur sein `lint`-Job
 Markdown-Lint (gegen die im Skript gesetzte
 Baseline von 0 Befunden; Ist-Befund 0) und die Prüfung
 relativer Links. Diese beiden Zusatzprüfungen stehen
@@ -184,7 +188,8 @@ nicht in der Pflichtbefehlsliste und sind lokal keine
 Pflichtbefehle vor dem Merge, sondern nur manuell
 ausführbar. Details stehen in
 [docs/quality.md](docs/quality.md#github-ci); der
-Workflow selbst bleibt ohne Remote inaktiv.
+Workflow läuft auf GitHub bei Push und Pull Request
+(Remote `upstream`) und ersetzt die lokalen Gates nicht.
 
 ## Versionierung
 

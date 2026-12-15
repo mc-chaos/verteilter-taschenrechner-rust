@@ -289,13 +289,16 @@ Der Orchestrator liest davon nichts. Er fragt den Status ab und routet.
 - **Deutsche Fehlermeldungen, englische Bezeichner.** Fehlermeldungen und
   Dokumentation sind deutsch, Code-Bezeichner und Commit-Typen englisch.
 
-## 1. Goldene Regel: Änderungen nur über Feature-Branch und lokalen Merge
+## 1. Goldene Regel: Änderungen nur über Feature-Branch, Gates und Merge
 
 - **Direkte Commits auf `main` sind nicht erlaubt.**
 - Jede Arbeit — auch die kleinste — in einem eigenen **Feature-Branch**.
-- Der Weg nach `main` führt **ausschließlich** über einen lokalen
-  `git merge --no-ff` nach grünen Gates. Es gibt kein Remote und keinen
-  Pull Request.
+- Der Weg nach `main` führt **ausschließlich** über einen Merge nach grünen
+  Gates: lokal `git merge --no-ff`, auf GitHub per **Pull Request**.
+- **GitHub-Veröffentlichung:** Der Remote heißt `upstream`
+  (`mc-chaos/verteilter-taschenrechner-rust`). Gepusht wird nie direkt auf
+  `main`, sondern ein Feature-Branch, der per `gh pr create` als Pull Request
+  gegen `main` gestellt und nach grünen CI-Checks gemergt wird.
 - Entwicklung findet in einem **Git-Worktree** statt; der Haupt-Checkout bleibt
   auf `main`. Worktrees liegen unter `worktrees/` (gitignored).
 

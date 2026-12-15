@@ -59,7 +59,10 @@ Reihenfolge: **Test → Judge → Devil → Review → Dokumentation → Merge.*
     `CHANGELOG.md`, `README.md` und die betroffenen `docs/*.md` auf den
     Stand.
 6. **Merge — `fast-generic`:** führt nach grünen Gates und abgeschlossener
-    Dokumentation den lokalen `git merge --no-ff` aus.
+    Dokumentation den lokalen `git merge --no-ff` aus. Die
+    Veröffentlichung nach GitHub erfolgt per Feature-Branch und
+    Pull Request gegen `main` (Remote `upstream`), nie per
+    Direkt-Push auf `main`.
 
 Alle Prüfvoten müssen vor Merge vorliegen und grün sein. Voten werden von der
 Prüfrolle selbst als Backlog-Kommentar abgelegt; der Orchestrator transkribiert
