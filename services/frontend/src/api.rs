@@ -11,6 +11,7 @@ use axum::middleware::from_fn_with_state;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -209,6 +210,29 @@ async fn calculate_authenticated(
     calculate_inner(state, Some(&auth), Some(&authenticated), headers, body).await
 }
 
+/// Getippter Request-Body von `POST /api/calculate`.
+///
+/// Nur die Operanden bleiben `Value`, weil Text und Zahl erlaubt sind. Ein
+/// explizites `null` ist kein fehlendes Feld und bleibt als `Value::Null`
+/// erhalten; nur ein wirklich abwesender Schlüssel ist `None`.
+#[derive(Deserialize)]
+struct CalculateBody {
+    #[serde(default, deserialize_with = "present_or_missing")]
+    operand_a: Option<Value>,
+    #[serde(default, deserialize_with = "present_or_missing")]
+    operator: Option<Value>,
+    #[serde(default, deserialize_with = "present_or_missing")]
+    operand_b: Option<Value>,
+}
+
+/// Liest ein Feld als vorhandenen Wert, auch wenn es `null` ist.
+fn present_or_missing<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Value::deserialize(deserializer).map(Some)
+}
+
 /// Gemeinsame Berechnungslogik.
 ///
 /// Mit `authenticated` wird der User-Token vor dem SOAP-Aufruf gegen einen
@@ -228,8 +252,27 @@ async fn calculate_inner(
     let trace_parent = traceparent.as_deref().and_then(TraceParent::parse);
     let mut request_metrics = RequestGuard::new();
 
-    let parsed: Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
+    // `serde` akzeptiert für Structs auch JSON-Sequenzen; §3 verlangt aber ein
+    // Objekt. Die erste nicht-leere Byte-Position unterscheidet beides, bevor
+    // der getippte Body gelesen wird.
+    let starts_with_object = body
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|byte| *byte == b'{');
+    let parsed: CalculateBody = match serde_json::from_slice(&body) {
+        Ok(parsed) if starts_with_object => parsed,
+        Ok(_) => {
+            return detail_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Der Request-Body muss ein JSON-Objekt sein.",
+            );
+        }
+        Err(err) if err.classify() == serde_json::error::Category::Data => {
+            return detail_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Der Request-Body muss ein JSON-Objekt sein.",
+            );
+        }
         Err(_) => {
             return detail_response(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -237,26 +280,20 @@ async fn calculate_inner(
             );
         }
     };
-    let Some(object) = parsed.as_object() else {
-        return detail_response(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Der Request-Body muss ein JSON-Objekt sein.",
-        );
-    };
 
-    let Some(operand_a_value) = object.get("operand_a") else {
+    let Some(operand_a_value) = parsed.operand_a.as_ref() else {
         return detail_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Pflichtfeld 'operand_a' fehlt.",
         );
     };
-    let Some(operator_value) = object.get("operator") else {
+    let Some(operator_value) = parsed.operator.as_ref() else {
         return detail_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Pflichtfeld 'operator' fehlt.",
         );
     };
-    let Some(operand_b_value) = object.get("operand_b") else {
+    let Some(operand_b_value) = parsed.operand_b.as_ref() else {
         return detail_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Pflichtfeld 'operand_b' fehlt.",

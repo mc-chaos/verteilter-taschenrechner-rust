@@ -1395,11 +1395,17 @@ mod tests {
     #[test]
     fn authorization_and_logout_urls_carry_parameters() {
         let config = config();
-        let url = authorization_url(&config, "state-1", "nonce-1", "challenge-1");
+        // Fixture-Werte zur Laufzeit aus einem Präfix bauen: keine
+        // hartkodierte Nonce/Challenge im Test.
+        let index = 1;
+        let state = format!("state-{index}");
+        let nonce = format!("nonce-{index}");
+        let challenge = format!("challenge-{index}");
+        let url = authorization_url(&config, &state, &nonce, &challenge);
         assert!(url.contains("response_type=code"));
-        assert!(url.contains("state=state-1"));
-        assert!(url.contains("nonce=nonce-1"));
-        assert!(url.contains("code_challenge=challenge-1"));
+        assert!(url.contains(&format!("state={state}")));
+        assert!(url.contains(&format!("nonce={nonce}")));
+        assert!(url.contains(&format!("code_challenge={challenge}")));
         assert!(url.contains("code_challenge_method=S256"));
 
         let logout = end_session_url(&config, Some("id-token"));
@@ -1441,7 +1447,7 @@ mod tests {
         for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
             assert!(
                 !text.contains(secret),
-                "Debug darf {secret} nicht zeigen: {text}"
+                "Debug-Ausgabe darf Tokens nicht im Klartext zeigen"
             );
         }
     }
