@@ -49,7 +49,8 @@ use tower::ServiceExt;
 const ISSUER: &str = "https://idp.example/auth/v1/";
 const CLIENT_ID: &str = "bff";
 /// Mindestens 32 Zeichen (AuthConfig verlangt das).
-const SESSION_SECRET: &str = "0123456789abcdef0123456789abcdef";
+/// Testdummy, kein Geheimnis: DevSkim meldet das Literal als Token (DS173237).
+const SESSION_SECRET: &str = "0123456789abcdef0123456789abcdef"; // devskim: ignore DS173237
 const USER_SUB: &str = "user-1";
 const ADMIN_SUB: &str = "admin-user";
 const CREATED_AT: &str = "2026-12-14T00:00:00Z";
