@@ -579,7 +579,7 @@ mod tests {
         for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
             assert!(
                 !text.contains(secret),
-                "Debug darf {secret} nicht zeigen: {text}"
+                "Debug-Ausgabe darf Tokens nicht im Klartext zeigen"
             );
         }
         assert!(text.contains("<gesetzt>"));

@@ -11,6 +11,7 @@ use axum::middleware::from_fn_with_state;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -209,6 +210,59 @@ async fn calculate_authenticated(
     calculate_inner(state, Some(&auth), Some(&authenticated), headers, body).await
 }
 
+/// Getippter Request-Body von `POST /api/calculate`.
+///
+/// Nur die Operanden bleiben `Value`, weil Text und Zahl erlaubt sind. Ein
+/// explizites `null` ist kein fehlendes Feld und bleibt als `Value::Null`
+/// erhalten; nur ein wirklich abwesender Schlüssel ist `None`.
+struct CalculateBody {
+    operand_a: Option<Value>,
+    operator: Option<Value>,
+    operand_b: Option<Value>,
+}
+
+impl<'de> Deserialize<'de> for CalculateBody {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct BodyVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for BodyVisitor {
+            type Value = CalculateBody;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("ein JSON-Objekt")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<CalculateBody, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut body = CalculateBody {
+                    operand_a: None,
+                    operator: None,
+                    operand_b: None,
+                };
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "operand_a" => body.operand_a = Some(map.next_value()?),
+                        "operator" => body.operator = Some(map.next_value()?),
+                        "operand_b" => body.operand_b = Some(map.next_value()?),
+                        // Unbekannte Felder bleiben wie bisher ignoriert.
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(body)
+            }
+        }
+
+        deserializer.deserialize_map(BodyVisitor)
+    }
+}
+
 /// Gemeinsame Berechnungslogik.
 ///
 /// Mit `authenticated` wird der User-Token vor dem SOAP-Aufruf gegen einen
@@ -228,8 +282,16 @@ async fn calculate_inner(
     let trace_parent = traceparent.as_deref().and_then(TraceParent::parse);
     let mut request_metrics = RequestGuard::new();
 
-    let parsed: Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
+    // `CalculateBody` liest ausschließlich JSON-Objekte; ein gültiges, aber
+    // anderes JSON-Dokument ist damit ein Data-Fehler.
+    let parsed: CalculateBody = match serde_json::from_slice(&body) {
+        Ok(parsed) => parsed,
+        Err(err) if err.classify() == serde_json::error::Category::Data => {
+            return detail_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Der Request-Body muss ein JSON-Objekt sein.",
+            );
+        }
         Err(_) => {
             return detail_response(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -237,26 +299,20 @@ async fn calculate_inner(
             );
         }
     };
-    let Some(object) = parsed.as_object() else {
-        return detail_response(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Der Request-Body muss ein JSON-Objekt sein.",
-        );
-    };
 
-    let Some(operand_a_value) = object.get("operand_a") else {
+    let Some(operand_a_value) = parsed.operand_a.as_ref() else {
         return detail_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Pflichtfeld 'operand_a' fehlt.",
         );
     };
-    let Some(operator_value) = object.get("operator") else {
+    let Some(operator_value) = parsed.operator.as_ref() else {
         return detail_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Pflichtfeld 'operator' fehlt.",
         );
     };
-    let Some(operand_b_value) = object.get("operand_b") else {
+    let Some(operand_b_value) = parsed.operand_b.as_ref() else {
         return detail_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Pflichtfeld 'operand_b' fehlt.",

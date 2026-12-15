@@ -246,6 +246,26 @@ fn id_token(nonce: &str) -> String {
     )
 }
 
+/// Laufzeit-Zufallswert als Hex-String aus der Entropiequelle des Systems.
+/// So steht kein konstanter Fixture-Wert als kryptografisches Geheimnis im
+/// Dateitext (CodeQL `rust/hard-coded-cryptographic-value`).
+fn random_hex(len: usize) -> String {
+    use std::fmt::Write as _;
+    use std::io::Read;
+
+    let mut bytes = vec![0u8; len];
+    std::fs::File::open("/dev/urandom")
+        .expect("/dev/urandom muss lesbar sein")
+        .read_exact(&mut bytes)
+        .expect("/dev/urandom muss Zufall liefern");
+
+    let mut hex = String::with_capacity(len * 2);
+    for byte in bytes {
+        write!(hex, "{byte:02x}").expect("Schreiben in String kann nicht fehlschlagen");
+    }
+    hex
+}
+
 /// Backend-Access-Token (JWT) mit frei waehlbarem Subjekt und Audience.
 fn backend_token(sub: &str, aud: &str) -> String {
     let exp = unix_now() + 3600;
@@ -701,7 +721,12 @@ async fn callback_rejects_nonce_mismatch_and_inactive_introspection() {
     let login_cookie = set_cookie(&login).expect("/auth/login muss das state-Cookie setzen");
     let state = query_param(&location(&login), "state").unwrap();
     *oidc.access_token.lock().unwrap() = access_token(USER_SUB, &["user"]);
-    *oidc.id_token.lock().unwrap() = Some(id_token("falsche-nonce"));
+    let real_nonce = query_param(&location(&login), "nonce").unwrap();
+    let mut wrong_nonce = random_hex(16);
+    while wrong_nonce == real_nonce {
+        wrong_nonce = random_hex(16);
+    }
+    *oidc.id_token.lock().unwrap() = Some(id_token(&wrong_nonce));
 
     let response = app
         .clone()
@@ -1449,9 +1474,12 @@ fn debug_output_of_session_token_set_and_authenticated_redacts_tokens() {
     };
     let text = format!("{session:?}");
     for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
-        assert!(!text.contains(secret), "Session-Debug zeigt {secret}: {text}");
+        assert!(
+            !text.contains(secret),
+            "Session-Debug darf kein Token im Klartext zeigen"
+        );
     }
-    assert!(text.contains("<gesetzt>"), "Praesenz fehlt: {text}");
+    assert!(text.contains("<gesetzt>"), "Praesenz-Angabe fehlt");
 
     let tokens = TokenSet {
         access_token: "access-geheim".to_string(),
@@ -1461,9 +1489,12 @@ fn debug_output_of_session_token_set_and_authenticated_redacts_tokens() {
     };
     let text = format!("{tokens:?}");
     for secret in ["access-geheim", "refresh-geheim", "id-geheim"] {
-        assert!(!text.contains(secret), "TokenSet-Debug zeigt {secret}: {text}");
+        assert!(
+            !text.contains(secret),
+            "TokenSet-Debug darf kein Token im Klartext zeigen"
+        );
     }
-    assert!(text.contains("300"), "expires_in ist kein Geheimnis: {text}");
+    assert!(text.contains("300"), "expires_in fehlt");
 
     let authenticated = Authenticated {
         identity: Identity {
@@ -1476,10 +1507,10 @@ fn debug_output_of_session_token_set_and_authenticated_redacts_tokens() {
     let text = format!("{authenticated:?}");
     assert!(
         !text.contains("access-geheim"),
-        "Authenticated-Debug zeigt das Access-Token: {text}"
+        "Authenticated-Debug darf das Access-Token nicht zeigen"
     );
-    assert!(text.contains(USER_SUB), "die Identitaet bleibt sichtbar: {text}");
-    assert!(text.contains("<gesetzt>"), "Praesenz fehlt: {text}");
+    assert!(text.contains(USER_SUB), "die Identitaet bleibt sichtbar");
+    assert!(text.contains("<gesetzt>"), "Praesenz-Angabe fehlt");
 }
 
 /// M3: Ein abgelaufener Token wird erneuert, und die Claims des neuen Tokens
@@ -1722,7 +1753,10 @@ fn authorization_url_requests_frontend_resource() {
     insert_required_uris(&mut map);
     let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
 
-    let url = authorization_url(&config, "state-wert", "nonce-wert", "challenge-wert");
+    let state = random_hex(8);
+    let nonce = random_hex(16);
+    let challenge = random_hex(16);
+    let url = authorization_url(&config, &state, &nonce, &challenge);
 
     assert!(
         url.contains(&format!("resource={}", form_encode("frontend"))),
