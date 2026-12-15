@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   credentialsFor,
+  expectIdpLoginPage,
   loginThroughIdp,
   missingCredentialsReason,
 } from "./auth-support";
@@ -33,11 +34,10 @@ test.describe("Browser-Anmeldung über Rauthy", () => {
     expect((body.detail as string).length).toBeGreaterThan(0);
 
     await page.goto("/");
-    await expect(
-      page.locator('input[type="password"]').first(),
-      "Ohne Session muss die WebUI auf die Rauthy-Login-Seite umleiten.",
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page).toHaveURL(/\/auth\//);
+    // Rauthy zeigt zuerst nur das E-Mail-Feld; das Passwortfeld erscheint erst
+    // nach dem Klick auf "Login". Die Umleitung wird deshalb über die
+    // Authorize-URL und das E-Mail-Feld belegt, nicht über das Passwortfeld.
+    await expectIdpLoginPage(page);
   });
 
   test("Login über die IdP-Seite: Rechner nutzbar, Session-Cookie HttpOnly, kein Token im Web Storage", async ({

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { loginAs } from "./auth-support";
 import {
   OPERATORS,
   expectedResult,
@@ -11,6 +12,12 @@ import {
 // docs/SPECS.md §2: dezimale Genauigkeit, Quantisierung auf zehn
 // Nachkommastellen, Festkomma ohne überflüssige Endnullen.
 // docs/SPECS.md §8: Division durch Null wird clientseitig gesperrt.
+// Seit M11 ist der Login Pflicht; jede Prüfung startet als regulärer Nutzer
+// (user1) in einer gültigen Session oder skippt sichtbar ohne Zugangsdaten.
+
+test.beforeEach(async ({ page }) => {
+  await loginAs(page, "user1");
+});
 
 test.describe("Berechnungen über die WebUI", () => {
   test("alle vier Operatoren liefern das exakte Ergebnis", async ({ page }) => {

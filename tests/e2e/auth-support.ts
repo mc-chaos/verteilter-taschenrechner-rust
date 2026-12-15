@@ -89,35 +89,71 @@ export function missingCredentialsReason(role: Role): string {
 // Selektoren decken deshalb die üblichen Varianten ab, statt eine
 // unverifizierte ID fest zu verdrahten.
 const EMAIL_INPUT = 'input[type="email"], input[name="email"], input[name="username"], #email';
-const PASSWORD_INPUT = 'input[type="password"]';
-const SUBMIT_BUTTON = 'button[type="submit"], input[type="submit"]';
+// Rauthy hält das Passwortfeld bis zur E-Mail-Eingabe als
+// <input hidden type="password"> im DOM; nur das sichtbare Feld zählt.
+const PASSWORD_INPUT = 'input[type="password"]:not([hidden])';
+// Der Formular-Button heisst "Login"; daneben steht ein zweiter Login-Button
+// für Passkeys, der in der DOM-Reihenfolge danach kommt.
+const LOGIN_BUTTON = 'button:has-text("Login"), button[type="submit"], input[type="submit"]';
+const AUTHORIZE_URL = /\/auth\/v1\/oidc\/authorize/;
+
+/**
+ * Belegt, dass die Rauthy-Login-Seite erreicht ist, ohne anzumelden.
+ *
+ * Rauthy zeigt zuerst nur das E-Mail-Feld; das Passwortfeld ist bis zum
+ * Klick auf "Login" versteckt. Merkmal der Login-Seite ist deshalb die
+ * E-Mail-Adresse zusammen mit der Authorize-URL, nicht das Passwortfeld.
+ */
+export async function expectIdpLoginPage(page: Page): Promise<void> {
+  await expect(
+    page,
+    "Die Anmeldung läuft ausschliesslich über die IdP-Seite (FR-01), nicht über ein WebUI-Formular.",
+  ).toHaveURL(AUTHORIZE_URL, { timeout: 30_000 });
+  await expect(
+    page.locator(EMAIL_INPUT).first(),
+    "Die Rauthy-Login-Seite zeigt kein E-Mail-Feld.",
+  ).toBeVisible({ timeout: 30_000 });
+}
 
 /**
  * Meldet den Browser über die Rauthy-Login-Seite an.
  *
  * Der Einstieg ist "/": ohne Session leitet die WebUI auf `/auth/login` und
- * der BFF weiter zur IdP-Seite (docs/design-auth.md Abschnitt 4). Danach ist
- * der Rechner benutzbar.
+ * der BFF weiter zur IdP-Seite (docs/design-auth.md Abschnitt 4). Rauthy
+ * fragt zuerst die E-Mail-Adresse ab und zeigt das Passwortfeld erst nach
+ * dem Klick auf "Login". Danach ist der Rechner benutzbar.
  */
 export async function loginThroughIdp(page: Page, credentials: Credentials): Promise<void> {
   await page.goto("/");
+  await expectIdpLoginPage(page);
 
+  const emailInput = page.locator(EMAIL_INPUT).first();
+  const loginButton = page.locator(LOGIN_BUTTON).first();
+  // Die Rauthy-Seite ist eine Svelte-App: der Login-Button wird erst nach der
+  // Hydration durch ein input-Ereignis aktiv. Ein fill vor der Hydration kann
+  // verloren gehen; deshalb ohne festes sleep erneut fuellen, bis der Button
+  // aktiv ist (expect.toPass pollt mit wachsenden Abstaenden).
+  await expect(
+    async () => {
+      await emailInput.fill(credentials.email);
+      await expect(loginButton).toBeEnabled({ timeout: 1_000 });
+    },
+    "Der Login-Button bleibt nach der E-Mail-Eingabe deaktiviert. " +
+      "Bleibt das dauerhaft so, blockiert meist die CSP der WebUI " +
+      "(services/webui/security-headers.conf) das Bootstrap-Skript der " +
+      "Rauthy-Seite; dann laeuft kein JavaScript und kein Eingabe-Ereignis " +
+      "kann den Button aktivieren.",
+  ).toPass({ timeout: 15_000 });
+  await loginButton.click();
+
+  // Erst nach dem Absenden der E-Mail wird das Passwortfeld sichtbar.
   const passwordInput = page.locator(PASSWORD_INPUT).first();
   await expect(
     passwordInput,
-    "Die IdP-Login-Seite wurde nicht erreicht; die WebUI leitet ohne Session nach /auth/login.",
+    "Nach der E-Mail-Eingabe erscheint kein sichtbares Passwortfeld.",
   ).toBeVisible({ timeout: 30_000 });
-  await expect(
-    page,
-    "Die Anmeldung läuft ausschliesslich über die IdP-Seite (FR-01), nicht über ein WebUI-Formular.",
-  ).toHaveURL(/\/auth\//);
-
-  const emailInput = page.locator(EMAIL_INPUT).first();
-  if (await emailInput.isVisible()) {
-    await emailInput.fill(credentials.email);
-  }
   await passwordInput.fill(credentials.password);
-  await page.locator(SUBMIT_BUTTON).first().click();
+  await page.locator(LOGIN_BUTTON).first().click();
 
   // Nach dem Callback landet der Browser wieder auf der WebUI.
   await expect(
@@ -127,6 +163,20 @@ export async function loginThroughIdp(page: Page, credentials: Credentials): Pro
   await expect(page).not.toHaveURL(/\/auth\//);
   // Die Historie lädt nur mit gültiger Session; sonst würde erneut umgeleitet.
   await expect(page.locator("#records-body")).toHaveAttribute("aria-busy", "false");
+}
+
+/**
+ * Meldet die Seite als Rolle an oder skippt den Test sichtbar, wenn die
+ * Zugangsdaten fehlen.
+ *
+ * Gedacht für `test.beforeEach`: Jede UI-Spec startet damit in einer gültigen
+ * Session. Ohne Zugangsdaten wird der Test mit `missingCredentialsReason`
+ * übersprungen und nie falsch grün; ein fehlgeschlagener Login bleibt rot.
+ */
+export async function loginAs(page: Page, role: Role): Promise<void> {
+  const credentials = credentialsFor(role);
+  test.skip(credentials === null, missingCredentialsReason(role));
+  await loginThroughIdp(page, credentials!);
 }
 
 // -------------------------------------------------------------------------

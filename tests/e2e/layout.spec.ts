@@ -1,10 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { loginAs } from "./auth-support";
 
 // docs/testing.md (End-to-End): Horizontale Zweiteilung, Eingabe,
 // Operatorauswahl und Ergebnis.
 // docs/SPECS.md §8: Eingabe/Ergebnis oben, Verlauf unten; unter 820 px stapelt
 // das Formular die Ergebnis-Konsole unter die Eingaben; unter 620 px werden
 // die Tabellenüberschriften ausgeblendet.
+// Seit M11 ist der Login Pflicht; die Session entsteht vor dem Setzen des
+// Viewports, die Layout-Prüfungen laden die Seite danach neu.
+
+test.beforeEach(async ({ page }) => {
+  await loginAs(page, "user1");
+});
 
 test.describe("WebUI-Layout", () => {
   test("zeigt Eingabe und Ergebnis oben sowie den Verlauf unten", async ({ page }) => {

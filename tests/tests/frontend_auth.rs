@@ -34,8 +34,8 @@ use calc_core::otel::TraceParent;
 use calc_core::soap::SubmitCalculationRequest;
 use calc_frontend::api::{router_with_auth, AppState};
 use calc_frontend::auth::{
-    form_encode, AuthConfig, AuthError, AuthState, Authenticated, HttpOidcClient, Identity,
-    Introspection, OidcClient, TokenSet,
+    authorization_url, form_encode, AuthConfig, AuthError, AuthState, Authenticated,
+    HttpOidcClient, Identity, Introspection, OidcClient, TokenSet,
 };
 use calc_frontend::db_reader::{HISTORY_ADMIN_QUERY, HISTORY_USER_QUERY, RESULT_QUERY};
 use calc_frontend::ports::{
@@ -1150,7 +1150,13 @@ async fn http_oidc_client_requests_token_exchange_and_client_credentials() {
         !credentials.contains("subject_token"),
         "client_credentials trägt keinen subject_token: {credentials}"
     );
-    assert!(credentials.contains(&format!("audience={}", form_encode("backend"))));
+    // Rauthy wertet bei client_credentials den RFC-8707-Parameter `resource`
+    // aus und ignoriert `audience`.
+    assert!(credentials.contains(&format!("resource={}", form_encode("backend"))));
+    assert!(
+        !credentials.contains("audience="),
+        "client_credentials darf kein audience senden: {credentials}"
+    );
 }
 
 // ---------------------------------------------------------------------
@@ -1454,8 +1460,8 @@ async fn collector_token_endpoint(
         .into_response()
 }
 
-/// M5: Der Collector-Token wird per `client_credentials` mit der Audience
-/// `otlp-collector` und dem Collector-Client angefordert.
+/// M5: Der Collector-Token wird per `client_credentials` mit der
+/// RFC-8707-Ressource `otlp-collector` und dem Collector-Client angefordert.
 #[tokio::test(flavor = "multi_thread")]
 async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1496,7 +1502,9 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     let body = &bodies[0];
     for expected in [
         "grant_type=client_credentials",
-        "audience=otlp-collector",
+        // RFC 8707: Rauthy liest bei client_credentials `resource`, nicht
+        // das nicht standardisierte `audience`.
+        "resource=otlp-collector",
         "client_id=collector",
         "client_secret=collector-secret",
     ] {
@@ -1513,6 +1521,81 @@ async fn http_oidc_client_requests_collector_token_with_client_credentials() {
     let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
     let err = client.collector_token().await.expect_err("ohne Client-ID Fehler");
     assert!(err.to_string().contains("OIDC_COLLECTOR_CLIENT_ID"));
+}
+
+/// OF-33.9.13: Die Authorize-URL bindet den Code per RFC 8707 an die
+/// Frontend-Audience (`resource=frontend`), damit der Code-Austausch
+/// dieselbe Ressource anfordern kann.
+#[test]
+fn authorization_url_requests_frontend_resource() {
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    let config = AuthConfig::from_map(&map).expect("minimale Konfiguration ist vollständig");
+
+    let url = authorization_url(&config, "state-wert", "nonce-wert", "challenge-wert");
+
+    assert!(
+        url.contains(&format!("resource={}", form_encode("frontend"))),
+        "die Authorize-URL muss die Frontend-Ressource anfordern: {url}"
+    );
+    assert!(
+        !url.contains("audience="),
+        "die Authorize-URL nutzt `resource`, nicht `audience`: {url}"
+    );
+}
+
+/// OF-33.9.13: Der Code-Austausch wiederholt das bei `authorize` angeforderte
+/// `resource=frontend`; sonst traegt der Access-Token keine Frontend-Audience
+/// und `validate_claims` weist ihn ab.
+#[tokio::test(flavor = "multi_thread")]
+async fn http_oidc_client_exchanges_code_with_frontend_resource() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let app = Router::new()
+        .route("/token", post(token_endpoint))
+        .with_state(seen.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("lokaler IdP-Listener");
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let mut map = HashMap::new();
+    map.insert("OIDC_ISSUER".to_string(), ISSUER.to_string());
+    map.insert("OIDC_CLIENT_ID_BFF".to_string(), CLIENT_ID.to_string());
+    map.insert("SESSION_SECRET".to_string(), SESSION_SECRET.to_string());
+    map.insert("OIDC_TOKEN_URL".to_string(), format!("http://{addr}/token"));
+    let config = AuthConfig::from_map(&map).expect("Testkonfiguration");
+    let client = HttpOidcClient::new(Arc::new(config)).expect("OIDC-Client");
+
+    let tokens = client
+        .exchange_code("code-1", "verifier-1")
+        .await
+        .expect("Code-Austausch");
+    assert_eq!(tokens.access_token, "backend-token");
+
+    let bodies = seen.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 1);
+    let body = &bodies[0];
+    for expected in [
+        "grant_type=authorization_code",
+        "code=code-1",
+        "code_verifier=verifier-1",
+        "resource=frontend",
+        "client_id=bff",
+    ] {
+        assert!(
+            body.contains(expected),
+            "Code-Austausch ohne {expected}: {body}"
+        );
+    }
+    assert!(
+        !body.contains("audience="),
+        "Code-Austausch darf kein audience senden: {body}"
+    );
 }
 
 // ---------------------------------------------------------------------
