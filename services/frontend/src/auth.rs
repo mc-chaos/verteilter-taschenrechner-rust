@@ -152,8 +152,9 @@ impl fmt::Debug for AuthConfig {
 impl AuthConfig {
     /// Baut die Konfiguration aus einer Map mit den Umgebungsvariablen-Namen.
     ///
-    /// Pflicht sind `OIDC_ISSUER`, `OIDC_CLIENT_ID_BFF` und `SESSION_SECRET`;
-    /// alle anderen Werte haben dokumentierte Vorgaben.
+    /// Pflicht sind `OIDC_ISSUER`, `OIDC_CLIENT_ID_BFF`, `OIDC_REDIRECT_URI`,
+    /// `OIDC_POST_LOGOUT_REDIRECT_URI` und `SESSION_SECRET`; alle anderen
+    /// Werte haben dokumentierte Vorgaben.
     pub fn from_map(map: &HashMap<String, String>) -> Result<Self, AuthError> {
         let issuer = required(map, "OIDC_ISSUER")?;
         let issuer = if issuer.ends_with('/') {
@@ -203,14 +204,8 @@ impl AuthConfig {
             end_session_endpoint,
             client_id,
             client_secret: map.get("OIDC_CLIENT_SECRET_BFF").cloned(),
-            redirect_uri: map
-                .get("OIDC_REDIRECT_URI")
-                .cloned()
-                .unwrap_or_else(|| "https://localhost:8443/login/oauth2/code/rauthy".to_string()),
-            post_logout_redirect_uri: map
-                .get("OIDC_POST_LOGOUT_REDIRECT_URI")
-                .cloned()
-                .unwrap_or_else(|| "https://localhost:8443/".to_string()),
+            redirect_uri: required(map, "OIDC_REDIRECT_URI")?,
+            post_logout_redirect_uri: required(map, "OIDC_POST_LOGOUT_REDIRECT_URI")?,
             scopes: map
                 .get("OIDC_SCOPES")
                 .cloned()
@@ -1216,6 +1211,14 @@ mod tests {
         );
         map.insert("OIDC_CLIENT_ID_BFF".to_string(), "bff".to_string());
         map.insert(
+            "OIDC_REDIRECT_URI".to_string(),
+            "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
+        );
+        map.insert(
+            "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
+            "https://localhost:8443/".to_string(),
+        );
+        map.insert(
             "SESSION_SECRET".to_string(),
             "0123456789abcdef0123456789abcdef".to_string(),
         );
@@ -1267,6 +1270,14 @@ mod tests {
             "https://idp.example/auth/v1/".to_string(),
         );
         map.insert("OIDC_CLIENT_ID_BFF".to_string(), "bff".to_string());
+        map.insert(
+            "OIDC_REDIRECT_URI".to_string(),
+            "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
+        );
+        map.insert(
+            "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
+            "https://localhost:8443/".to_string(),
+        );
         map.insert(
             "SESSION_SECRET".to_string(),
             "0123456789abcdef0123456789abcdef".to_string(),
