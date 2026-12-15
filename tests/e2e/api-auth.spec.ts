@@ -1,6 +1,13 @@
-import { expect, test } from "@playwright/test";
-import type { APIRequestContext, APIResponse } from "@playwright/test";
-import { backendClientToken, bearer, requireUserToken } from "./auth-support";
+import { expect, test as base } from "@playwright/test";
+import type { APIRequestContext, APIResponse, Browser } from "@playwright/test";
+import {
+  backendClientToken,
+  bearer,
+  credentialsFor,
+  loginAs,
+  missingCredentialsReason,
+} from "./auth-support";
+import type { Role } from "./auth-support";
 
 // Abnahme FR-02/FR-03/FR-06 (docs/SPECS.md §15):
 // - Jede Komponente prüft Tokens selbst; ohne gültige Identität gibt es 401
@@ -12,9 +19,11 @@ import { backendClientToken, bearer, requireUserToken } from "./auth-support";
 // Details: docs/design-auth.md Abschnitte 6 und 8,
 // docs/fine-concept-auth.md Abschnitte 7, 8 und 12.
 //
-// Die API-Tests sprechen /api/... direkt über den Playwright request-Kontext
-// an. Ein Nutzer-Token kommt aus E2E_<ROLLE>_TOKEN oder einem Password Grant
-// (siehe auth-support.ts); ohne konfigurierte Tokens skippt der Test sichtbar.
+// Die API-Tests sprechen /api/... über den Playwright request-Kontext an. Für
+// Rollen-API-Aufrufe entsteht je Rolle eine echte Browser-Session: loginAs
+// meldet sich über die IdP-Seite an, und context.request teilt deren Cookies.
+// Ein Password Grant wird nicht vorausgesetzt, weil Rauthy ihn nicht anbietet;
+// ohne Zugangsdaten skippt der Test sichtbar.
 
 interface Entry {
   calculation_id: string;
@@ -31,8 +40,44 @@ async function expectStatus(response: APIResponse, status: number, label: string
   }
 }
 
-async function loadEntries(request: APIRequestContext, token: string): Promise<Entry[]> {
-  const response = await request.get("/api/history", { headers: bearer(token) });
+// Eine Rolle anmelden und ihren request-Kontext (mit den Session-Cookies)
+// bereitstellen. Fehlende Zugangsdaten skippen sichtbar, nie falsch grün.
+async function useRoleSession(
+  browser: Browser,
+  role: Role,
+  use: (request: APIRequestContext) => Promise<void>,
+): Promise<void> {
+  test.skip(credentialsFor(role) === null, missingCredentialsReason(role));
+  // Manuell erzeugte Kontexte erben die `use`-Optionen nicht; baseURL und
+  // ignoreHTTPSErrors sind aber für WebUI-Aufrufe und den Dev-CA-Stack nötig.
+  const { baseURL, ignoreHTTPSErrors } = test.info().project.use;
+  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors });
+  try {
+    await loginAs(await context.newPage(), role);
+    await use(context.request);
+  } finally {
+    await context.close();
+  }
+}
+
+const test = base.extend<{
+  user1Api: APIRequestContext;
+  user2Api: APIRequestContext;
+  adminApi: APIRequestContext;
+}>({
+  user1Api: async ({ browser }, use) => {
+    await useRoleSession(browser, "user1", use);
+  },
+  user2Api: async ({ browser }, use) => {
+    await useRoleSession(browser, "user2", use);
+  },
+  adminApi: async ({ browser }, use) => {
+    await useRoleSession(browser, "admin", use);
+  },
+});
+
+async function loadEntries(request: APIRequestContext): Promise<Entry[]> {
+  const response = await request.get("/api/history");
   await expectStatus(response, 200, "GET /api/history");
   const body = (await response.json()) as { items?: unknown };
   expect(Array.isArray(body.items)).toBe(true);
@@ -53,13 +98,11 @@ async function loadEntries(request: APIRequestContext, token: string): Promise<E
 
 async function calculate(
   request: APIRequestContext,
-  token: string,
   operandA: string,
   operator: string,
   operandB: string,
 ): Promise<Entry> {
   const response = await request.post("/api/calculate", {
-    headers: bearer(token),
     data: { operand_a: operandA, operator, operand_b: operandB },
   });
   await expectStatus(response, 200, "POST /api/calculate");
@@ -97,16 +140,13 @@ test.describe("/api ohne Token", () => {
 });
 
 test.describe("Rollen und Eigentum", () => {
-  test("user sieht in der Liste nur eigene Einträge", async ({ request }) => {
-    const user1 = await requireUserToken(request, "user1");
-    const user2 = await requireUserToken(request, "user2");
-
+  test("user sieht in der Liste nur eigene Einträge", async ({ user1Api, user2Api }) => {
     // Beide legen je einen Eintrag an; die IDs sind der Beweis der Trennung.
-    const entryOfUser2 = await calculate(request, user2, "202", "*", "2");
-    const entryOfUser1 = await calculate(request, user1, "101", "+", "1");
+    const entryOfUser2 = await calculate(user2Api, "202", "*", "2");
+    const entryOfUser1 = await calculate(user1Api, "101", "+", "1");
 
-    const entriesOfUser1 = await loadEntries(request, user1);
-    const entriesOfUser2 = await loadEntries(request, user2);
+    const entriesOfUser1 = await loadEntries(user1Api);
+    const entriesOfUser2 = await loadEntries(user2Api);
 
     expect(idsOf(entriesOfUser1)).toContain(entryOfUser1.calculation_id);
     expect(idsOf(entriesOfUser1), "user1 sieht fremde Einträge").not.toContain(
@@ -123,16 +163,14 @@ test.describe("Rollen und Eigentum", () => {
   });
 
   test("admin sieht die Union der Einträge aller Nutzer, höchstens 30 Zeilen", async ({
-    request,
+    adminApi,
+    user1Api,
+    user2Api,
   }) => {
-    const admin = await requireUserToken(request, "admin");
-    const user1 = await requireUserToken(request, "user1");
-    const user2 = await requireUserToken(request, "user2");
+    const entryOfUser1 = await calculate(user1Api, "303", "-", "3");
+    const entryOfUser2 = await calculate(user2Api, "404", "/", "4");
 
-    const entryOfUser1 = await calculate(request, user1, "303", "-", "3");
-    const entryOfUser2 = await calculate(request, user2, "404", "/", "4");
-
-    const entriesOfAdmin = await loadEntries(request, admin);
+    const entriesOfAdmin = await loadEntries(adminApi);
     const adminIds = idsOf(entriesOfAdmin);
 
     expect(adminIds, "admin sieht die Einträge von user1 nicht").toContain(
@@ -145,38 +183,29 @@ test.describe("Rollen und Eigentum", () => {
   });
 
   test("fremde Einträge sind 404, eigene und admin lesbar, ohne Existenz-Offenbarung", async ({
-    request,
+    adminApi,
+    user1Api,
+    user2Api,
   }) => {
-    const user1 = await requireUserToken(request, "user1");
-    const user2 = await requireUserToken(request, "user2");
-    const admin = await requireUserToken(request, "admin");
+    const entry = await calculate(user1Api, "55", "+", "5");
 
-    const entry = await calculate(request, user1, "55", "+", "5");
-
-    const own = await request.get(`/api/results/${entry.calculation_id}`, {
-      headers: bearer(user1),
-    });
+    const own = await user1Api.get(`/api/results/${entry.calculation_id}`);
     await expectStatus(own, 200, "GET /api/results/{id} als Eigentümer");
     const ownBody = (await own.json()) as Entry;
     expect(ownBody.calculation_id).toBe(entry.calculation_id);
     expect(ownBody.result).toBe("60");
 
-    const foreign = await request.get(`/api/results/${entry.calculation_id}`, {
-      headers: bearer(user2),
-    });
+    const foreign = await user2Api.get(`/api/results/${entry.calculation_id}`);
     expect(foreign.status(), "user2 darf fremden Eintrag nicht sehen").toBe(404);
 
     // Ein nicht vorhandener Eintrag muss identisch aussehen wie ein fremder.
-    const missing = await request.get(
+    const missing = await user2Api.get(
       "/api/results/00000000-0000-0000-0000-000000000000",
-      { headers: bearer(user2) },
     );
     expect(missing.status()).toBe(404);
     expect(await foreign.text()).toBe(await missing.text());
 
-    const asAdmin = await request.get(`/api/results/${entry.calculation_id}`, {
-      headers: bearer(admin),
-    });
+    const asAdmin = await adminApi.get(`/api/results/${entry.calculation_id}`);
     await expectStatus(asAdmin, 200, "GET /api/results/{id} als admin");
   });
 

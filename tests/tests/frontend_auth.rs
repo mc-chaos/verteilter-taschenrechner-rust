@@ -929,7 +929,9 @@ async fn result_access_follows_owner_admin_and_timeout_matrix_with_uniform_404()
 
 #[test]
 fn result_query_encodes_owner_and_admin_status_rules() {
-    assert!(RESULT_QUERY.contains("calculation_id = $1::uuid"));
+    // tokio-postgres serialisiert den sub als String; ohne die text-Zwischenstufe
+    // scheitert die Bindung an uuid.
+    assert!(RESULT_QUERY.contains("calculation_id = $1::text::uuid"));
     assert!(RESULT_QUERY.contains("owner_sub = $2"));
     assert!(RESULT_QUERY.contains("$3 AND status IN ('done', 'error')"));
     assert!(
