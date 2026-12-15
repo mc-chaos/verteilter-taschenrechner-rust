@@ -1,11 +1,12 @@
 import { defineConfig } from "@playwright/test";
 
 // Die E2E-Suite läuft gegen den gestarteten Compose-Stack ausschließlich über
-// den exponierten WebUI-Port. `scripts/run-e2e.sh` setzt E2E_BASE_URL aus
-// WEBUI_PORT (config/local-secrets.conf, Standard 8080); hier wird nur
-// gelesen, nie ein Port fest verdrahtet.
+// den exponierten WebUI-Port. M11 endet an https://localhost:8443
+// (docs/SPECS.md §15, FR-05); E2E_BASE_URL überschreibt die Basis, damit ein
+// Lauf gegen einen anderen Port möglich bleibt. Hier wird kein Port fest
+// verdrahtet, der nicht überschreibbar wäre.
 const { E2E_BASE_URL } = process.env;
-const baseURL = E2E_BASE_URL ?? "http://localhost:8080";
+const baseURL = E2E_BASE_URL ?? "https://localhost:8443";
 
 export default defineConfig({
   testDir: ".",
@@ -19,6 +20,9 @@ export default defineConfig({
   use: {
     baseURL,
     headless: true,
+    // M11 endet an https://localhost:8443 mit Leaf-Zertifikaten der Dev-CA
+    // step-ca (docs/SPECS.md §15, FR-05). Für HTTP-Basen ist die Option wirkungslos.
+    ignoreHTTPSErrors: true,
     trace: "retain-on-failure",
   },
 });

@@ -43,8 +43,13 @@ Testinstanzen ersetzt werden. Die zu prüfende Schnittstelle bleibt echt.
 
 Prüfen den nutzerrelevanten Ablauf über die WebUI und den gestarteten
 Compose-Stack ausschließlich über den konfigurierten WebUI-Port
-(`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8080`); die
-E2E-Basis-URL wird von `scripts/run-e2e.sh` entsprechend gesetzt:
+(`WEBUI_PORT` aus der gemeinsamen `config/local-secrets.conf` des
+Haupt-Checkouts, Standard `8443` per HTTPS); die E2E-Basis-URL wird
+von `scripts/run-e2e.sh` entsprechend gesetzt. Pflichtwerte für
+Login und Backend-API lässt das Skript fehlschlagen statt still zu
+überspringen, und die CA-Root für die Health-Wartezeit kommt aus
+dem `step-ca`-Container. Die M11-Abnahme (`TASK-33.9`) umfasst
+28 E2E-Tests:
 
 - `/api/health` und Collector-Readiness.
 - Horizontale Zweiteilung, Eingabe, Operatorauswahl und Ergebnis.
@@ -55,6 +60,13 @@ E2E-Basis-URL wird von `scripts/run-e2e.sh` entsprechend gesetzt:
   fehlgeschlagene Span-Exporte bleiben null.
 - Browser sendet für eine Berechnungsinteraktion einen OTLP-POST mit den
   Interaktions-, Berechnungs- und Verlaufsspans derselben Trace-ID.
+- Browser-Login über die Rauthy-Seite, Session-Cookie und Logout.
+- Rollen und Eigentum: `user` sieht nur die neuesten 10 eigenen
+  Einträge, `admin` die Union (höchstens 30 Zeilen); fremde und
+  fehlende Einträge antworten einheitlich `404` ohne
+  Existenz-Offenbarung.
+- Ohne Session antworten API und OTLP-Pfade mit `401`; nur
+  `/healthz` und `/api/health` bleiben offen.
 
 ### Shell-Tests
 

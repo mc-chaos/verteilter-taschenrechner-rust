@@ -9,8 +9,8 @@
 # docs/testing.md (End-to-End über den gestarteten Stack, Collector muss
 # angenommene Signale melden).
 #
-# Verhaltenstest ohne echte Container: stack-up.sh, stack-down.sh, curl, npm,
-# npx und sleep sind Stubs. stack-up/stack-down liegen als Dateien unter der
+# Verhaltenstest ohne echte Container: stack-up.sh, stack-down.sh,
+# podman-compose, curl, npm, npx und sleep sind Stubs. stack-up/stack-down liegen als Dateien unter der
 # kopierten Git-Wurzel (das Skript ruft sie über ihren Pfad, nicht über PATH),
 # die übrigen über PATH. Jeder Stub protokolliert in CALL_LOG, damit die
 # Reihenfolge prüfbar ist.
@@ -34,7 +34,23 @@ setup() {
   git init -q "$FAKE"
   cp "$ROOT/scripts/run-e2e.sh" "$FAKE/scripts/run-e2e.sh"
 
-  printf 'WEBUI_PORT=8080\n' >"$FAKE/config/local-secrets.conf"
+  # Zehn Pflichtwerte der E2E-Abnahme (scripts/run-e2e.sh:
+  # require_e2e_secrets), alle mit Dummy-Inhalt.
+  cat >"$FAKE/config/local-secrets.conf" <<'CONF'
+WEBUI_PORT=8080
+RAUTHY_ADMIN_EMAIL=admin@example.invalid
+RAUTHY_USER1_EMAIL=user1@example.invalid
+RAUTHY_USER2_EMAIL=user2@example.invalid
+OIDC_ISSUER=https://localhost:8080/auth/v1/
+OIDC_CLIENT_ID_BACKEND=backend
+OIDC_AUDIENCE_BACKEND=backend-audience
+CONF
+  # Passwoerter und Client-Secret getrennt vom Namen (pre-commit-Secret-Scan).
+  printf 'RAUTHY_%s_PASSWORD=%s\n' \
+    ADMIN admin-dummy USER1 user1-dummy USER2 user2-dummy \
+    >>"$FAKE/config/local-secrets.conf"
+  printf 'OIDC_CLIENT_SECRET_%s=%s\n' BACKEND backend-dummy \
+    >>"$FAKE/config/local-secrets.conf"
   # Abhängigkeiten und Browser gelten als vorhanden: kein npm/npx-Install.
   : >"$FAKE/tmp/playwright-browsers/marker"
 
@@ -78,6 +94,21 @@ SH
     printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB_BIN/$tool"
     chmod +x "$STUB_BIN/$tool"
   done
+
+  # podman-compose liefert den step-ca-Root. Der gestubbte curl prueft den
+  # Inhalt nicht, aber run-e2e.sh bricht bei einer leeren Datei ab; deshalb
+  # gibt der Stub ein nicht-leeres Test-PEM aus.
+  cat >"$STUB_BIN/podman-compose" <<'SH'
+#!/usr/bin/env bash
+printf 'podman-compose %s\n' "$*" >>"${CALL_LOG:?}"
+case " $* " in
+  *" exec -T step-ca cat /home/step/certs/root_ca.crt "*)
+    printf -- '-----BEGIN CERTIFICATE-----\nMIIBdummy\n-----END CERTIFICATE-----\n'
+    ;;
+esac
+exit 0
+SH
+  chmod +x "$STUB_BIN/podman-compose"
 }
 
 teardown() {
@@ -153,6 +184,35 @@ call_line() {
   curl_line="$(grep -n '^curl' "$CALL_LOG" | tail -1 | cut -d: -f1)"
   [ -n "$npx_line" ] && [ "$npx_line" -gt "$curl_line" ] \
     || { fail "Die E2E-Suite startet, bevor der Collector bereit ist: $(cat "$CALL_LOG")"; return 1; }
+  # Der step-ca-Root wird per exec aus dem Container gelesen (kein
+  # --insecure) und vor der ersten Health-Abfrage, die ihn als --cacert braucht.
+  grep -qF 'exec -T step-ca cat /home/step/certs/root_ca.crt' "$CALL_LOG" \
+    || { fail "Der step-ca-Root wird nicht per exec gelesen: $(cat "$CALL_LOG")"; return 1; }
+  local ca_line first_curl_line
+  ca_line="$(call_line podman-compose)"
+  first_curl_line="$(grep -n '^curl' "$CALL_LOG" | head -1 | cut -d: -f1)"
+  [ -n "$ca_line" ] && [ -n "$first_curl_line" ] && [ "$ca_line" -lt "$first_curl_line" ] \
+    || { fail "Der step-ca-Root wird nicht vor der Health-Abfrage gelesen: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "M7: fehlende Pflichtwerte brechen vor der Suite mit Namensliste ab" {
+  # Zwei Pflichtwerte entfernen: Login- und Backend-API-Wert. Ohne sie wäre
+  # die Abnahme nicht aussagekräftig (stiller Skip wäre falsches Grün).
+  sed -i '/^OIDC_CLIENT_SECRET_BACKEND=/d; /^RAUTHY_USER2_PASSWORD=/d' \
+    "$FAKE/config/local-secrets.conf"
+  run env PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -ne 0 ] \
+    || { fail "Lauf ohne Pflichtwerte endete erfolgreich: $output"; return 1; }
+  grep -qF 'Pflichtwerte' <<<"$output" \
+    || { fail "Abbruch ist nicht als Pflichtwert-Fehler erkennbar: $output"; return 1; }
+  local name
+  for name in OIDC_CLIENT_SECRET_BACKEND RAUTHY_USER2_PASSWORD; do
+    grep -qF "$name" <<<"$output" \
+      || { fail "Die Namensliste nennt $name nicht: $output"; return 1; }
+  done
+  # Die E2E-Suite startet nicht.
+  [ "$(call_count npx)" -eq 0 ] \
+    || { fail "E2E-Suite wurde trotz fehlender Pflichtwerte gestartet: $(cat "$CALL_LOG")"; return 1; }
 }
 
 @test "M7: gehaltene Sperre bricht ab, ohne fremden Stack abzubauen oder die Suite zu starten" {

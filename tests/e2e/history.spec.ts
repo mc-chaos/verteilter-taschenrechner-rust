@@ -1,15 +1,22 @@
 import { expect, test } from "@playwright/test";
+import { loginAs } from "./auth-support";
 import { submitCalculation } from "./support";
 
 // docs/testing.md (End-to-End): Genau zehn neueste Historieneinträge mit
 // Zeitstempeln; mehr als zehn Berechnungen.
 // docs/SPECS.md §3/§8: höchstens zehn Einträge, neueste zuerst, jeder mit
 // Zeitpunkt, Rechnung und Ergebnis.
+// Die Retention von zehn Einträgen gilt nur für die Rolle `user`
+// (docs/SPECS.md §3/§15); die Prüfung läuft deshalb als user1, nicht als
+// admin, dessen Einträge ungetrimmt bleiben.
+
+test.beforeEach(async ({ page }) => {
+  await loginAs(page, "user1");
+});
 
 test.describe("Verlauf", () => {
   test("zeigt nach mehr als zehn Berechnungen genau die zehn neuesten mit Zeitstempel", async ({
     page,
-    request,
   }) => {
     await page.goto("/");
     await expect(page.locator("#records-body")).toHaveAttribute("aria-busy", "false");
@@ -34,7 +41,9 @@ test.describe("Verlauf", () => {
       await expect(time).not.toHaveText("Zeitpunkt unbekannt");
     }
 
-    const history = await (await request.get("/api/history")).json();
+    // page.request teilt die Cookies des Browser-Kontexts; der request-Fixture
+    // täte das nicht und bekäme ohne Session nur 401.
+    const history = await (await page.request.get("/api/history")).json();
     expect(history.items).toHaveLength(10);
   });
 });

@@ -111,7 +111,7 @@ async fn run_server() {
         }
     };
 
-    let publisher = match RedisPublisher::new(&config.redis_url).await {
+    let publisher = match RedisPublisher::new(&config.redis_url) {
         Ok(publisher) => publisher,
         Err(err) => {
             eprintln!("Redis-Verbindung fehlgeschlagen: {err}");

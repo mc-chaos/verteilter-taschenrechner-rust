@@ -10,7 +10,8 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 - Einziger Host-Port ist die WebUI auf Loopback
   (`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8443`):
   `https://localhost:8443` im Standardfall. Nginx terminiert TLS
-  mit einem Zertifikat der `step-ca`-Dev-CA; der CA-Schlüssel
+  mit einem Zertifikat der `step-ca`-Dev-CA (SANs
+  `localhost` und `webui`); der CA-Schlüssel
   liegt nur im CA-Volume, nie im Repository.
 - `edge_net` enthält ausschließlich `webui` und `frontend`.
 - `core_net` enthält `frontend`, `backend`, `db`, `mq`, `otel-collector` und
@@ -47,7 +48,18 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
   `404`, ohne die Existenz fremder Einträge offenzulegen;
   fremde `timeout`-Einträge sind auch für `admin` nicht lesbar.
 - Health-Ausnahmen ohne Anmeldung bleiben nur `/healthz` und
-  `/api/health`.
+  `/api/health`. Die OTLP-Pfade (`/otel/v1/traces`,
+  `/otel/v1/metrics`, `/otel/v1/logs`) verlangen eine
+  Session und antworten anonym mit `401`.
+- `OIDC_REDIRECT_URI` und
+  `OIDC_POST_LOGOUT_REDIRECT_URI` sind Pflichtwerte ohne
+  `8443`-Default; fehlt einer, startet die BFF-Konfiguration
+  nicht statt still auf `localhost:8443` zu zeigen.
+- Die WebUI-CSP wird in Nginx je Location gesetzt. Antworten
+  der proxied IdP-Seite unter `/auth/v1/` behalten die CSP
+  von Rauthy; dort ergänzt Nginx nur die fehlende
+  `Permissions-Policy`. Zwei CSP-Header würden die
+  Schnittmenge erzwingen und Rauthys Bootstrap brechen.
 
 ## Secrets und sensible Daten
 

@@ -49,7 +49,7 @@ pub const RESULT_QUERY: &str = "SELECT calculation_id::text, \
 trim_scale(operand_a)::text AS operand_a, operator, \
 trim_scale(operand_b)::text AS operand_b, trim_scale(result)::text AS result, \
 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at \
-FROM calculations WHERE calculation_id = $1::uuid \
+FROM calculations WHERE calculation_id = $1::text::uuid \
 AND (owner_sub = $2 OR ($3 AND status IN ('done', 'error')))";
 
 /// Liest den Verlauf über einen `deadpool-postgres`-Pool.
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn result_query_enforces_owner_and_admin_status_rules() {
-        assert!(RESULT_QUERY.contains("calculation_id = $1::uuid"));
+        assert!(RESULT_QUERY.contains("calculation_id = $1::text::uuid"));
         assert!(RESULT_QUERY.contains("owner_sub = $2"));
         assert!(RESULT_QUERY.contains("$3 AND status IN ('done', 'error')"));
         assert!(!RESULT_QUERY.contains("timeout"));

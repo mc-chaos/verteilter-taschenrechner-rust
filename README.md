@@ -91,12 +91,18 @@ beziehungsweise — als `admin` — fremden Einträge.
   (`https://localhost:8443/auth/v1/`); die WebUI hat kein eigenes
   Login-Formular. Das Frontend (BFF) führt den Login aus und hält die
   Session in einem `HttpOnly`/`Secure`/`SameSite`-Cookie.
+- Antworten der IdP-Seite unter `/auth/v1/` behalten die
+  CSP von Rauthy; die strengere WebUI-CSP gilt nur für
+  die statische Auslieferung und die BFF-/API-Pfade.
+  Auch die OTLP-Pfade verlangen eine Session und
+  antworten anonym mit `401`.
 - Testnutzer: `admin` (Rolle `admin`), `user1` und `user2` (Rolle
   `user`). Die Passwörter stehen nur in `config/local-secrets.conf`
   und werden hier nicht genannt.
 - Startablauf: `scripts/stack-up.sh` startet den Stack inklusive
   `step-ca`, `rauthy` und dem einmaligen `migrate`-Dienst; der
-  `webui`-Entrypoint stellt das TLS-Leaf-Zertifikat aus der `step-ca`
+  `webui`-Entrypoint stellt das TLS-Leaf-Zertifikat (SANs
+  `localhost` und `webui`) aus der `step-ca`
   aus und erneuert es laufend (CA-Root liegt im `nginx_certs`-Volume,
   der CA-Schlüssel nie im Repository). Rollen, Nutzer und
   OIDC-Clients legt danach getrennt
