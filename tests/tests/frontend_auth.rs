@@ -120,6 +120,15 @@ fn get_request(uri: &str) -> Request<Body> {
         .unwrap()
 }
 
+fn post_request(uri: &str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .unwrap()
+}
+
 fn get_cookie(uri: &str, cookie: &str) -> Request<Body> {
     Request::builder()
         .method("GET")
@@ -724,6 +733,10 @@ async fn protected_routes_without_session_return_401_with_challenge() {
                 .body(Body::from("{}"))
                 .unwrap(),
         ),
+        // Die OTLP-Routen liegen ebenfalls im sessiongeschützten Router.
+        ("POST /otel/v1/traces", post_request("/otel/v1/traces")),
+        ("POST /otel/v1/metrics", post_request("/otel/v1/metrics")),
+        ("POST /otel/v1/logs", post_request("/otel/v1/logs")),
     ];
 
     for (label, request) in requests {
