@@ -3,9 +3,10 @@ id: TASK-33.13
 title: >-
   [task] M11-Haertung: E2E-TLS, Token-Hygiene, Admin-Heuristik,
   History-Reihenfolge
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15 04:26'
+updated_date: '2026-12-15 04:45'
 labels: []
 dependencies: []
 parent_task_id: TASK-33
