@@ -1,0 +1,36 @@
+---
+# Dependabot: woechentliche Updates fuer GitHub Actions und Cargo.
+# Ablage: .github/dependabot.yml (GitHub liest die Datei nur dort).
+version: 2
+updates:
+  # GitHub Actions in den Workflows
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions-patch:
+        update-types:
+          - patch
+
+  # Rust-Abhaengigkeiten des Haupt-Workspace
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      cargo-patch:
+        update-types:
+          - patch
+
+  # Rust-Abhaengigkeiten der Testumgebung (eigenes Workspace-Manifest)
+  - package-ecosystem: cargo
+    directory: "/tests"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
