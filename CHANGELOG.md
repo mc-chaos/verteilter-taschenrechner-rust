@@ -272,6 +272,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Acht CodeQL-Alerts behoben (`TASK-33.17`): Der
+  Berechnungs-Body von `POST /api/calculate` wird
+  typisiert deserialisiert, wobei die Semantik
+  doppelter Schlüssel erhalten bleibt; die
+  Test-Fixtures für `state`, `nonce` und `challenge`
+  entstehen zur Laufzeit zufällig statt als Literale,
+  und Assert-Meldungen geben keine Secrets oder
+  Debug-Ausgaben mehr aus.
 - Fixed the frontend OTLP routes (`/otel/v1/traces`,
   `/otel/v1/metrics`, `/otel/v1/logs`): they now sit
   behind the session check like the calculation and
