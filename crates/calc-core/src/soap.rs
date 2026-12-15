@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use quick_xml::events::Event;
+use quick_xml::events::{BytesRef, Event};
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
 use uuid::Uuid;
@@ -149,9 +149,17 @@ pub fn parse_submit_request(input: &[u8]) -> Result<SubmitCalculationRequest, So
             }
             Event::Text(t) => {
                 if current_field.is_some() {
-                    match t.unescape() {
+                    match t.decode() {
                         Ok(decoded) => text.push_str(&decoded),
                         Err(_) => return Err(SoapError::client(MSG_MALFORMED)),
+                    }
+                }
+            }
+            Event::GeneralRef(r) => {
+                if current_field.is_some() {
+                    match resolve_reference(&r) {
+                        Some(resolved) => text.push_str(&resolved),
+                        None => return Err(SoapError::client(MSG_MALFORMED)),
                     }
                 }
             }
@@ -341,9 +349,17 @@ pub fn parse_submit_response(input: &[u8]) -> Result<SubmitCalculationResponse, 
             }
             Event::Text(t) => {
                 if current_field.is_some() {
-                    match t.unescape() {
+                    match t.decode() {
                         Ok(decoded) => text.push_str(&decoded),
                         Err(_) => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
+                    }
+                }
+            }
+            Event::GeneralRef(r) => {
+                if current_field.is_some() {
+                    match resolve_reference(&r) {
+                        Some(resolved) => text.push_str(&resolved),
+                        None => return Err(SoapError::client(MSG_RESPONSE_MALFORMED)),
                     }
                 }
             }
@@ -546,6 +562,20 @@ xmlns:tns=\"{calc}\" targetNamespace=\"{calc}\" name=\"CalculatorSoapService\">\
         action = SOAP_ACTION_SUBMIT,
         endpoint = xml_escape(endpoint),
     )
+}
+
+/// Löst eine Entity- oder Zeichenreferenz auf. Erlaubt sind ausschließlich
+/// numerische Zeichenreferenzen und die vordefinierten XML-Entities.
+fn resolve_reference(reference: &BytesRef<'_>) -> Option<String> {
+    match reference.resolve_char_ref() {
+        Ok(Some(ch)) => return Some(ch.to_string()),
+        Ok(None) => {}
+        Err(_) => return None,
+    }
+    let name = reference.decode().ok()?;
+    quick_xml::escape::unescape(&format!("&{name};"))
+        .ok()
+        .map(|value| value.into_owned())
 }
 
 /// Prüft, ob ein aufgelöster Elementname den erwarteten Namespace trägt.
