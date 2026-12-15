@@ -204,7 +204,9 @@ Das Frontend bietet `POST /otel/v1/traces`,
 Content-Types sind `application/json` und `application/x-protobuf`; Parameter
 wie `charset` werden toleriert. Der unveränderte Body und Content-Type werden
 an den entsprechenden Collector-Endpunkt weitergereicht; der Collector-Status
-wird übernommen. Der Endpunkt authentifiziert seine Produzenten per OIDC
+wird übernommen. Die Pfade verlangen eine Session: Anonyme Anfragen
+antworten `401` mit Bearer-Challenge, bevor der Handler läuft.
+Zusätzlich authentifiziert der Endpunkt seine Produzenten per OIDC
 (Abschnitt 15, FR-04); Telemetrie ohne gültiges Token wird still verworfen,
 die Berechnung läuft weiter.
 
@@ -629,6 +631,11 @@ Zustände und Texte:
   default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
   ```
 
+- Diese Header (einschließlich CSP) werden je Location gesetzt,
+  nicht auf Server-Ebene. Proxied Antworten unter `/auth/v1/`
+  behalten die CSP von Rauthy; Nginx ergänzt dort nur die
+  `Permissions-Policy`.
+
 - Statische Assets kommen nur aus dem WebUI-Image; nicht vorhandene Dateien
   erhalten `404`.
 - `/api/` wird an `frontend:8000/api/` weitergeleitet, mit Rate-Limit
@@ -850,12 +857,15 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
   `user`; sie kommen aus dem Token. `owner=sub` wird serverseitig
   erzwungen. Service-zu-Service-Aufrufe nutzen `client_credentials`
   mit je eigenem Client und eigener Audience.
-- **FR-04 – OTLP-Endpunkt:** Der OTLP-Endpunkt authentifiziert
-  seine Produzenten per OIDC. Telemetrie ohne gültiges Token wird
-  still verworfen; die Berechnung läuft weiter.
+- **FR-04 – OTLP-Endpunkt:** Die Gateway-Pfade verlangen eine
+  Session (anonym `401` mit Bearer-Challenge vor dem Handler).
+  Der OTLP-Endpunkt authentifiziert seine Produzenten per OIDC.
+  Telemetrie ohne gültiges Token wird still verworfen; die
+  Berechnung läuft weiter.
 - **FR-05 – TLS-Endpunkt und Health-Ausnahme:** Externer Endpunkt
   ist `https://localhost:8443` mit Leaf-Zertifikaten der
-  `dev-step-ca`; nginx terminiert TLS. `/healthz` und `/api/health`
+  `dev-step-ca` (SANs `localhost` und `webui`); nginx terminiert
+  TLS. `/healthz` und `/api/health`
   sind als dokumentierte Ausnahme unauthentifiziert.
 - **FR-06 – Per-User-Historie und Einzelzugriff:** Ein Nutzer sieht
   die neuesten 10 eigenen Einträge; `admin` sieht die Union der
@@ -885,6 +895,9 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
   sind einheitlich `404`. (FR-06)
 - Telemetrie ohne gültiges Token wird still verworfen, die
   Berechnung läuft weiter. (FR-04)
+- OTLP-Pfade ohne Session antworten `401` mit Bearer-Challenge;
+  `/healthz` und `/api/health` bleiben die einzigen offenen
+  Ausnahmen. (FR-04, FR-05)
 - Der Stack ist extern nur über `https://localhost:8443`
   erreichbar; `/healthz` und `/api/health` antworten ohne
   Anmeldung. (FR-05)

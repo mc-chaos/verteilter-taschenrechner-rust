@@ -103,8 +103,9 @@ enthält `rauthy`, `step-ca`, `webui`, `frontend`, `backend` und
 Loopback-Host-Port an den Host
 (`WEBUI_PORT` aus `config/local-secrets.conf`, standardmäßig `8443`;
 Nginx lauscht intern auf `8443` TLS und zusätzlich auf `8080` nur
-für den Scrape). Die `step-ca` stellt die Leaf-Zertifikate aus;
-der `webui`-Entrypoint erneuert sie per Renewal-Daemon.
+für den Scrape). Die `step-ca` stellt die Leaf-Zertifikate aus
+(SANs `localhost` und `webui`); der `webui`-Entrypoint
+erneuert sie per Renewal-Daemon.
 Healthchecks,
 Abhängigkeiten und Härtung: [SPECS.md](SPECS.md#6-container-topologie-und-härtung).
 
