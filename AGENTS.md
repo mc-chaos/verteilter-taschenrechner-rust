@@ -308,6 +308,12 @@ Der Orchestrator liest davon nichts. Er fragt den Status ab und routet.
   gegen `main` gestellt und nach grünen CI-Checks gemergt wird.
 - Entwicklung findet in einem **Git-Worktree** statt; der Haupt-Checkout bleibt
   auf `main`. Worktrees liegen unter `worktrees/` (gitignored).
+- **Merge-Commits tragen den `Role:`-Trailer.** Ein Merge in einen Worktree
+  wird mit `git merge --no-ff <branch> -m "<Titel>" -m "Role: <rolle>" -m
+  "Task: <id>"` abgeschlossen. Bricht der Hook einen automatischen
+  Merge-Commit ab, wird der Merge mit `git commit -m "<Titel>" -m
+  "Role: <rolle>" -m "Task: <id>"` vollendet, nicht durch einen erneuten
+  Merge.
 
 ```bash
 git worktree add worktrees/M1/task-7-backend -b M1/task-7-backend
