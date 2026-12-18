@@ -475,7 +475,7 @@
             "variant": "max"
           },
           {
-            "id": "opencode/seaglass-alpha-free",
+            "id": "opencode/subq-savant-1.4-free",
             "variant": "max"
           }
         ],
@@ -582,7 +582,7 @@
             "variant": "high"
           },
           {
-            "id": "opencode/seaglass-alpha-free",
+            "id": "opencode/subq-savant-1.4-free",
             "variant": "high"
           }
         ],
@@ -605,7 +605,7 @@
       "documenter": {
         "model": [
           {
-            "id": "opencode/seaglass-alpha-free",
+            "id": "opencode/subq-savant-1.4-free",
             "variant": "high"
           },
           {
@@ -643,11 +643,7 @@
       "judge": {
         "model": [
           {
-            "id": "opencode/muse-ember-1.1-free",
-            "variant": "high"
-          },
-          {
-            "id": "opencode/seaglass-alpha-free",
+            "id": "opencode/subq-savant-1.4-free",
             "variant": "high"
           }
         ]
@@ -659,7 +655,7 @@
             "variant": "high"
           },
           {
-            "id": "opencode/seaglass-alpha-free",
+            "id": "opencode/subq-savant-1.4-free",
             "variant": "high"
           }
         ],
@@ -675,7 +671,7 @@
       "chronicler": {
         "model": [
           {
-            "id": "opencode/seaglass-alpha-free",
+            "id": "opencode/subq-savant-1.4-free",
             "variant": "high"
           },
           {
@@ -742,7 +738,7 @@
             "variant": "high"
           },
           {
-            "id": "opencode/seaglass-alpha-free",
+            "id": "opencode/subq-savant-1.4-free",
             "variant": "high"
           }
         ]
@@ -789,7 +785,7 @@
         "observer": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
         "paladin": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
         "validator": { "model": [{ "id": "opencode-go/iceman-contributor-free" }] },
-        "judge": { "model": [{ "id": "opencode/seaglass-alpha-free", "variant": "high" }] },
+        "judge": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
         "skeptic": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
         "fast-generic": { "model": [{ "id": "opencode-go/iceman-contributor-free" }] },
         "smith": { "model": [{ "id": "opencode/subq-savant-1.4-free", "variant": "high" }] },
@@ -1185,7 +1181,8 @@
           "worktrees/**/Makefile": "allow",
           "worktrees/**/*.example": "allow",
           "worktrees/**/.tools/**": "allow",
-          "worktrees/**/opencode.jsonc": "allow"
+          "worktrees/**/opencode.jsonc": "allow",
+          "worktrees/**/.opencode/**": "allow"
         },
         "write": {
           "*": "deny",
@@ -1221,7 +1218,8 @@
           "worktrees/**/Makefile": "allow",
           "worktrees/**/*.example": "allow",
           "worktrees/**/.tools/**": "allow",
-          "worktrees/**/opencode.jsonc": "allow"
+          "worktrees/**/opencode.jsonc": "allow",
+          "worktrees/**/.opencode/**": "allow"
         },
         "apply_patch": {
           "*": "deny",
@@ -1269,6 +1267,78 @@
         "ponytail",
         "caveman"
       ]
+    },
+    "chronicler": {
+      "permission": {
+        "*": "deny",
+        "read": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "skill": "allow",
+        "task": "deny",
+        "edit": {
+          "*": "deny",
+          "docs/**": "allow",
+          "README.md": "allow",
+          "CHANGELOG.md": "allow",
+          "SECURITY.md": "allow",
+          "CLAUDE.md": "allow",
+          ".agents/**": "allow",
+          "worktrees/**/docs/**": "allow",
+          "worktrees/**/README.md": "allow",
+          "worktrees/**/CHANGELOG.md": "allow",
+          "worktrees/**/SECURITY.md": "allow",
+          "worktrees/**/CLAUDE.md": "allow",
+          "worktrees/**/.agents/**": "allow"
+        },
+        "write": { "*": "deny", "docs/**": "allow", "README.md": "allow", "CHANGELOG.md": "allow", "SECURITY.md": "allow", "CLAUDE.md": "allow", ".agents/**": "allow", "worktrees/**/docs/**": "allow", "worktrees/**/README.md": "allow", "worktrees/**/CHANGELOG.md": "allow", "worktrees/**/SECURITY.md": "allow", "worktrees/**/CLAUDE.md": "allow", "worktrees/**/.agents/**": "allow" },
+        "apply_patch": { "*": "deny", "docs/**": "allow", "README.md": "allow", "CHANGELOG.md": "allow", "SECURITY.md": "allow", "CLAUDE.md": "allow", ".agents/**": "allow", "worktrees/**/docs/**": "allow", "worktrees/**/README.md": "allow", "worktrees/**/CHANGELOG.md": "allow", "worktrees/**/SECURITY.md": "allow", "worktrees/**/CLAUDE.md": "allow", "worktrees/**/.agents/**": "allow" }
+      }
+    },
+    "documenter": {
+      "permission": {
+        "*": "deny",
+        "read": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "skill": "allow",
+        "task": "deny",
+        "edit": {
+          "*": "deny",
+          "docs/**": "allow",
+          "README.md": "allow",
+          "CHANGELOG.md": "allow",
+          "SECURITY.md": "allow",
+          "CLAUDE.md": "allow",
+          ".agents/**": "allow",
+          "worktrees/**/docs/**": "allow",
+          "worktrees/**/README.md": "allow",
+          "worktrees/**/CHANGELOG.md": "allow",
+          "worktrees/**/SECURITY.md": "allow",
+          "worktrees/**/CLAUDE.md": "allow",
+          "worktrees/**/.agents/**": "allow"
+        },
+        "write": { "*": "deny", "docs/**": "allow", "README.md": "allow", "CHANGELOG.md": "allow", "SECURITY.md": "allow", "CLAUDE.md": "allow", ".agents/**": "allow", "worktrees/**/docs/**": "allow", "worktrees/**/README.md": "allow", "worktrees/**/CHANGELOG.md": "allow", "worktrees/**/SECURITY.md": "allow", "worktrees/**/CLAUDE.md": "allow", "worktrees/**/.agents/**": "allow" },
+        "apply_patch": { "*": "deny", "docs/**": "allow", "README.md": "allow", "CHANGELOG.md": "allow", "SECURITY.md": "allow", "CLAUDE.md": "allow", ".agents/**": "allow", "worktrees/**/docs/**": "allow", "worktrees/**/README.md": "allow", "worktrees/**/CHANGELOG.md": "allow", "worktrees/**/SECURITY.md": "allow", "worktrees/**/CLAUDE.md": "allow", "worktrees/**/.agents/**": "allow" }
+      }
+    },
+    "fast-generic": {
+      "permission": {
+        "*": "deny",
+        "read": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "skill": "allow",
+        "task": "allow",
+        "edit": { "*": "deny", "backlog/**": "allow" },
+        "write": { "*": "deny", "backlog/**": "allow" },
+        "apply_patch": { "*": "deny", "backlog/**": "allow" },
+        "bash": "allow",
+        "shell": "allow"
+      }
     }
   },
   "disabled_agents": []

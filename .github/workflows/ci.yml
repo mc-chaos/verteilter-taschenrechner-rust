@@ -8,7 +8,7 @@
 # braucht den vollständigen Podman-Compose-Stack und lokale Zugangsdaten,
 # die nicht in den Workflow gehören.
 #
-# Keine Secrets: Der Workflow liest nur das Repository und öffentliche
+# Secret-Scan: Der Workflow umfasst nun einen gitleaks-Secret-Scan, der den lokalen pre-commit-Hook nachahmt.
 # Images. Actions sind per Commit-SHA und das Toolchain-Image per Tag
 # gepinnt.
 #
@@ -146,3 +146,25 @@ jobs:
         run: bash .githooks/autohook.sh install
       - name: doctor.sh
         run: scripts/doctor.sh
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-24.04
+    needs: rust
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: gitleaks Installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gitleaks
+      - name: Secret-Scan durchfuehren
+        run: gitleaks git --staged --redact --no-banner
+        env:
+          GITLEAKS_NO_COLOR: "1"
+      - name: Scan-Ergebnisse kommentieren
+        if: failure()
+        run: |
+          echo "⚠️ Gitleaks hat moegliche Secrets in den Änderungen erkannt."
+          echo "   Bitte Geheimnisse entfernen und erneut committen."
