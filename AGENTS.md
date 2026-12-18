@@ -165,6 +165,12 @@ und Branch.
 - Die Worktrees einer Welle legt `fast-generic` in **einem** Auftrag an und
     räumt sie nach dem Merge in **einem** Auftrag ab. Die Lanes selbst
     verwalten kein Git.
+- Vor dem Start einer Lane prüft der Orchestrator den Index-Zustand
+    (`git status`). Fremd gestagte Pfade werden zuerst von der zuständigen
+    Rolle committet oder entstagt, bevor eine neue Lane startet. Muss eine
+    fremde gestagte Datei (etwa `ci.yml`) vorübergehend entstagt werden, um
+    einen Commit zu ermöglichen, geschieht das strikt sequenziell und wird
+    danach wiederhergestellt; `diff` und `restore` laufen nie parallel.
 - Vor dem Entfernen eines Worktrees stellt `fast-generic` den Arbeitsbaum
     sauber. Nicht gestagte Änderungen an `Cargo.lock` verwirft er mit
     `git restore` im Worktree; ein Worktree wird nie mit `--force` entfernt.
