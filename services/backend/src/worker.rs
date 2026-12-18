@@ -151,7 +151,7 @@ impl Worker {
     /// Ein fehlgeschlagener Publikationsversuch wird gemeldet statt
     /// verschluckt; einen bestätigten Ergebnisweg gibt es dann nicht
     /// (SPECS §5).
-    async fn publish_error(&self, calculation_id: &str, traceparent: Option<&str>) {
+    pub(crate) async fn publish_error(&self, calculation_id: &str, traceparent: Option<&str>) {
         if let Err(err) = self
             .publisher
             .publish_error(calculation_id, traceparent)
