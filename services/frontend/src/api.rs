@@ -37,6 +37,8 @@ const SOAP_FAULT_PREFIX: &str = "Das Backend hat die Berechnung abgelehnt: ";
 const SOAP_TRANSPORT_PREFIX: &str = "Der SOAP-Aufruf an das Backend ist fehlgeschlagen: ";
 const BACKEND_ERROR_DETAIL: &str =
     "Die Backend-Berechnung ist fehlgeschlagen: Berechnung fehlgeschlagen";
+const PUBLISH_ERROR_DETAIL: &str =
+    "Die Veröffentlichung des Berechnungsergebnisses ist fehlgeschlagen.";
 const REDIS_DOWN_DETAIL: &str =
     "Der Redis-Stream ist nicht erreichbar: Der Redis-Stream konnte nicht gelesen werden.";
 const WAIT_TIMEOUT_DETAIL: &str =
@@ -633,6 +635,10 @@ async fn calculate_inner(
         Ok(StreamOutcome::ErrorEvent) => {
             request_metrics.set_outcome(RequestOutcome::Error);
             detail_response(StatusCode::BAD_GATEWAY, BACKEND_ERROR_DETAIL)
+        }
+        Ok(StreamOutcome::PublicationErrorEvent) => {
+            request_metrics.set_outcome(RequestOutcome::Error);
+            detail_response(StatusCode::BAD_GATEWAY, PUBLISH_ERROR_DETAIL)
         }
         Ok(StreamOutcome::Timeout) => {
             request_metrics.set_outcome(RequestOutcome::Timeout);

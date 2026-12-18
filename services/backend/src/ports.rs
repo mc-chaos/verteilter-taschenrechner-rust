@@ -198,27 +198,71 @@ pub trait ResultPublisher: Send + Sync {
     ) -> Result<(), PublishError>;
 }
 
-/// Fehler-Detailzeile des Fehlerereignisses (SPECS §5, fix, ohne rohen
+/// Fehler-Detailzeile des Rechenfehlers (SPECS §5, fix, ohne rohen
 /// Store-Fehlertext).
 const ERROR_DETAIL: &str = "Berechnung fehlgeschlagen";
 
+/// Fehler-Detailzeile des Publikationsfehlers (SPECS §5, fix).
+const PUBLISH_ERROR_DETAIL: &str = "Veröffentlichung fehlgeschlagen";
+
+/// Art eines Fehlerereignisses im Ergebnis-Stream.
+///
+/// Rechen- und Publikationsfehler tragen einen eigenen `error_code`, damit
+/// das Frontend sie unterscheiden kann, ohne die SPECS-§5-Feldreihenfolge zu
+/// ändern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamErrorKind {
+    /// Die Berechnung oder ihre Speicherung ist fehlgeschlagen.
+    Calculation,
+    /// Das Ergebnis konnte nicht veröffentlicht werden.
+    Publication,
+}
+
+impl StreamErrorKind {
+    /// `error_code` des Stream-Eintrags.
+    fn error_code(self) -> &'static str {
+        match self {
+            StreamErrorKind::Calculation => "INTERNAL_ERROR",
+            StreamErrorKind::Publication => "PUBLISH_ERROR",
+        }
+    }
+
+    /// Detailzeile des Stream-Eintrags.
+    fn detail(self) -> &'static str {
+        match self {
+            StreamErrorKind::Calculation => ERROR_DETAIL,
+            StreamErrorKind::Publication => PUBLISH_ERROR_DETAIL,
+        }
+    }
+}
+
 /// Stream-Felder eines Fehlerereignisses in exakter SPECS-§5-Reihenfolge:
-/// `status=error`, `error_code=INTERNAL_ERROR`, `detail`, `traceparent`.
+/// `status=error`, `error_code`, `detail`, `traceparent`.
 /// `calculation_id` dient dem Aufrufer als Stream-Key und ist kein Feld.
-pub fn error_stream_fields(
+pub fn error_stream_fields_for(
+    kind: StreamErrorKind,
     calculation_id: &str,
     traceparent: Option<&str>,
 ) -> Vec<(String, String)> {
     let _ = calculation_id;
     vec![
         ("status".to_string(), "error".to_string()),
-        ("error_code".to_string(), "INTERNAL_ERROR".to_string()),
-        ("detail".to_string(), ERROR_DETAIL.to_string()),
+        ("error_code".to_string(), kind.error_code().to_string()),
+        ("detail".to_string(), kind.detail().to_string()),
         (
             "traceparent".to_string(),
             traceparent.unwrap_or("").to_string(),
         ),
     ]
+}
+
+/// Stream-Felder eines Rechenfehlers in exakter SPECS-§5-Reihenfolge:
+/// `status=error`, `error_code=INTERNAL_ERROR`, `detail`, `traceparent`.
+pub fn error_stream_fields(
+    calculation_id: &str,
+    traceparent: Option<&str>,
+) -> Vec<(String, String)> {
+    error_stream_fields_for(StreamErrorKind::Calculation, calculation_id, traceparent)
 }
 
 /// Stream-Felder eines Erfolgsergebnisses in exakter SPECS-§5-Reihenfolge:

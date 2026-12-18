@@ -133,9 +133,18 @@ fn value_str(value: &redis::Value) -> Option<&str> {
 }
 
 /// Baut aus den Stream-Feldern ein `StreamOutcome`.
-fn outcome_from_fields(fields: &HashMap<String, String>, calculation_id: &str) -> StreamOutcome {
+///
+/// Ein Fehlerereignis wird am `error_code` unterschieden: `PUBLISH_ERROR`
+/// ist ein Publikationsfehler, jeder andere Code ein Rechenfehler.
+pub fn outcome_from_fields(
+    fields: &HashMap<String, String>,
+    calculation_id: &str,
+) -> StreamOutcome {
     match fields.get("status").map(|status| status.as_str()) {
-        Some("error") => StreamOutcome::ErrorEvent,
+        Some("error") => match fields.get("error_code").map(|code| code.as_str()) {
+            Some("PUBLISH_ERROR") => StreamOutcome::PublicationErrorEvent,
+            _ => StreamOutcome::ErrorEvent,
+        },
         Some("ok") => StreamOutcome::Result(StreamResult {
             calculation_id: fields
                 .get("calculation_id")
