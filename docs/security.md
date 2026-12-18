@@ -30,6 +30,11 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
   `step-ca` sind nicht direkt vom Host erreichbar.
 - Nginx gibt nur API-, Auth- und exakt definierte OTLP-Routen frei.
   Nicht erlaubte `/otel/`-Pfade liefern `404`.
+- Interne Strecken zwischen Diensten sind überwiegend Klartext-HTTP
+  (z. B. `proxy_pass http://frontend:8000` in Nginx; der
+  PostgreSQL-Receiver des Collectors nutzt `tls.insecure: true`).
+  Das ist ein benanntes Restrisiko, keine behobene Lücke
+  (TASK-54.1.1 F-02).
 
 ## Authentifizierung und Autorisierung (M11)
 
@@ -50,7 +55,12 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 - Health-Ausnahmen ohne Anmeldung bleiben nur `/healthz` und
   `/api/health`. Die OTLP-Pfade (`/otel/v1/traces`,
   `/otel/v1/metrics`, `/otel/v1/logs`) verlangen eine
-  Session und antworten anonym mit `401`.
+  Session und antworten anonym mit `401` samt Bearer-Challenge
+  (TASK-57.2.1 B-003). Nginx reicht den `Authorization`-Header nur
+  durch; die OTLP-Receiver des Collectors prüfen
+  Produzenten-Tokens per OIDC (Audience `otlp-collector`) und
+  verwerfen ungültige Telemetrie, während die Berechnung weiterläuft
+  (TASK-54.1.1 F-10, TASK-55.2.1).
 - `OIDC_REDIRECT_URI` und
   `OIDC_POST_LOGOUT_REDIRECT_URI` sind Pflichtwerte ohne
   `8443`-Default; fehlt einer, startet die BFF-Konfiguration
@@ -96,7 +106,8 @@ Rauthy v0.38.3):
   ins Repository, in Dokumentation oder Logs schreiben.
 - Versioniert wird ausschließlich `config/env-template` mit
   `<PLATZHALTER>`-Werten. Lokale Werte stehen nur in
-  `config/local-secrets.conf`, die gitignored ist. Beim Start über
+  `config/local-secrets.conf`, die in `.gitignore` erfasst ist
+  (Zeile 30, TASK-52.2.2). Beim Start über
   `scripts/stack-up.sh` werden die Werte in die Prozessumgebung geladen;
   Compose interpoliert sie per `${VAR:?…}` nur für die jeweils benötigten
   Schlüssel in die Dienste. Ein `env_file` wird nicht verwendet.
@@ -119,7 +130,8 @@ Namespaces, Pflichtfelder, UUID und fachliche Werte werden geprüft.
   Dateisystem, `/tmp` als `tmpfs`, verworfenen Capabilities und
   `no-new-privileges`.
 - Collector läuft mit UID `10001`, schreibgeschütztem Dateisystem, ohne
-  Capabilities und mit `no-new-privileges`.
+  Capabilities und mit `no-new-privileges`. Ein `/tmp` als `tmpfs` fehlt;
+  das ist ein offener Punkt (TASK-52.1.2 BF-04).
 - `oteltui` läuft non-root, schreibgeschützt, mit `/tmp` als `tmpfs`, ohne
   Capabilities und mit `no-new-privileges`.
 - Redis läuft schreibgeschützt mit `/tmp` als `tmpfs` und Passwortschutz.
@@ -127,6 +139,8 @@ Namespaces, Pflichtfelder, UUID und fachliche Werte werden geprüft.
   `no-new-privileges` und kein `cap_drop: [ALL]`, weil der Root-Einstiegspunkt
   des `postgres`-Images `CHOWN`/`SETUID`/`SETGID` benötigt, um das
   Datenverzeichnis zu übernehmen und auf den `postgres`-Benutzer zu wechseln.
+  `read_only`, `tmpfs` und `cap_drop` fehlen ebenfalls; das ist eine
+  dokumentierte Ausnahme (TASK-52.1.2 BF-01, BF-02).
 - Die Host-Auth-Methode des `db`-Dienstes ist im Compose-Stack explizit
   gepinnt: `POSTGRES_HOST_AUTH_METHOD=scram-sha-256` in
   `podman-compose.yml` schreibt `host all all all scram-sha-256` in die
@@ -152,6 +166,17 @@ UIDs: WebUI `101`, Backend und Frontend `10001`, Collector `10001:10001`,
   Auslieferung zurück.
 - Der Collector ist ausschließlich im internen Netz erreichbar. Der optionale
   Debug-Exporter ist standardmäßig deaktiviert.
+
+## Repository- und CI-Schutz (GitHub)
+
+Verifiziert für das GitHub-Repository (TASK-52.2.2):
+
+- Secret Scanning und Push Protection sind als Repository-Einstellung
+  aktiv, ebenso CodeQL/Code Scanning und Dependabot-Alerts.
+- GitHub Actions werden per Commit-SHA gepinnt (`sha_pinning_required`);
+  bewegliche Tags sind unzulässig.
+- `main` ist gegen Force-Push und Löschen geschützt; Merges laufen nur
+  über Pull Requests mit Required Checks.
 
 ## Vertiefung (M10, AC4)
 
