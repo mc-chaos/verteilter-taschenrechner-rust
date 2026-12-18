@@ -150,11 +150,21 @@ Daten sind ausgeschlossen.
   `tls.insecure: true` innerhalb des internen Netzes.
 - PostgreSQL-Monitoring verwendet die Rolle mit `pg_monitor`; Redis-Passwort
   wird aus der Prozessumgebung bezogen.
+- Der PostgreSQL-Receiver verbindet sich mit `tls.insecure: true` innerhalb
+  des isolierten `core_net`.
+- Das Laufzeit-Overlay `services/otel/runtime/otel-collector-overlay.yaml`
+  setzt die Laufzeit-Passwörter für den PostgreSQL- und den Redis-Receiver
+  und wiederholt identische `health_check`- und `telemetry.metrics`-Einträge
+  der Hauptkonfiguration.
+- Das 256-KiB-Payload-Limit (262144 Byte) setzen Nginx und Frontend durch;
+  der OTLP-HTTP-Receiver des Collectors hat kein eigenes Body-Limit (offener
+  Punkt: optional ergänzen).
 - Optionaler `otlphttp/otel_mcp`-Debug-Exporter für Traces ist standardmäßig
-  deaktiviert. Die Konfiguration setzt nur `compression: none`, kein
-  `encoding: json`; ohne Encoding-Angabe gilt der Protobuf-Standard.
-  Fehlgeschlagene Exporte werden nicht wiederholt
-  (`retry_on_failure: enabled: false`).
+  deaktiviert, zeigt auf `http://host.containers.internal:4318`
+  (podman-spezifisch) und ist nicht Teil der Pipeline. Die Konfiguration
+  setzt nur `compression: none`, kein `encoding: json`; ohne
+  Encoding-Angabe gilt der Protobuf-Standard. Fehlgeschlagene Exporte werden
+  nicht wiederholt (`retry_on_failure: enabled: false`).
 
 Die Laufzeitprüfung in `scripts/stack-up.sh` kontrolliert Existenz
 und TCP-Login der Monitoring-Rolle und zusätzlich ihre
