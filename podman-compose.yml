@@ -84,6 +84,22 @@ services:
       # Beschreibbar: step erneuert hier Serverzertifikat und Schluessel,
       # nginx liest sie. Das Root-Dateisystem bleibt schreibgeschuetzt.
       - nginx_certs:/etc/nginx/tls
+      # Metrik-Loop fuer Restlaufzeit und Renewal-Zustand des Leafs. Das
+      # Skript laeuft im Container, weil nur dort Zertifikat, step-CLI und
+      # Renewal-Daemon zusammenkommen (siehe command unten).
+      - ./scripts/leaf-renewal-metrics.sh:/usr/local/bin/leaf-renewal-metrics.sh:ro,Z
+    # Der Entrypoint endet mit `exec "$@"`. Statt des Image-CMD
+    # (nginx -g "daemon off;") startet dieser Wrapper zuerst den Metrik-Loop
+    # (StatsD an den Collector, Receiver `statsd` in
+    # services/otel/otel-collector-config.yaml) und danach nginx im
+    # Vordergrund. Faellt der Loop aus, laeuft nginx weiter; der Fehler steht
+    # im Container-Log und die Metrik fehlt.
+    command:
+      - sh
+      - -c
+      - |
+        /usr/local/bin/leaf-renewal-metrics.sh &
+        exec nginx -g "daemon off;"
     networks:
       - edge_net
       - metrics_net

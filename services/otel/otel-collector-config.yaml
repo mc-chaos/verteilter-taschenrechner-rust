@@ -53,6 +53,16 @@ receivers:
     endpoint: http://webui:8080/nginx_status
     collection_interval: 30s
 
+  # StatsD fuer die Leaf-Metriken der WebUI (scripts/leaf-renewal-metrics.sh):
+  # Restlaufzeit, Renewal-Ueberfaelligkeit und Zustand des Renewal-Daemons.
+  # StatsD kennt keine Authentifizierung; der UDP-Port liegt nur im internen
+  # metrics_net, dessen einzige Teilnehmer WebUI und Collector sind
+  # (podman-compose.yml). Der Collector teilt den Netz-Namespace des
+  # issuer-proxy und ist dort als otel-collector erreichbar.
+  statsd:
+    endpoint: 0.0.0.0:8125
+    aggregation_interval: 60s
+
 processors:
   memory_limiter:
     check_interval: 1s
@@ -155,6 +165,7 @@ service:
         - postgresql
         - redis
         - nginx
+        - statsd
         - spanmetrics
       processors:
         - memory_limiter
