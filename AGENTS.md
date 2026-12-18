@@ -362,11 +362,16 @@ Details: [docs/security.md](docs/security.md).
   `.github/copilot/` o. Ä. versionieren.
 - Lokale LLM-Konfiguration (`.claude/`, `.opencode/`) ist **nicht portabel**:
   Sie steht in `.gitignore` und bleibt auf dem jeweiligen Rechner.
-- **Ausnahmen in `.opencode/`:** `plugins/` und `commands/` sind portabel und
-  werden versioniert. Konfiguration, Caches und Backups bleiben ignoriert.
+- **Ausnahmen in `.opencode/`:** Versioniert werden die portablen Teile
+  `plugins/` und `commands/` sowie die projektlokale
+  oh-my-opencode-Konfiguration `.opencode/oh-my-opencode-slim.json`, der
+  Orchestrator-Prompt-Anhang
+  `.opencode/oh-my-opencode-slim/orchestrator_append.md` und
+  `.opencode/omoslim-free-model-config/`, soweit vorhanden (die Freigaben
+  stehen in `.gitignore`). Caches und Backups bleiben ignoriert.
 - Versioniert werden nur portable Dateien: `AGENTS.md`, der schlanke
-  Claude-Einstieg `CLAUDE.md`, `.agents/` sowie `.opencode/plugins/` und
-  `.opencode/commands/`.
+  Claude-Einstieg `CLAUDE.md`, `.agents/` sowie die genannten Ausnahmen
+  unter `.opencode/`.
 - Die OpenCode-Konfiguration des Projekts liegt in `opencode.jsonc` im
   Wurzelverzeichnis und wird versioniert. Sie enthält keine Zugangsdaten.
   Details: [docs/lsp.md](docs/lsp.md).
