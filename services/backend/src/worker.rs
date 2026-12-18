@@ -4,8 +4,9 @@
 //! und veröffentlicht erst nach erfolgreichem Commit das Ergebnis
 //! (`docs/SPECS.md` Abschnitt 5). Die gleichzeitige Ausführung ist durch ein
 //! Semaphore begrenzt; die Anzahl angenommener, noch laufender Tasks durch das
-//! Pending-Limit. `shutdown` wartet, bis alle laufenden Tasks abgeschlossen
-//! sind.
+//! Pending-Limit. `shutdown` wartet höchstens eine Frist darauf, dass alle
+//! laufenden Tasks abgeschlossen sind, und meldet andernfalls, wie viele noch
+//! laufen.
 
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,6 +25,9 @@ use crate::telemetry::{self, CalculationStatus, ComputeSpan};
 
 /// Standard-Wartefenster auf ein Ergebnis (docs/SPECS.md §5: 5000 ms).
 pub const DEFAULT_RESULT_WAIT: Duration = Duration::from_millis(5000);
+
+/// Standard-Deadline, die [`Worker::shutdown`] auf laufende Tasks wartet.
+pub const DEFAULT_SHUTDOWN_DEADLINE: Duration = Duration::from_secs(30);
 
 /// Grenzen für Worker-Parallelität und Pending-Limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +65,15 @@ impl fmt::Display for SubmitError {
 }
 
 impl std::error::Error for SubmitError {}
+
+/// Ergebnis eines [`Worker::shutdown_with_deadline`]-Aufrufs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShutdownReport {
+    /// `true`, wenn alle laufenden Tasks innerhalb der Frist abgeschlossen wurden.
+    pub completed: bool,
+    /// Bei Ablauf der Frist noch laufende Tasks (belegte Concurrency-Permits).
+    pub running_tasks: usize,
+}
 
 /// Fehler bei der Verarbeitung eines bereits angenommenen Auftrags.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,15 +335,45 @@ impl Worker {
         }
     }
 
-    /// Wartet, bis alle laufenden Tasks abgeschlossen sind.
+    /// Wartet höchstens die Standard-Deadline, bis alle laufenden Tasks
+    /// abgeschlossen sind.
+    ///
+    /// Delegiert an [`shutdown_with_deadline`](Self::shutdown_with_deadline)
+    /// mit [`DEFAULT_SHUTDOWN_DEADLINE`].
+    pub async fn shutdown(&self) {
+        self.shutdown_with_deadline(DEFAULT_SHUTDOWN_DEADLINE).await;
+    }
+
+    /// Wartet höchstens `deadline`, bis alle laufenden Tasks abgeschlossen sind.
     ///
     /// Erwirbt sämtliche Concurrency-Permits; das gelingt erst, wenn kein
-    /// `process_one`-Aufruf mehr ein Permit hält.
-    pub async fn shutdown(&self) {
-        let _permits = self
+    /// `process_one`-Aufruf mehr ein Permit hält. Läuft die Frist ab, kehrt die
+    /// Methode zurück, ohne ein Permit zurückzuhalten, und meldet die noch
+    /// laufenden Tasks.
+    pub async fn shutdown_with_deadline(&self, deadline: Duration) -> ShutdownReport {
+        let permits = self
             .semaphore
-            .acquire_many(self.limits.max_concurrency as u32)
-            .await;
+            .acquire_many(self.limits.max_concurrency as u32);
+        match tokio::time::timeout(deadline, permits).await {
+            Ok(Ok(permits)) => {
+                drop(permits);
+                ShutdownReport {
+                    completed: true,
+                    running_tasks: 0,
+                }
+            }
+            Ok(Err(_)) | Err(_) => ShutdownReport {
+                completed: false,
+                running_tasks: self.running_tasks(),
+            },
+        }
+    }
+
+    /// Anzahl der aktuell belegten Concurrency-Permits.
+    fn running_tasks(&self) -> usize {
+        self.limits
+            .max_concurrency
+            .saturating_sub(self.semaphore.available_permits())
     }
 
     /// Anzahl der aktuell reservierten Pending-Plätze.
