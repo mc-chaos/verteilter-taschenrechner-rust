@@ -8,6 +8,7 @@ pub mod otel;
 pub mod otlp;
 pub mod percentile;
 pub mod soap;
+pub mod telemetry;
 
 pub use decimal::Decimal;
 pub use error::CalcError;

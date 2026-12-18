@@ -8,13 +8,15 @@
 //! Die Aufzeichnung ist Mutex-geschützt, weil mehrere Worker-Tasks
 //! gleichzeitig schreiben.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use calc_core::otel::TraceParent;
 use calc_core::otlp::{self, LogSeverity};
-use calc_core::percentile;
+use calc_core::telemetry::{Histogram, RingBuffer};
+
+pub use calc_core::telemetry::HistogramSnapshot;
 
 /// Name des Backend-Zählers (`docs/SPECS.md` §7).
 pub const CALCULATIONS_METRIC: &str = "calculator.backend.calculations";
@@ -74,36 +76,6 @@ impl CalculationStatus {
     }
 }
 
-/// Momentaufnahme eines Histogramms in Millisekunden.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HistogramSnapshot {
-    /// Anzahl aufgezeichneter Werte.
-    pub count: u64,
-    /// Summe aller Werte.
-    pub sum_ms: f64,
-    /// Kleinster Wert.
-    pub min_ms: f64,
-    /// Größter Wert.
-    pub max_ms: f64,
-    /// Zählungen je Bucket: Index `i` zählt die Werte bis zur Grenze `i` der
-    /// Bucket-Definition, der letzte Eintrag die Werte darüber.
-    pub buckets: Vec<u64>,
-}
-
-impl HistogramSnapshot {
-    /// Schätzt ein Perzentil aus den Bucket-Zählungen (lineare Interpolation
-    /// innerhalb des getroffenen Buckets); ohne Werte `None`.
-    pub fn percentile(&self, boundaries: &[f64], quantile: f64) -> Option<f64> {
-        percentile::percentile(
-            boundaries,
-            &self.buckets,
-            self.min_ms,
-            self.max_ms,
-            quantile,
-        )
-    }
-}
-
 /// Maximale Anzahl aufbewahrter Spans je Signal.
 ///
 /// Der Puffer ist begrenzt, damit ein Dienst ohne Abnehmer von
@@ -135,69 +107,8 @@ pub struct TelemetrySnapshot {
     pub dropped_spans: u64,
 }
 
-#[derive(Debug, Clone, Default)]
-struct Histogram {
-    count: u64,
-    sum_ms: f64,
-    min_ms: f64,
-    max_ms: f64,
-    bucket_counts: Vec<u64>,
-}
-
-impl Histogram {
-    fn record(&mut self, value_ms: f64, boundaries: &[f64]) {
-        if self.count == 0 {
-            self.min_ms = value_ms;
-            self.max_ms = value_ms;
-        } else {
-            self.min_ms = self.min_ms.min(value_ms);
-            self.max_ms = self.max_ms.max(value_ms);
-        }
-        self.count += 1;
-        self.sum_ms += value_ms;
-
-        let needed = boundaries.len() + 1;
-        if self.bucket_counts.len() < needed {
-            self.bucket_counts.resize(needed, 0);
-        }
-        let index = boundaries
-            .iter()
-            .position(|&boundary| value_ms <= boundary)
-            .unwrap_or(boundaries.len());
-        self.bucket_counts[index] += 1;
-    }
-
-    fn snapshot(&self) -> HistogramSnapshot {
-        HistogramSnapshot {
-            count: self.count,
-            sum_ms: self.sum_ms,
-            min_ms: self.min_ms,
-            max_ms: self.max_ms,
-            buckets: self.bucket_counts.clone(),
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-struct SpanBuffer {
-    spans: VecDeque<SpanRecord>,
-    dropped: u64,
-}
-
-impl SpanBuffer {
-    /// Nimmt einen Span auf; bei voller Kapazität fällt der älteste heraus.
-    fn push(&mut self, span: SpanRecord) {
-        if self.spans.len() == SPAN_BUFFER_CAPACITY {
-            self.spans.pop_front();
-            self.dropped += 1;
-        }
-        self.spans.push_back(span);
-    }
-
-    fn snapshot(&self) -> (Vec<SpanRecord>, u64) {
-        (self.spans.iter().cloned().collect(), self.dropped)
-    }
-}
+/// Begrenzter Span-Puffer dieses Dienstes.
+type SpanBuffer = RingBuffer<SpanRecord, SPAN_BUFFER_CAPACITY>;
 
 #[derive(Debug, Default)]
 struct TelemetryState {
