@@ -155,6 +155,14 @@ Vorschlaege (Abschnitt 3); die Werte stehen nur in
   (`pg_otel`) und die Monitor-Rolle; das Schema der
   Tabelle `calculations` kommt aus den Migrationen
   (Abschnitt 11.1).
+- `scripts/stack-up.sh` exportiert vor dem Migrationslauf
+  `PGOPTIONS="-c app.admin_sub=<sub>"`, sobald ein Admin-Sub bekannt ist
+  (aus `ADMIN_SUB` oder ueber die Rauthy-Admin-API ermittelt); der Dienst
+  `migrate` in `podman-compose.yml` reicht `${PGOPTIONS:-}` durch.
+- Die V2-Migration liest `app.admin_sub` fuer den Backfill herrenloser
+  Alt-Eintraege; ohne Wert und mit Alt-Eintraegen bricht sie mit einer
+  eindeutigen deutschen Meldung ab (kein stiller Fallback). Auf einem
+  leeren Volume ist der Wert nicht noetig.
 
 ### 2.7 `depends_on` und Healthchecks
 
