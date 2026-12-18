@@ -373,6 +373,8 @@ services:
     # an Rauthy weiter; Netzwerke und DNS-Aliase liegen beim Proxy.
     network_mode: "service:issuer-proxy"
     read_only: true
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:
