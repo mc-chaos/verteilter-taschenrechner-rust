@@ -2,6 +2,9 @@
 
 use std::fmt;
 
+/// Kanonische Meldung für eine Division durch Null.
+pub const DIVISION_BY_ZERO_MESSAGE: &str = "Null ist als Divisor nicht erlaubt.";
+
 /// Fehler der Dezimalarithmetik und Operandenvalidierung.
 ///
 /// Der Vertrag garantiert `Display` (deutsche Meldung), nicht `Debug`.
@@ -28,7 +31,7 @@ pub enum CalcError {
 impl fmt::Display for CalcError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CalcError::DivisionByZero => f.write_str("Null ist als Divisor nicht erlaubt."),
+            CalcError::DivisionByZero => f.write_str(DIVISION_BY_ZERO_MESSAGE),
             CalcError::InvalidNumber => f.write_str("Der Operand ist keine gültige Dezimalzahl."),
             CalcError::BoolOperand => {
                 f.write_str("Boolesche Werte sind als Operanden nicht erlaubt.")

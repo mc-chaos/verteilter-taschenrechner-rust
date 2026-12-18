@@ -8,9 +8,8 @@ import {
   withInteractionSpan,
 } from "/otel-browser.js";
 
-const { validateOperands } = globalThis.CalculatorValidation;
+const { validateOperands, ZERO_DIVISOR_MESSAGE } = globalThis.CalculatorValidation;
 
-const ZERO_DIVISOR_MESSAGE = "Null ist als Divisor nicht erlaubt.";
 const INVALID_HISTORY_MESSAGE = "Ungültige Antwort beim Laden der Berechnungen.";
 const HISTORY_UNAVAILABLE_MESSAGE = "Berechnungen sind momentan nicht verfügbar.";
 const HISTORY_ERROR_MESSAGE = "Die letzten Berechnungen konnten nicht geladen werden.";

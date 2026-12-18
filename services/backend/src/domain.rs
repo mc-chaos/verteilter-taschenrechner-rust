@@ -37,7 +37,7 @@ impl ValidatedCalculation {
         let operand_b = Decimal::parse_operand(calc_core::Operand::Text(&request.operand_b))?;
         let operator = Operator::parse(&request.operator)?;
 
-        if matches!(operator, Operator::Div) && is_zero(&operand_b) {
+        if matches!(operator, Operator::Div) && operand_b.is_zero() {
             return Err(CalcError::DivisionByZero);
         }
 
@@ -79,12 +79,4 @@ impl ValidatedCalculation {
     pub fn operand_b(&self) -> &Decimal {
         &self.operand_b
     }
-}
-
-/// Prüft, ob eine Dezimalzahl den Wert Null (auch negative Null) hat.
-///
-/// Die kanonische Festkommadarstellung normalisiert jede Null-Variante
-/// (`0`, `0.0`, `-0`, …) zu `"0"`.
-fn is_zero(value: &Decimal) -> bool {
-    value.to_canonical_string() == "0"
 }

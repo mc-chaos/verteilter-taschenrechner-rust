@@ -12,6 +12,6 @@ pub mod soap;
 pub mod telemetry;
 
 pub use decimal::Decimal;
-pub use error::CalcError;
+pub use error::{CalcError, DIVISION_BY_ZERO_MESSAGE};
 pub use operand::Operand;
 pub use operator::Operator;

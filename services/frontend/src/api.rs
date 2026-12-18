@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use calc_core::otel::{SpanLink, TraceParent};
 use calc_core::soap::SubmitCalculationRequest;
-use calc_core::{CalcError, Decimal, Operand};
+use calc_core::{CalcError, Decimal, Operand, DIVISION_BY_ZERO_MESSAGE};
 
 use crate::auth::{require_session, validate_backend_token, AuthState, Authenticated};
 use crate::otel::OtelGateway;
@@ -32,7 +32,6 @@ const SOAP_UNBOUND_DETAIL: &str = "SOAP-Client ist noch nicht bereit.";
 const READER_UNBOUND_DETAIL: &str = "Redis-Reader ist noch nicht bereit.";
 const HISTORY_UNBOUND_DETAIL: &str = "Historien-Reader ist noch nicht bereit.";
 const OTEL_UNBOUND_DETAIL: &str = "OTel-Gateway ist noch nicht bereit.";
-const DIV_ZERO_DETAIL: &str = "Null ist als Divisor nicht erlaubt.";
 const SOAP_FAULT_PREFIX: &str = "Das Backend hat die Berechnung abgelehnt: ";
 const SOAP_TRANSPORT_PREFIX: &str = "Der SOAP-Aufruf an das Backend ist fehlgeschlagen: ";
 const BACKEND_ERROR_DETAIL: &str =
@@ -517,8 +516,8 @@ async fn calculate_inner(
         }
     };
 
-    if operator == "/" && operand_b.to_canonical_string() == "0" {
-        return detail_response(StatusCode::UNPROCESSABLE_ENTITY, DIV_ZERO_DETAIL);
+    if operator == "/" && operand_b.is_zero() {
+        return detail_response(StatusCode::UNPROCESSABLE_ENTITY, DIVISION_BY_ZERO_MESSAGE);
     }
 
     let Some(soap_client) = &state.soap_client else {
