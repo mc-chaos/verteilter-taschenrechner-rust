@@ -138,6 +138,24 @@ teardown() {
   rm -rf "$FAKE"
 }
 
+# TASK-76: OIDC_AUDIENCE_COLLECTOR ist ein :?-Pflichtwert im Compose-Stack und
+# steht in required_keys. Fehlt er in der Secrets-Datei, muss stack-up.sh vor
+# jedem Containerstart mit einer deutschen FEHLER-Meldung abbrechen - nicht
+# erst die Compose-Interpolation oder der Collector zur Laufzeit scheitern.
+@test "TASK-76: stack-up.sh bricht ab, wenn OIDC_AUDIENCE_COLLECTOR fehlt" {
+  sed -i '/^OIDC_AUDIENCE_COLLECTOR=/d' "$FAKE/config/local-secrets.conf"
+  run env -u PGPASSWORD -u OIDC_AUDIENCE_COLLECTOR PATH="$STUB_BIN:$PATH" \
+    bash "$FAKE/scripts/stack-up.sh" --timeout 1
+  [ "$status" -eq 1 ] \
+    || { fail "stack-up.sh endete mit $status statt 1: $output"; return 1; }
+  grep -qF 'FEHLER: OIDC_AUDIENCE_COLLECTOR ist in' <<<"$output" \
+    || { fail "stack-up.sh nennt OIDC_AUDIENCE_COLLECTOR nicht als fehlend: $output"; return 1; }
+  grep -qF "$FAKE/config/local-secrets.conf" <<<"$output" \
+    || { fail "FEHLER-Meldung nennt die Secrets-Datei nicht: $output"; return 1; }
+  ! grep -qF 'Stack ist bereit' <<<"$output" \
+    || { fail "stack-up.sh meldet den Stack trotz fehlender Audience als bereit"; return 1; }
+}
+
 @test "M6-T7: stack-up.sh bricht ab, wenn pg_otel oder die Monitor-Rolle in der DB fehlen" {
   run env -u PGPASSWORD PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/stack-up.sh" --timeout 1
   # Ohne DB-Pruefung meldet das Skript "Stack ist bereit" und endet mit 0.
