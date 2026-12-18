@@ -214,7 +214,16 @@ impl Worker {
             }
             Err(err) => {
                 telemetry::record_calculation(&operator, CalculationStatus::Error);
-                Err(ProcessError::new(err.to_string()))
+                match self
+                    .store
+                    .set_status(calc.calculation_id(), CompletionStatus::Error)
+                    .await
+                {
+                    Ok(()) => Err(ProcessError::new(err.to_string())),
+                    Err(status_err) => Err(ProcessError::new(format!(
+                        "{err}; Status konnte nicht auf error gesetzt werden: {status_err}"
+                    ))),
+                }
             }
         }
     }
