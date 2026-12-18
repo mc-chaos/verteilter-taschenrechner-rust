@@ -306,6 +306,16 @@ services:
       - ./services/db/roles:/roles:ro,Z
     networks:
       - core_net
+    # Schreibgeschuetztes Root-Dateisystem. Beschreibbar bleiben nur das
+    # Daten-Volume calc_pgdata und die beiden tmpfs-Pfade, die PostgreSQL
+    # wirklich braucht: /var/run/postgresql fuer den Unix-Socket (Einstiegs-
+    # punkt und Init-Hooks verbinden sich dort) und /tmp fuer Sortier- und
+    # Temp-Dateien. Nachgewiesen mit einem ephemeren Container (read_only,
+    # tmpfs, pg_isready: "accepting connections").
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
     # Kein cap_drop: Der root-Einstiegspunkt des postgres-Images braucht
     # CHOWN/SETUID/SETGID, um das Datenverzeichnis zu uebernehmen und auf den
     # postgres-Benutzer zu wechseln. docs/SPECS.md §6 fordert fuer die
