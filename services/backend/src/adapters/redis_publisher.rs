@@ -6,18 +6,19 @@
 //! transaktionalen Pipeline (docs/SPECS.md §5). Die Felder stammen aus den
 //! Stream-Feldverträgen `result_stream_fields`/`error_stream_fields`.
 //!
-//! Jede Publikation nutzt eine frische Verbindung aus der konfigurierten
-//! Redis-URL; redis-rs authentifiziert sie anhand der URL. Eine langlebige
-//! Verbindung könnte nach einem Redis-Neustart dauerhaft abgerissen bleiben.
-//! Ein fehlgeschlagener Versuch wird einmal mit einer weiteren frischen
-//! Verbindung wiederholt; der Stream behält `MAXLEN 1`, ein Wiederholen
-//! erzeugt also keinen doppelten Eintrag.
+//! Die Verbindung zur konfigurierten Redis-URL wird im Publisher gehalten
+//! und über Publikationen hinweg wiederverwendet; redis-rs authentifiziert
+//! sie anhand der URL. Reisst sie während einer Publikation ab, wird sie
+//! verworfen, genau einmal neu aufgebaut und die Publikation erneut
+//! versucht. Der Stream behält `MAXLEN 1`, ein Wiederholen erzeugt also
+//! keinen doppelten Eintrag.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use calc_core::redis_stream::{stream_key, STREAM_MAXLEN, STREAM_TTL_SECONDS};
 use redis::aio::MultiplexedConnection;
+use tokio::sync::Mutex;
 
 use crate::ports::{
     error_stream_fields, result_stream_fields, PublishError, PublishedResult, ResultPublisher,
@@ -33,6 +34,8 @@ static CONNECTION_LOGGED: AtomicBool = AtomicBool::new(false);
 /// Veröffentlicht Ergebnisse und Fehlerereignisse als Redis-Streams.
 pub struct RedisPublisher {
     client: redis::Client,
+    /// Wiederverwendete Verbindung; nach einem Abbruch wieder `None`.
+    connection: Mutex<Option<MultiplexedConnection>>,
 }
 
 impl RedisPublisher {
@@ -40,7 +43,10 @@ impl RedisPublisher {
     pub fn new(redis_url: &str) -> Result<Self, PublishError> {
         let client = redis::Client::open(redis_url)
             .map_err(|err| PublishError::new(format!("Ungültige Redis-URL: {err}")))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            connection: Mutex::new(None),
+        })
     }
 
     /// Baut eine frische Verbindung auf, authentifiziert sie explizit und
@@ -115,16 +121,40 @@ impl RedisPublisher {
         Ok(conn)
     }
 
+    /// Liefert die wiederverwendete Verbindung oder baut genau eine auf.
+    ///
+    /// Der Mutex hält den Aufbau zusammen: parallele Publikationen teilen
+    /// sich dieselbe Verbindung.
+    async fn connection(&self) -> Result<MultiplexedConnection, PublishError> {
+        let mut cached = self.connection.lock().await;
+        if let Some(conn) = cached.as_ref() {
+            return Ok(conn.clone());
+        }
+        let conn = self.connect().await?;
+        *cached = Some(conn.clone());
+        Ok(conn)
+    }
+
+    /// Verwirft die zwischengespeicherte Verbindung nach einem Abbruch,
+    /// damit der nächste Versuch genau einmal neu aufbaut.
+    async fn discard_connection(&self) {
+        *self.connection.lock().await = None;
+    }
+
     /// Schreibt `XADD` + `EXPIRE` als nicht-transaktionale Pipeline.
     ///
-    /// Jeder Versuch nutzt eine frische Verbindung. Der letzte Fehler wird
+    /// Ein fehlgeschlagener Versuch verwirft die Verbindung und wiederholt
+    /// die Publikation nach genau einem Neuaufbau. Der letzte Fehler wird
     /// nach erschöpften Versuchen unverändert gemeldet.
     async fn xadd(&self, key: &str, fields: &[(String, String)]) -> Result<(), PublishError> {
         let mut last_error = None;
         for _ in 0..PUBLISH_ATTEMPTS {
             match self.try_xadd(key, fields).await {
                 Ok(()) => return Ok(()),
-                Err(err) => last_error = Some(err),
+                Err(err) => {
+                    self.discard_connection().await;
+                    last_error = Some(err);
+                }
             }
         }
         Err(last_error.unwrap_or_else(|| {
@@ -132,9 +162,9 @@ impl RedisPublisher {
         }))
     }
 
-    /// Ein Publikationsversuch über eine frische Verbindung.
+    /// Ein Publikationsversuch über die wiederverwendete Verbindung.
     async fn try_xadd(&self, key: &str, fields: &[(String, String)]) -> Result<(), PublishError> {
-        let mut conn = self.connect().await?;
+        let mut conn = self.connection().await?;
         xadd_pipeline(key, fields)
             .query_async::<()>(&mut conn)
             .await
