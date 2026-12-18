@@ -7,6 +7,7 @@ mod operator;
 pub mod otel;
 pub mod otlp;
 pub mod percentile;
+pub mod redis_stream;
 pub mod soap;
 pub mod telemetry;
 

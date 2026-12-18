@@ -16,6 +16,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
+use calc_core::redis_stream::{stream_key, STREAM_MAXLEN, STREAM_TTL_SECONDS};
 use redis::aio::MultiplexedConnection;
 
 use crate::ports::{
@@ -187,17 +188,17 @@ fn xadd_pipeline(key: &str, fields: &[(String, String)]) -> redis::Pipeline {
     pipe.cmd("XADD")
         .arg(key)
         .arg("MAXLEN")
-        .arg("1")
+        .arg(STREAM_MAXLEN)
         .arg("*")
         .arg(fields);
-    pipe.cmd("EXPIRE").arg(key).arg(60);
+    pipe.cmd("EXPIRE").arg(key).arg(STREAM_TTL_SECONDS);
     pipe
 }
 
 #[async_trait]
 impl ResultPublisher for RedisPublisher {
     async fn publish_result(&self, entry: &PublishedResult) -> Result<(), PublishError> {
-        let key = result_key(&entry.calculation_id);
+        let key = stream_key(&entry.calculation_id);
         let fields = result_stream_fields(entry);
         self.xadd(&key, &fields).await
     }
@@ -207,13 +208,8 @@ impl ResultPublisher for RedisPublisher {
         calculation_id: &str,
         traceparent: Option<&str>,
     ) -> Result<(), PublishError> {
-        let key = result_key(calculation_id);
+        let key = stream_key(calculation_id);
         let fields = error_stream_fields(calculation_id, traceparent);
         self.xadd(&key, &fields).await
     }
-}
-
-/// Stream-Key eines Auftrags (`calc:result:<calculation_id>`, SPECS §5).
-fn result_key(calculation_id: &str) -> String {
-    format!("calc:result:{calculation_id}")
 }

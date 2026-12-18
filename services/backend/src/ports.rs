@@ -9,6 +9,7 @@
 use std::fmt;
 
 use async_trait::async_trait;
+use calc_core::redis_stream::{error_code, field, status};
 use calc_core::{Decimal, Operator};
 
 use crate::domain::ValidatedCalculation;
@@ -222,8 +223,8 @@ impl StreamErrorKind {
     /// `error_code` des Stream-Eintrags.
     fn error_code(self) -> &'static str {
         match self {
-            StreamErrorKind::Calculation => "INTERNAL_ERROR",
-            StreamErrorKind::Publication => "PUBLISH_ERROR",
+            StreamErrorKind::Calculation => error_code::INTERNAL,
+            StreamErrorKind::Publication => error_code::PUBLISH,
         }
     }
 
@@ -246,11 +247,11 @@ pub fn error_stream_fields_for(
 ) -> Vec<(String, String)> {
     let _ = calculation_id;
     vec![
-        ("status".to_string(), "error".to_string()),
-        ("error_code".to_string(), kind.error_code().to_string()),
-        ("detail".to_string(), kind.detail().to_string()),
+        (field::STATUS.to_string(), status::ERROR.to_string()),
+        (field::ERROR_CODE.to_string(), kind.error_code().to_string()),
+        (field::DETAIL.to_string(), kind.detail().to_string()),
         (
-            "traceparent".to_string(),
+            field::TRACEPARENT.to_string(),
             traceparent.unwrap_or("").to_string(),
         ),
     ]
@@ -271,15 +272,18 @@ pub fn error_stream_fields(
 /// leer, bleibt aber vorhanden.
 pub fn result_stream_fields(entry: &PublishedResult) -> Vec<(String, String)> {
     vec![
-        ("status".to_string(), "ok".to_string()),
-        ("calculation_id".to_string(), entry.calculation_id.clone()),
-        ("operand_a".to_string(), entry.operand_a.clone()),
-        ("operator".to_string(), entry.operator.clone()),
-        ("operand_b".to_string(), entry.operand_b.clone()),
-        ("result".to_string(), entry.result.clone()),
-        ("created_at".to_string(), entry.created_at.clone()),
+        (field::STATUS.to_string(), status::OK.to_string()),
         (
-            "traceparent".to_string(),
+            field::CALCULATION_ID.to_string(),
+            entry.calculation_id.clone(),
+        ),
+        (field::OPERAND_A.to_string(), entry.operand_a.clone()),
+        (field::OPERATOR.to_string(), entry.operator.clone()),
+        (field::OPERAND_B.to_string(), entry.operand_b.clone()),
+        (field::RESULT.to_string(), entry.result.clone()),
+        (field::CREATED_AT.to_string(), entry.created_at.clone()),
+        (
+            field::TRACEPARENT.to_string(),
             entry.traceparent.clone().unwrap_or_default(),
         ),
     ]
