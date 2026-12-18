@@ -158,8 +158,9 @@ Vereinigung der neuesten 10 Einträge je Nutzer, höchstens 30 Zeilen; diese
 Begrenzung gilt nur für die Anzeige, nicht für die Retention. Jeder Eintrag
 verwendet dieselbe Feldreihenfolge wie die Erfolgsantwort von
 `POST /api/calculate`. Die Daten kommen direkt aus PostgreSQL.
-Nicht explizit behandelte Datenbankfehler werden vom Framework behandelt; ein
-projektspezifisches Fehlerformat dafür ist nicht festgelegt.
+Bei Datenbankfehlern antwortet der Endpunkt mit `503` und
+`{"detail":"Der Verlauf ist derzeit nicht verfügbar."}` (Präzisiert gemäß
+Befund B-002 aus TASK-57.2.1).
 
 Wenn der Reader nicht gebunden ist, antwortet der Endpunkt mit `503` und
 `{"detail":"Historien-Reader ist noch nicht bereit."}`.
@@ -170,7 +171,13 @@ Der eigene Eintrag ist für den einreichenden Nutzer immer lesbar. Fremde
 Einträge mit Status `done` oder `error` sind nur für Nutzer mit Rolle
 `admin` lesbar; fremde Einträge mit Status `timeout` sind nie lesbar, auch
 nicht für `admin`. Jeder Fehlschlag antwortet einheitlich mit `404` und
-offenbart die Existenz des Eintrags nicht (Abschnitt 15, FR-06).
+offenbart die Existenz des Eintrags nicht (Abschnitt 15, FR-06). Ausnahme:
+Ist der Historien-Reader nicht gebunden oder die Datenbank nicht erreichbar,
+antwortet der Endpunkt mit `503` und den jeweiligen `detail`-Texten
+(`Historien-Reader ist noch nicht bereit.` beziehungsweise
+`Der Einzelabruf ist derzeit nicht verfügbar.`); die einheitliche `404`
+bleibt für Zugriffs- und Existenzfehlschläge verbindlich (Präzisiert gemäß
+Befund B-001 aus TASK-57.2.1).
 
 ### `GET /api/health`
 
@@ -200,13 +207,15 @@ Readiness-Status nicht.
 Das Frontend bietet `POST /otel/v1/traces`,
 `POST /otel/v1/metrics` und `POST /otel/v1/logs` an. Zulässige
 Content-Types sind `application/json` und `application/x-protobuf`; Parameter
-wie `charset` werden toleriert. Der unveränderte Body und Content-Type werden
-an den entsprechenden Collector-Endpunkt weitergereicht; der Collector-Status
-wird übernommen. Die Pfade verlangen eine Session: Anonyme Anfragen
-antworten `401` mit Bearer-Challenge, bevor der Handler läuft.
-Zusätzlich authentifiziert der Endpunkt seine Produzenten per OIDC
-(Abschnitt 15, FR-04); Telemetrie ohne gültiges Token wird still verworfen,
-die Berechnung läuft weiter.
+wie `charset` werden toleriert. Der unveränderte Body, Content-Type und
+Authorization-Header werden an den entsprechenden Collector-Endpunkt
+weitergereicht; der Collector-Status wird übernommen. Die Pfade verlangen
+eine Session: Anonyme Anfragen antworten `401` mit Bearer-Challenge, bevor
+der Handler läuft. Die OTLP-Receiver des Collectors authentifizieren ihre
+Produzenten per OIDC (Audience `otlp-collector`, Abschnitt 15, FR-04) und
+verwerfen ungültige Telemetrie, während die Berechnung weiterläuft. Nginx
+prüft das Token nicht selbst (Präzisiert gemäß Befund B-003 aus
+TASK-57.2.1).
 
 | Status | Bedingung | `detail` |
 |---|---|---|
@@ -797,8 +806,8 @@ Verbindliche Entscheidungen:
   Stream-Publikation ist nicht festgelegt.
 - Ein gesondertes SOAP-Antwortgrößenlimit ist nicht festgelegt.
 - Eine Coverage-Mindestschwelle ist nicht festgelegt.
-- Ein spezielles Fehlerformat für nicht abgefangene Datenbankfehler im
-  Verlauf ist nicht festgelegt.
+- Das Fehlerformat für Datenbankfehler im Verlauf ist in Abschnitt 3
+  festgelegt (Präzisiert gemäß Befund B-002 aus TASK-57.2.1).
 - Konkrete Rust-Testdateinamen und Playwright-Ausführung für den Rust-Stack
   sind nicht festgelegt.
 - Werkzeuge und Konfiguration für das Testen der Rust-Containerimages sind
@@ -857,10 +866,13 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
   erzwungen. Service-zu-Service-Aufrufe nutzen `client_credentials`
   mit je eigenem Client und eigener Audience.
 - **FR-04 – OTLP-Endpunkt:** Die Gateway-Pfade verlangen eine
-  Session (anonym `401` mit Bearer-Challenge vor dem Handler).
-  Der OTLP-Endpunkt authentifiziert seine Produzenten per OIDC.
-  Telemetrie ohne gültiges Token wird still verworfen; die
-  Berechnung läuft weiter.
+  Session (anonym `401` mit Bearer-Challenge vor dem Handler);
+  das Frontend reicht den Authorization-Header an den Collector
+  weiter. Die OTLP-Receiver des Collectors authentifizieren die
+  Produzenten per OIDC (Audience `otlp-collector`); ungültige
+  Telemetrie wird verworfen, die Berechnung läuft weiter. Nginx
+  prüft das Token nicht selbst. (Präzisiert gemäß Befund B-003 aus
+  TASK-57.2.1)
 - **FR-05 – TLS-Endpunkt und Health-Ausnahme:** Externer Endpunkt
   ist `https://localhost:8443` mit Leaf-Zertifikaten der
   `dev-step-ca` (SANs `localhost` und `webui`); nginx terminiert
