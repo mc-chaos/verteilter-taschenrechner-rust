@@ -11,7 +11,8 @@
 | `backend` | SOAP-1.1-Server, Token-Prüfung, Worker, Redis-Publisher | `8001` | `core_net`, `auth_net` |
 | `db` | PostgreSQL-Speicher der Berechnungen und Monitoring-Zugriff | `5432` | `core_net` |
 | `mq` | Redis Streams für Ergebnisse und Fehler | `6379` | `core_net` |
-| `otel-collector` | OTLP-Receiver mit OIDC-Auth, Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | `core_net`, `metrics_net`, `auth_net` |
+| `otel-collector` | OTLP-Receiver mit OIDC-Auth, Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | teilt die Netze des `issuer-proxy` (`network_mode`) |
+| `issuer-proxy` | TCP-Passthrough von `127.0.0.1:<WEBUI_PORT>` nach `rauthy:8443` ohne TLS-Terminierung; löst die OIDC-Discovery des Collectors auf | `<WEBUI_PORT>` (Loopback im gemeinsamen Netz-Namespace) | `core_net`, `metrics_net`, `auth_net` (DNS-Alias `otel-collector`) |
 | `oteltui` | Terminal-Ansicht für Traces, Metriken und Logs | `4317` | `core_net` |
 | `rauthy` | IdP (Login-Seite, OIDC, Rollen und Nutzer) | intern `8443` | `auth_net` |
 | `step-ca` | Dev-CA für TLS-Leafs und interne HTTPS-Strecken | intern `9000` | `auth_net` |
@@ -72,7 +73,12 @@ der vollständige SOAP-/WSDL-Vertrag sind in
   und `/login/oauth2/code/rauthy` an den BFF.
 - Intern SOAP: `POST /ws/calculator`, `GET /ws/calculator.wsdl`.
 - Browser-OTLP: POST-Routen `/otel/v1/traces`, `/otel/v1/metrics`,
-  `/otel/v1/logs`.
+  `/otel/v1/logs`. Nginx prüft das OTLP-Token nicht selbst, sondern reicht
+  den `Authorization`-Header an das Frontend-Gateway durch. Die Pfade sind
+  sessiongeschützt: anonym antwortet das Frontend mit `401` und einer
+  `Bearer`-Challenge. Die OTLP-Receiver des Collectors prüfen die
+  Produzenten-Tokens per OIDC (Audience `otlp-collector`); ungültige
+  Telemetrie wird verworfen, während die Berechnung weiterläuft.
 
 SOAP nutzt Namespace `urn:verteilter-taschenrechner:soap:v1`. XML wird nur
 mit parserseitiger Ablehnung von `DOCTYPE` und externen Entitäten verarbeitet.
@@ -148,3 +154,19 @@ Details zu Modulaufteilung und Startup-Verhalten sind unter
   Sequenzdiagramm mit Fehlerfällen.
 - [process-components.md](process-components.md) — Prozesse,
   Komponenten und Lebenszyklus im Betrieb.
+
+## Stand der Beschreibung
+
+Komponenten-Tabelle und OTLP-Kette sind gegen den bestätigten Ist-Stand
+abgeglichen (`podman-compose.yml`,
+`services/otel/otel-collector-config.yaml`,
+`services/webui/nginx.conf`). Auslösende Befunde der Validierung:
+
+- `issuer-proxy` fehlte in der Komponenten-Tabelle; Collector und Proxy
+  teilen den Netz-Namespace: `TASK-54.2.1`.
+- OTLP-Kette: `TASK-54.1.1` F-10 (Nginx prüft das OTLP-Token nicht selbst,
+  reicht `Authorization` nur durch) und `TASK-55.2.1` (OIDC-Auth der
+  OTLP-Receiver, Audience `otlp-collector`).
+- `WEBUI_PORT`: `TASK-51.1.1` F1. Der Container-Port ist fest `8443`; ein
+  lokal abweichender Host-Port (`config/local-secrets.conf`) ist
+  Konfiguration, keine Fehlbeschreibung.
