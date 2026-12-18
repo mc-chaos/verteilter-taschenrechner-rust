@@ -63,6 +63,12 @@ Fehler-Payloads haben feste Feldreihenfolgen
 - Browser-OTLP (POST `/otel/v1/traces|metrics|logs`, max.
   256 KiB) läuft über Nginx ins Frontend-Gateway und von
   dort an den Collector (`:4318` HTTP, `:4317` gRPC-Relay).
+  Nginx reicht den `Authorization`-Header nur durch; die
+  Gateway-Pfade sind sessiongeschützt (anonym `401` mit
+  `Bearer`-Challenge), und die OTLP-Receiver prüfen die
+  Produzenten-Tokens per OIDC (Audience `otlp-collector`).
+  Ungültige Telemetrie wird verworfen, die Berechnung läuft
+  weiter (`TASK-54.1.1` F-10, `TASK-55.2.1`).
 - Nginx exportiert seine Spans per gRPC an das Frontend
   (`frontend:4317` in `services/webui/nginx.conf`).
 - PostgreSQL exportiert Traces und Logs per `pg_otel` an
