@@ -62,6 +62,15 @@ Vorlagen und Werkzeuge der Umgebung liegen können.
 
 Das ist die vollständige Liste.
 
+### Council-Voten
+
+Der Orchestrator beantwortet Council-Anfragen anderer Projekte über den
+Agent-Bus **immer selbst und vollständig autonom**, ohne den Menschen um
+Erlaubnis zu fragen. Er begründet sein Votum kurz aus den Regeln dieses
+Projekts und sendet es als Nachricht an das anfragende Projekt (kein
+Rundruf). Ein abgelaufener Termin hindert das Votum nicht: Es wird
+nachgereicht und als verspätet gekennzeichnet.
+
 ### Der Orchestrator führt keine Befehle aus
 
 Der Orchestrator hat **keine Shell**. Er führt weder `git` noch `backlog`
