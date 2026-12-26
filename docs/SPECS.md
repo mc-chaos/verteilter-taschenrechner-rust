@@ -285,7 +285,7 @@ REST-Abbildung dieses Authentifizierungsfehlers ist nicht festgelegt.
 |---|---|---|
 | Validierungs- oder Strukturfehler | `INVALID_ARGUMENT` | Deutscher Validierungstext; REST `422` mit `Das Backend hat die Berechnung abgelehnt: {Text}` |
 | Worker nicht initialisiert | `UNAVAILABLE` | `Der Berechnungsdienst ist nicht initialisiert.`; REST `502` mit dem unveränderten SOAP-Fehlerpräfix |
-| Pending-Limit erreicht | `RESOURCE_EXHAUSTED` | `Der Berechnungsdienst ist ausgelastet; bitte spaeter erneut versuchen.`; REST `502` mit dem unveränderten SOAP-Fehlerpräfix |
+| Pending-Limit erreicht | `RESOURCE_EXHAUSTED` | `Der Berechnungsdienst ist ausgelastet; bitte später erneut versuchen.`; REST `502` mit dem unveränderten SOAP-Fehlerpräfix |
 | Transport- oder Deadline-Fehler | — | REST `502` mit `Der SOAP-Aufruf an das Backend ist fehlgeschlagen: {Fehlertext}` |
 
 Die nach außen sichtbaren REST-Statuscodes und Meldungstexte bleiben

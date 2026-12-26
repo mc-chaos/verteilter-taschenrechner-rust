@@ -117,6 +117,9 @@ Rauthy v0.38.3):
 
 ## Interner gRPC-Aufruf
 
+Bis zur Umstellung in `TASK-88` verwendet der Quellstand noch SOAP/XML. Dafür
+gilt weiterhin: Parser müssen `DOCTYPE` und externe Entitäten abweisen.
+
 Der Backend-Aufruf verwendet gRPC über HTTP/2 mit h2c im isolierten
 `core_net`; der Backend-Port `50051` ist nicht an den Host gebunden. Die
 gRPC-Nachrichtengröße ist auf 64 KiB begrenzt. Das Frontend sendet einen

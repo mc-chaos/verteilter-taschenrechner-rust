@@ -62,7 +62,7 @@ Die zweite Option wird gewählt:
   `Der Berechnungsdienst ist nicht initialisiert.`. Das Frontend antwortet
   nach außen mit REST `502` und dem bisherigen SOAP-Fehlerpräfix.
 - Ein erreichtes Pending-Limit ergibt `RESOURCE_EXHAUSTED` mit
-  `Der Berechnungsdienst ist ausgelastet; bitte spaeter erneut versuchen.`.
+  `Der Berechnungsdienst ist ausgelastet; bitte später erneut versuchen.`.
   Das Frontend antwortet nach außen mit REST `502` und dem bisherigen
   SOAP-Fehlerpräfix.
 - Transport- und Deadline-Fehler ergeben nach außen REST `502` mit
