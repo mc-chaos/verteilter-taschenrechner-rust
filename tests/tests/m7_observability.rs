@@ -73,7 +73,7 @@ impl HealthChecker for FakeHealth {
 
 fn empty_state() -> AppState {
     AppState {
-        soap_client: None,
+        backend_client: None,
         result_reader: None,
         history_reader: None,
         health: None,

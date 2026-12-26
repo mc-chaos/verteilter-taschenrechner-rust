@@ -26,6 +26,11 @@
 //! - `calc_backend::grpc::serve_grpc(listener, state)` bedient den bereits
 //!   gebundenen `tokio::net::TcpListener` mit h2c und dem 64-KiB-Limit; der
 //!   Fehlertyp ist frei, der Test spawnt den Server und ignoriert das Ergebnis.
+//! - TASK-88-Follow-up (TASK-87-Review Should-Fix #3): Zusätzlich existiert
+//!   `calc_backend::grpc::serve_grpc_with_shutdown(listener, state, shutdown)`
+//!   mit einem Shutdown-Future `impl Future<Output = ()> + Send + 'static`;
+//!   nach dessen Auflösung endet der Serve-Future graceful (laufende
+//!   Requests dürfen fertig werden), `serve_grpc` bleibt unverändert.
 //! - `Config` erhält `grpc_bind_addr` (Default `0.0.0.0:50051`, Override-Key
 //!   `grpc_bind_addr`); `bind_addr` bleibt der HTTP-Liveness-Port `8001`.
 //! - Eine Nachricht über 64 KiB wird mit einem Nicht-OK-gRPC-Status abgewiesen
@@ -66,7 +71,7 @@ use calc_backend::domain::ValidatedCalculation;
 use calc_backend::grpc::pb::{
     CalculatorServiceClient, SubmitCalculationRequest, SubmitCalculationResponse,
 };
-use calc_backend::grpc::{serve_grpc, GrpcState};
+use calc_backend::grpc::{serve_grpc, serve_grpc_with_shutdown, GrpcState};
 use calc_backend::ports::{
     CalculationStore, CompletionStatus, Owner, PublishError, PublishedResult, ResultPublisher,
     StoreError, StoredCalculation,
@@ -880,4 +885,60 @@ fn config_defaults_grpc_port_50051_and_health_http_port_8001() {
     overrides.insert("grpc_bind_addr".to_string(), "127.0.0.1:50099".to_string());
     let overridden = Config::from_map(&overrides).expect("gültiger Override");
     assert_eq!(overridden.grpc_bind_addr, "127.0.0.1:50099");
+}
+
+// ---------------------------------------------------------------------
+// TASK-88-Follow-up (TASK-87-Review Should-Fix #3): Graceful Shutdown
+// ---------------------------------------------------------------------
+
+/// Erwartete API (Prover-Entscheidung, im Testkopf dokumentiert):
+/// `calc_backend::grpc::serve_grpc_with_shutdown(listener, state, shutdown)`
+/// mit `shutdown: impl Future<Output = ()> + Send + 'static`; Rückgabe wie
+/// `serve_grpc` (`Result<(), tonic::transport::Error>`). `serve_grpc` bleibt
+/// unverändert bestehen.
+///
+/// Der Server nimmt vor dem Signal einen Auftrag an. Löst das Shutdown-
+/// Future aus, muss der Serve-Future innerhalb von 5 s mit `Ok(())` enden.
+/// Ohne graceful Shutdown läuft der Serve-Future endlos weiter — der
+/// Timeout macht genau das sichtbar (kein vakuöser Check).
+#[tokio::test(flavor = "multi_thread")]
+async fn serve_grpc_with_shutdown_ends_serving_after_signal() {
+    let (worker, _store, _publisher, order) = worker_with_fakes(WorkerLimits::default());
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("gRPC-Listener");
+    let addr = listener.local_addr().expect("lokale Adresse");
+    let state = GrpcState {
+        worker: Some(Arc::clone(&worker)),
+        validator: validator().await,
+    };
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        serve_grpc_with_shutdown(listener, state, async move {
+            let _ = shutdown_rx.await;
+        })
+        .await
+    });
+
+    // Vor dem Signal funktioniert der Server ganz normal.
+    let response = submit(
+        addr,
+        request("0.1", "+", "0.2"),
+        Some(&format!("Bearer {}", jwt(VALID))),
+    )
+    .await
+    .expect("gültige Anfrage vor dem Shutdown hätte angenommen werden müssen");
+    assert_eq!(response.status, "accepted");
+    wait_for_publish(&order).await;
+
+    shutdown_tx.send(()).expect("Shutdown-Signal muss sendbar sein");
+    let outcome = tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("Serve-Future muss nach dem Shutdown-Signal innerhalb von 5 s enden");
+    match outcome {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => panic!("graceful Shutdown endete mit Fehler: {err}"),
+        Err(join) => panic!("Server-Task ist abgestürzt: {join}"),
+    }
+    worker.shutdown().await;
 }
