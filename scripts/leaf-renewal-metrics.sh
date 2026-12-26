@@ -23,10 +23,13 @@
 # Runde keine Ablaufmetrik. Die Verfuegbarkeit der WebUI haengt nicht am Loop;
 # ein Fehler bleibt im Container-Log und als fehlende Metrik sichtbar.
 #
-# Alpine /bin/sh ist busybox ash und unterstuetzt pipefail; shellcheck bewertet
-# POSIX sh strenger als die tatsaechliche Shell.
-# shellcheck disable=SC3040
-set -euo pipefail
+# Kein `pipefail`: Das Skript laeuft sowohl im Alpine-Container (busybox ash)
+# als auch in den bats-Tests unter ubuntu-24.04, wo /bin/sh = dash ist und
+# `-o pipefail` ablehnt ("Illegal option -o pipefail"). Die Stellen, an denen
+# pipefail sonst griffe (Pipelines in $() sowie step/date-Aufrufe), sind durch
+# explizite Pruefungen (if !, || und case auf leere/nicht-numerische Werte)
+# abgesichert. `-eu` bleibt erhalten.
+set -eu
 
 TLS_CERT="${TLS_CERT:-/etc/nginx/tls/tls.crt}"
 STATSD_HOST="${STATSD_HOST:-otel-collector}"
