@@ -104,6 +104,41 @@ Ausnahmen und benannte Grenzen:
   Netztrennung bleibt Defense-in-Depth, die meisten
   internen Strecken bleiben Klartext-HTTP.
 
+## Restrisiken und Grenzen
+
+Die folgenden Grenzen sind im Bedrohungsmodell benannt; die
+Detailbegründung steht dort.
+
+- **OTLP-Kette:** `nginx` prüft OTLP-Tokens nicht selbst, sondern
+  reicht den `Authorization`-Header an Frontend und Collector durch
+  (`docs/threat-model.md:74-76`, `:204-206`). Die Gateway-Pfade
+  verlangen eine Session und antworten anonym mit `401`
+  (`docs/threat-model.md:88-90`). Die OTLP-Receiver des Collectors
+  verlangen per OIDC-Extension ein Token für die Audience
+  `otlp-collector` und verwerfen ungültige oder fehlende Tokens still;
+  die Berechnung läuft weiter (`docs/threat-model.md:122-129`).
+- **`metrics_net` vorgesehen, nicht erzwungen:** Das Netz ist für
+  `webui` und den Collector vorgesehen, aber der Collector bindet OTLP
+  (4317/4318), den Healthcheck (13133) und die Prometheus-Metriken
+  (8888) auf `0.0.0.0`; `/nginx_status` schützt Nginx nur per
+  `allow`/`deny` auf das Subnetz (`docs/threat-model.md:20-36`).
+- **Kein Rate-Limit an `/auth/v1/`:** Bei geleaktem
+  `otp_resend`-Code droht eine Mail-Flut, aber kein Account-Takeover
+  (`docs/threat-model.md:147-152`, `:207-212`).
+- **`admin`-Historie:** `admin`-Einträge bleiben ungetrimmt und können
+  unbegrenzt wachsen (`docs/threat-model.md:192-194`). Nach einem neuen
+  Rauthy-Volume ändert sich die `admin`-Sub; die Zuordnung herrenloser
+  Alt-Einträge ist erneut zu prüfen (`docs/threat-model.md:150-152`).
+- **Images und Zertifikate:** Es gibt keine Signaturprüfung der
+  Container-Images; das Restrisiko ist für den Referenzbetrieb benannt
+  und akzeptiert (`docs/threat-model.md:168-182`). Die Erneuerung des
+  `nginx`-Leafs braucht die Provisioner-Credentials zur Laufzeit; läuft
+  sie nicht, laufen die Leaf-Zertifikate nach etwa 24 h ab
+  (`docs/threat-model.md:158-161`).
+- **`issuer-proxy`:** Die OIDC-Discovery des Collectors läuft über den
+  `issuer-proxy` gegen die `step-ca`-Root
+  (`docs/threat-model.md:125-128`).
+
 ## Secrets und Logs
 
 Versioniert ist nur `config/env-template` mit Platzhaltern.

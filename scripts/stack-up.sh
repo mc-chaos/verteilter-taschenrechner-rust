@@ -208,6 +208,8 @@ init_local_secrets() {
     OTEL_MONITOR_USER
     OTEL_MONITOR_PASSWORD
     REDIS_PASSWORD
+    REDIS_PASSWORD_FRONTEND
+    REDIS_PASSWORD_BACKEND
     OIDC_ISSUER
     RAUTHY_PUB_URL
     RAUTHY_INTERNAL_URL
@@ -260,6 +262,8 @@ init_local_secrets() {
   secret_values[OTEL_MONITOR_USER]="otel_monitor"
   secret_values[OTEL_MONITOR_PASSWORD]="$(random_hex)"
   secret_values[REDIS_PASSWORD]="$(random_hex)"
+  secret_values[REDIS_PASSWORD_FRONTEND]="$(random_hex)"
+  secret_values[REDIS_PASSWORD_BACKEND]="$(random_hex)"
   secret_values[OIDC_ISSUER]="${oidc_issuer}"
   # Rauthy 0.38 erwartet server.pub_url ohne Schema (host:port) und baut den
   # Issuer selbst; WEBUI_PORT bleibt der einzige Port, der sich aendert.
@@ -479,6 +483,27 @@ migrate_user_passwords() {
   persist_secret_values replacements
 }
 
+# Getrennte Redis-ACL-Nutzer brauchen eigene Passwoerter. Fehlen sie in einer
+# bestehenden config/local-secrets.conf, werden sie einmalig erzeugt, exportiert
+# und dauerhaft abgelegt; der Stack startet danach mit denselben Werten.
+migrate_redis_acl_passwords() {
+  local -a keys=(REDIS_PASSWORD_FRONTEND REDIS_PASSWORD_BACKEND)
+  local key value
+  local -a changed=()
+  declare -A replacements=()
+  for key in "${keys[@]}"; do
+    value="${!key:-}"
+    [[ -n "${value}" ]] && continue
+    replacements[${key}]="$(random_hex)"
+    printf -v "${key}" '%s' "${replacements[${key}]}"
+    export "${key?}"
+    changed+=("${key}")
+  done
+  ((${#changed[@]})) || return 0
+  printf 'WARNUNG: %s fehlten und werden neu erzeugt.\n' "${changed[*]}" >&2
+  persist_secret_values replacements
+}
+
 # Haelt den einmal ermittelten Admin-Sub dauerhaft in der gemeinsamen
 # Secrets-Datei fest, damit spaetere Starts die Admin-API nicht erneut
 # brauchen. Die Datei bleibt 0600; der Wert wird nie ausgegeben.
@@ -527,6 +552,7 @@ fi
 load_secrets
 migrate_client_secrets
 migrate_user_passwords
+migrate_redis_acl_passwords
 
 # Migration und Ableitung des Bootstrap-API-Keys. Rauthy 0.38.3 erwartet
 # `Authorization: API-Key <name>$<secret>` und fuer den Start
@@ -626,6 +652,8 @@ required_keys=(
   OTEL_MONITOR_USER
   OTEL_MONITOR_PASSWORD
   REDIS_PASSWORD
+  REDIS_PASSWORD_FRONTEND
+  REDIS_PASSWORD_BACKEND
   OIDC_ISSUER
   OIDC_AUDIENCE_FRONTEND
   OIDC_AUDIENCE_BACKEND

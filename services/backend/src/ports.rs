@@ -9,6 +9,7 @@
 use std::fmt;
 
 use async_trait::async_trait;
+use calc_core::redis_stream::{error_code, field, status};
 use calc_core::{Decimal, Operator};
 
 use crate::domain::ValidatedCalculation;
@@ -198,27 +199,71 @@ pub trait ResultPublisher: Send + Sync {
     ) -> Result<(), PublishError>;
 }
 
-/// Fehler-Detailzeile des Fehlerereignisses (SPECS §5, fix, ohne rohen
+/// Fehler-Detailzeile des Rechenfehlers (SPECS §5, fix, ohne rohen
 /// Store-Fehlertext).
 const ERROR_DETAIL: &str = "Berechnung fehlgeschlagen";
 
+/// Fehler-Detailzeile des Publikationsfehlers (SPECS §5, fix).
+const PUBLISH_ERROR_DETAIL: &str = "Veröffentlichung fehlgeschlagen";
+
+/// Art eines Fehlerereignisses im Ergebnis-Stream.
+///
+/// Rechen- und Publikationsfehler tragen einen eigenen `error_code`, damit
+/// das Frontend sie unterscheiden kann, ohne die SPECS-§5-Feldreihenfolge zu
+/// ändern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamErrorKind {
+    /// Die Berechnung oder ihre Speicherung ist fehlgeschlagen.
+    Calculation,
+    /// Das Ergebnis konnte nicht veröffentlicht werden.
+    Publication,
+}
+
+impl StreamErrorKind {
+    /// `error_code` des Stream-Eintrags.
+    fn error_code(self) -> &'static str {
+        match self {
+            StreamErrorKind::Calculation => error_code::INTERNAL,
+            StreamErrorKind::Publication => error_code::PUBLISH,
+        }
+    }
+
+    /// Detailzeile des Stream-Eintrags.
+    fn detail(self) -> &'static str {
+        match self {
+            StreamErrorKind::Calculation => ERROR_DETAIL,
+            StreamErrorKind::Publication => PUBLISH_ERROR_DETAIL,
+        }
+    }
+}
+
 /// Stream-Felder eines Fehlerereignisses in exakter SPECS-§5-Reihenfolge:
-/// `status=error`, `error_code=INTERNAL_ERROR`, `detail`, `traceparent`.
+/// `status=error`, `error_code`, `detail`, `traceparent`.
 /// `calculation_id` dient dem Aufrufer als Stream-Key und ist kein Feld.
-pub fn error_stream_fields(
+pub fn error_stream_fields_for(
+    kind: StreamErrorKind,
     calculation_id: &str,
     traceparent: Option<&str>,
 ) -> Vec<(String, String)> {
     let _ = calculation_id;
     vec![
-        ("status".to_string(), "error".to_string()),
-        ("error_code".to_string(), "INTERNAL_ERROR".to_string()),
-        ("detail".to_string(), ERROR_DETAIL.to_string()),
+        (field::STATUS.to_string(), status::ERROR.to_string()),
+        (field::ERROR_CODE.to_string(), kind.error_code().to_string()),
+        (field::DETAIL.to_string(), kind.detail().to_string()),
         (
-            "traceparent".to_string(),
+            field::TRACEPARENT.to_string(),
             traceparent.unwrap_or("").to_string(),
         ),
     ]
+}
+
+/// Stream-Felder eines Rechenfehlers in exakter SPECS-§5-Reihenfolge:
+/// `status=error`, `error_code=INTERNAL_ERROR`, `detail`, `traceparent`.
+pub fn error_stream_fields(
+    calculation_id: &str,
+    traceparent: Option<&str>,
+) -> Vec<(String, String)> {
+    error_stream_fields_for(StreamErrorKind::Calculation, calculation_id, traceparent)
 }
 
 /// Stream-Felder eines Erfolgsergebnisses in exakter SPECS-§5-Reihenfolge:
@@ -227,15 +272,18 @@ pub fn error_stream_fields(
 /// leer, bleibt aber vorhanden.
 pub fn result_stream_fields(entry: &PublishedResult) -> Vec<(String, String)> {
     vec![
-        ("status".to_string(), "ok".to_string()),
-        ("calculation_id".to_string(), entry.calculation_id.clone()),
-        ("operand_a".to_string(), entry.operand_a.clone()),
-        ("operator".to_string(), entry.operator.clone()),
-        ("operand_b".to_string(), entry.operand_b.clone()),
-        ("result".to_string(), entry.result.clone()),
-        ("created_at".to_string(), entry.created_at.clone()),
+        (field::STATUS.to_string(), status::OK.to_string()),
         (
-            "traceparent".to_string(),
+            field::CALCULATION_ID.to_string(),
+            entry.calculation_id.clone(),
+        ),
+        (field::OPERAND_A.to_string(), entry.operand_a.clone()),
+        (field::OPERATOR.to_string(), entry.operator.clone()),
+        (field::OPERAND_B.to_string(), entry.operand_b.clone()),
+        (field::RESULT.to_string(), entry.result.clone()),
+        (field::CREATED_AT.to_string(), entry.created_at.clone()),
+        (
+            field::TRACEPARENT.to_string(),
             entry.traceparent.clone().unwrap_or_default(),
         ),
     ]

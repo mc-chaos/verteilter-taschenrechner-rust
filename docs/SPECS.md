@@ -4,11 +4,11 @@
 
 Diese Spezifikation überträgt das freigegebene Design des Referenzprojekts
 Verteilter-Taschenrechner-Python in die verbindlichen Verträge dieses
-Rust-Projekts. Fachliche Quelle ist ausschließlich das Referenzprojekt;
-Implementierungsdetails und Laufzeitverhalten sind nur insoweit festgelegt, wie
-sie dort verifiziert sind. Bei Abweichungen zwischen dieser Spezifikation und
-einer Implementierung ist die Abweichung ein Befund, keine stillschweigende
-Änderung des Vertrags.
+Rust-Projekts. Fachlich wird ein verteilter Taschenrechner für authentifizierte
+Nutzer (Rollen `admin` und `user`, Abschnitt 15) mit getrennten Containern
+für WebUI, Frontend, Backend, Datenbank und Nachrichtenvermittlung
+entwickelt. Durchgängige OpenTelemetry-Signale machen
+die Abläufe bis in die Infrastruktur beobachtbar.
 
 ## 1. Zweck, Umfang und Ziele
 
@@ -20,7 +20,7 @@ für WebUI, Frontend, Backend, Datenbank und Nachrichtenvermittlung
 entwickelt. Durchgängige OpenTelemetry-Signale machen
 die Abläufe bis in die Infrastruktur beobachtbar.
 
-Ziele:
+ Ziele:
 
 - Alle Dateien, Caches, temporären Daten und Worktrees bleiben unter der
   Git-Wurzel. Kein Projektablauf verwendet System-Temp oder Verzeichnisse
@@ -31,7 +31,7 @@ Ziele:
   enthält ausschließlich WebUI und Frontend; Backend, Datenbank, Redis,
   Collector und `otel-tui` sind nicht vom Host erreichbar.
 - Die WebUI zeigt Eingabe und aktuelles Ergebnis oben sowie je nach Rolle
-  die neuesten eigenen beziehungsweise — für `admin` — die neuesten
+  die neuesten eigenen respective — für `admin` — die neuesten
   Einträge je Nutzer mit Zeitstempel unten (Abschnitt 15).
 - Der Rechenpfad ist asynchron: REST/JSON zum Frontend, SOAP 1.1 zum Backend,
   PostgreSQL-Commit vor Redis-Stream und Ergebnisabholung durch das Frontend.
@@ -40,7 +40,7 @@ Ziele:
 - Dokumentation, Hooks, Tests, lokale Umgebung und Aufgabenverwaltung bleiben
   reproduzierbar und im lokalen Repository-Workflow prüfbar.
 
-Nicht-Ziele:
+ Nicht-Ziele:
 
 - Freitext-Formeln, Klammern oder Operator-Präzedenz. Eine Anfrage enthält
   genau zwei Operanden und einen Operator aus `+`, `-`, `*`, `/`.
@@ -158,19 +158,26 @@ Vereinigung der neuesten 10 Einträge je Nutzer, höchstens 30 Zeilen; diese
 Begrenzung gilt nur für die Anzeige, nicht für die Retention. Jeder Eintrag
 verwendet dieselbe Feldreihenfolge wie die Erfolgsantwort von
 `POST /api/calculate`. Die Daten kommen direkt aus PostgreSQL.
-Nicht explizit behandelte Datenbankfehler werden vom Framework behandelt; ein
-projektspezifisches Fehlerformat dafür ist nicht festgelegt.
+Bei Datenbankfehlern antwortet der Endpunkt mit `503` und
+`{"detail":"Der Verlauf ist derzeit nicht verfügbar."}` (Präzisiert gemäß
+Befund B-002 aus TASK-57.2.1).
 
 Wenn der Reader nicht gebunden ist, antwortet der Endpunkt mit `503` und
 `{"detail":"Historien-Reader ist noch nicht bereit."}`.
 
 ### `GET /api/results/{id}`
 
-Der eigene Eintrag ist für den einreichenden Nutzer immer lesbar. Fremde
+Eigener Eintrag ist für den einreichenden Nutzer immer lesbar. Fremde
 Einträge mit Status `done` oder `error` sind nur für Nutzer mit Rolle
 `admin` lesbar; fremde Einträge mit Status `timeout` sind nie lesbar, auch
 nicht für `admin`. Jeder Fehlschlag antwortet einheitlich mit `404` und
-offenbart die Existenz des Eintrags nicht (Abschnitt 15, FR-06).
+offenbart die Existenz des Eintrags nicht (Abschnitt 15, FR-06). Ausnahme:
+Ist der Historien-Reader nicht gebunden oder die Datenbank nicht erreichbar,
+antwortet der Endpunkt mit `503` und den jeweiligen `detail`-Texten
+(`Historien-Reader ist noch nicht bereit.` beziehungsweise
+`Der Einzelabruf ist derzeit nicht verfügbar.`); die einheitliche `404`
+bleibt für Zugriffs- und Existenzfehlschläge verbindlich (Präzisiert gemäß
+Befund B-001 aus TASK-57.2.1).
 
 ### `GET /api/health`
 
@@ -200,13 +207,15 @@ Readiness-Status nicht.
 Das Frontend bietet `POST /otel/v1/traces`,
 `POST /otel/v1/metrics` und `POST /otel/v1/logs` an. Zulässige
 Content-Types sind `application/json` und `application/x-protobuf`; Parameter
-wie `charset` werden toleriert. Der unveränderte Body und Content-Type werden
-an den entsprechenden Collector-Endpunkt weitergereicht; der Collector-Status
-wird übernommen. Die Pfade verlangen eine Session: Anonyme Anfragen
-antworten `401` mit Bearer-Challenge, bevor der Handler läuft.
-Zusätzlich authentifiziert der Endpunkt seine Produzenten per OIDC
-(Abschnitt 15, FR-04); Telemetrie ohne gültiges Token wird still verworfen,
-die Berechnung läuft weiter.
+wie `charset` werden toleriert. Der unveränderte Body, Content-Type und
+Authorization-Header werden an den entsprechenden Collector-Endpunkt
+weitergereicht; der Collector-Status wird übernommen. Die Pfade verlangen
+eine Session: Anonyme Anfragen antworten `401` mit Bearer-Challenge, bevor
+der Handler läuft. Die OTLP-Receiver des Collectors authentifizieren ihre
+Produzenten per OIDC (Audience `otlp-collector`, Abschnitt 15, FR-04) und
+verwerfen ungültige Telemetrie, während die Berechnung weiterläuft. Nginx
+prüft das Token nicht selbst (Präzisiert gemäß Befund B-003 aus
+TASK-57.2.1).
 
 | Status | Bedingung | `detail` |
 |---|---|---|
@@ -300,10 +309,10 @@ und `faultstring`.
 - UUID-Parsing und fachliche Validierung erfolgen nach strukturellem Parsing.
   Eingaben werden getrimmt; Dezimalwerte werden aus Text geparst.
 - Das Größenlimit für SOAP-Request-Bodys von 64 KiB wird im Domänenkern
-    `calc_core::soap` beim Parsen durchgesetzt. Requests über dem Limit erhalten
-    den beschriebenen Client-Fault. Das Backend darf sich auf diese
-    Durchsetzung verlassen oder den Request-Body zusätzlich auf 64 KiB
-    begrenzen.
+  `calc_core::soap` beim Parsen durchgesetzt. Requests über dem Limit erhalten
+  den beschriebenen Client-Fault. Das Backend darf sich auf diese
+  Durchsetzung verlassen oder den Request-Body zusätzlich auf 64 KiB
+  begrenzen.
 - Verifizierte Parser-/Strukturtexte für Client-Faults:
   diese Strukturfehler geben den folgenden Fault-Text zurück:
 
@@ -336,44 +345,14 @@ und `faultstring`.
 4. Erst nach erfolgreichem DB-Commit publiziert der Worker den Stream-Eintrag.
     So ist der Verlauf bereits lesbar, wenn das Frontend das Ergebnis erhalten
     hat.
-5. Frontend liest den Stream-Eintrag und gibt das Ergebnis zurück. Der
-    Verlauf wird unabhängig davon direkt aus PostgreSQL gelesen.
 
 Worker-Parallelität ist durch Semaphore begrenzt: Standard `16`, konfigurierbar
-über `WORKER_MAX_CONCURRENCY`. Angenommene, noch laufende Tasks sind auf
+über `WORKER_MAX_CONCURRENCY`. Angenommen, noch laufende Tasks sind auf
 `WORKER_MAX_PENDING` begrenzt, Standard `128`. Bei voller Warteschlange wird
 nicht angenommen, sondern HTTP `503` mit `soapenv:Server`-Fault zurückgegeben.
 Beim Shutdown wartet der Worker seine Tasks ab.
 
-### Redis-Streamvertrag
-
-- Key: `calc:result:<calculation_id>`; die UUID wird vor Verwendung validiert.
-- Erfolgspayload, Feldreihenfolge:
-  `status=ok`, `calculation_id`, `operand_a`, `operator`, `operand_b`,
-  `result`, `created_at`, `traceparent`.
-- Fehlerpayload, Feldreihenfolge:
-  `status=error`, `error_code=INTERNAL_ERROR`,
-  `detail=Berechnung fehlgeschlagen`, `traceparent`.
-- Schreiben erfolgt als `XADD <key> MAXLEN 1 *` mit exakter, nicht
-  approximativer Länge (`approximate=false`). `EXPIRE <key> 60` setzt die
-  Lebensdauer auf 60 Sekunden. Beide Befehle laufen in einer nicht-
-  transaktionalen Redis-Pipeline.
-- Frontend liest mit `XREAD COUNT 1 BLOCK 5000 STREAMS <key> 0-0`.
-  Der Redis-Pool hat mindestens 32 Verbindungen.
-- Frontend wartet maximal 5000 ms auf das Stream-Ergebnis. Kein Eintrag führt
-  zu HTTP `504`; ein Fehler-Event zu HTTP `502`; Redis-Ausfall beim Lesen zu
-  HTTP `502`.
-- SOAP-HTTP-Timeout Frontend zu Backend: Connect 1,0 s und Read 2,0 s.
-- Der Stream überträgt den Backend-`traceparent`; das Frontend erzeugt daraus
-  einen Span-Link für den Consume-Span.
-
-Falls Berechnung oder DB-Write nach der Annahme fehlschlägt, wird ein
-Fehler-Event publiziert und das Frontend antwortet `502 Bad Gateway`.
-Schlägt die Stream-Publikation selbst fehl, gibt es keinen bestätigten
-Ergebnisweg; ein zusätzlicher Retry- oder Wiederherstellungsvertrag ist nicht
-festgelegt.
-
-### PostgreSQL-Schema
+### PostgreSQL-Schema und Retention
 
 ```sql
 CREATE TABLE IF NOT EXISTS calculations (
@@ -403,9 +382,62 @@ Subjekt-Claim des einreichenden Nutzers sowie `status` mit den Werten
 Anzeige. Eine `users`-Tabelle gibt es nicht; der IdP ist die Quelle der
 Wahrheit für Konten und Rollen. Herrenlose Alt-Einträge ohne Eigentümer
 werden dem Nutzer `admin` zugeordnet; gelöscht oder verborgen wird nichts.
-Die Retention auf die neuesten 10 gilt nur für die Rolle `user`; Einträge
-von `admin` bleiben ungetrimmt. Wie ein Cleanup-Job ohne `sub` den
-Eigentümer ermittelt, legt das Feinkonzept fest (Abschnitt 13).
+
+**Retention policy:**
+
+- Für die Rolle `user` bleiben je Nutzer (`owner_sub`) nur die
+  neuesten 10 Zeilen in `calculations` gespeichert. Nach jedem Insert
+  löscht das Backend in derselben Transaktion vor dem Commit alle
+  älteren Zeilen dieses Eigentümers: Ranking nach
+  `created_at DESC, id DESC`, gelöscht wird `rn > 10`.
+- Das ist eine echte Löschung in PostgreSQL, keine reine
+  Anzeigegrenze. Der Löschlauf startet erst nach dem Advisory-Lock
+  `pg_advisory_xact_lock(hashtextextended(owner_sub, 0))`;
+  scheitert er, wird die Transaktion nicht committet.
+- Für die Rolle `admin` entfallen Advisory-Lock und Löschlauf
+  vollständig (`if !owner.is_admin` in
+  `services/backend/src/adapters/postgres_store.rs`). Admin-Einträge
+  bleiben ungetrimmt und wachsen unbegrenzt; ein Cleanup-Job
+  existiert derzeit nicht und reduziert sie nicht.
+- Die Anzeige in `GET /api/history` ist davon getrennt: `user` sieht
+  die neuesten 10 eigenen Einträge, `admin` die Union der neuesten 10
+  je Nutzer mit höchstens 30 Zeilen. Diese Grenzen löschen nichts.
+- Herrenlose Alt-Einträge erhalten den `sub` des Admin-Kontos
+  (Migration `V2`) und unterliegen damit ebenfalls nicht der
+  `user`-Retention.
+- Wie ein Cleanup-Job ohne `sub` den Eigentümer ermittelt und welcher
+  Schlüssel für den Advisory-Lock je `owner_sub` verbindlich gilt,
+  bleibt ein offenes Feinkonzept (siehe Abschnitt 13 und
+  fine-concept-auth.md §11.3); die Implementierung verwendet derzeit
+  `hashtextextended(owner_sub, 0)`.
+
+### Redis-Streamvertrag
+
+- Key: `calc:result:<calculation_id>`; die UUID wird vor Verwendung validiert.
+- Erfolgspayload, Feldreihenfolge:
+  `status=ok`, `calculation_id`, `operand_a`, `operator`, `operand_b`,
+  `result`, `created_at`, `traceparent`.
+- Fehlerpayload, Feldreihenfolge:
+  `status=error`, `error_code=INTERNAL_ERROR`,
+  `detail=Berechnung fehlgeschlagen`, `traceparent`.
+- Schreiben erfolgt als `XADD <key> MAXLEN 1 *` mit exakter, nicht
+  approximativer Länge (`approximate=false`). `EXPIRE <key> 60` setzt die
+  Lebensdauer auf 60 Sekunden. Beide Befehle laufen in einer nicht-
+  transaktionalen Redis-Pipeline.
+- Frontend liest mit `XREAD COUNT 1 BLOCK 5000 STREAMS <key> 0-0`.
+  Der Redis-Pool hat mindestens 32 Verbindungen.
+- Frontend wartet maximal 5000 ms auf das Stream-Ergebnis. Kein Eintrag führt
+  zu HTTP `504`; ein Fehler-Event zu HTTP `502`; Redis-Ausfall beim Lesen zu
+  HTTP `502`.
+- SOAP-HTTP-Timeout Frontend zu Backend: Connect 1,0 s und Read 2,0 s.
+- Der Stream überträgt den Backend-`traceparent`; das Frontend daraus
+  einen Span-Link für den Consume-Span.
+
+Falls Berechnung oder DB-Write nach der Annahme fehlschlägt, wird ein
+Fehler-Event publiziert und das Frontend antwortet `502 Bad Gateway`.
+Schlägt die Stream-Publikation selbst fehl, gibt es keinen bestätigten
+Ergebnisweg; ein zusätzlicher Retry- oder Wiederherstellungsvertrag ist nicht
+festgelegt.
 
 ## 6. Container-Topologie und Härtung
 
@@ -487,8 +519,8 @@ im `metrics_net` für den Nginx-Scrape):
 
 Collector-Konfiguration:
 
-- Receiver: OTLP/gRPC und OTLP/HTTP, PostgreSQL, Redis, Nginx
-  (`stub_status` über `metrics_net`), `spanmetrics`.
+- Receiver: OTLP/gRPC und OTLP/HTTP, PostgreSQL, Redis (`stub_status`
+  über `metrics_net`), `spanmetrics`.
 - Prozessoren: `memory_limiter` (Prüfintervall 1 s, Limit 128 MiB,
   Spike-Limit 32 MiB), `filter/drop_healthz`, `batch` (Timeout 5 s,
   Batchgröße 512).
@@ -565,10 +597,10 @@ hoch-kardinale Metrikdimension verwendet.
 Die Oberfläche ist horizontal geteilt:
 
 - Kopf mit Projekttitel und Hinweis auf zehn Nachkommastellen.
-- Oberes Panel „Neue Berechnung“ mit Eingaben für ersten und zweiten Wert,
-  Operatorauswahl `+`, `−`, `×`, `÷`, Button „Berechnen“ und
-  Ergebnisanzeige „Aktuelles Ergebnis“.
-- Unteres Panel „Letzte 10 Berechnungen“, neueste zuerst, mit Nummer,
+- Oberes Panel "Neue Berechnung" mit Eingaben für ersten und zweiten Wert,
+  Operatorauswahl `+`, `−`, `×`, `÷`, Button "Berechnen" und
+  Ergebnisanzeige "Aktuelles Ergebnis".
+- Unteres Panel "Letzte 10 Berechnungen", neueste zuerst, mit Nummer,
   Zeitpunkt, Rechnung und Ergebnis. Angezeigt wird je nach Rolle: `user`
   sieht die neuesten 10 eigenen Einträge; `admin` sieht die Union der
   neuesten 10 je Nutzer, höchstens 30 Zeilen (nur Anzeige, Abschnitt 3
@@ -577,7 +609,7 @@ Die Oberfläche ist horizontal geteilt:
   (Rauthy); die WebUI hat kein eigenes Login-Formular (FR-01).
 - Unter 820 px stapelt das Eingabeformular die Ergebnis-Konsole unter den
   Eingaben; auf schmalen Ansichten werden Tabellenüberschriften ausgeblendet
-  und die Historienzeile umgebrochen.
+  und die Historienseile umgebrochen.
 
 Zustände und Texte:
 
@@ -621,19 +653,19 @@ Zustände und Texte:
 - `server_tokens off`; Sicherheitsheader: `X-Content-Type-Options`,
   `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` und
   Content-Security-Policy gemäß Referenzkonfiguration.
-- Headerwerte: `nosniff`, `DENY`, `no-referrer`,
-  `camera=(), microphone=(), geolocation=()` sowie
-  die folgende Content-Security-Policy:
 
-  ```text
-  default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
-  ```
+Header-Werte: `nosniff`, `DENY`, `no-referrer`,
+`camera=(), microphone=(), geolocation=()` sowie
+die folgende Content-Security-Policy:
+
+```text
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+```
 
 - Diese Header (einschließlich CSP) werden je Location gesetzt,
   nicht auf Server-Ebene. Proxied Antworten unter `/auth/v1/`
   behalten die CSP von Rauthy; Nginx ergänzt dort nur die
   `Permissions-Policy`.
-
 - Statische Assets kommen nur aus dem WebUI-Image; nicht vorhandene Dateien
   erhalten `404`.
 - `/api/` wird an `frontend:8000/api/` weitergeleitet, mit Rate-Limit
@@ -728,7 +760,7 @@ Qualität, Hook-Hygiene und Secrets wie dort beschrieben.
 
 Die Rust-Abbildung der Tests muss ihre Ebene und ihren Vertragsumfang
 beibehalten. Dateinamen und Playwright-Ausführung sind in Abschnitt 13
-eingeordnet.
+einzugeordnet.
 
 ## 11. Rust-Stack
 
@@ -780,10 +812,6 @@ Verbindliche Entscheidungen:
   Task-Pflicht ohne Ausnahme.
 - Dokumentation, Fehlermeldungen und Kommunikation sind deutsch;
   Code-Bezeichner und Commit-Typen englisch.
-- Dateien, Caches, temporäre Daten und Worktrees bleiben unterhalb der
-  Git-Wurzel. Keine Secrets oder rohen IP-Adressen im Repository.
-- Schreibhoheit und Rollen stehen in [docs/workflow.md](workflow.md);
-  Aufgabe, Nachweis und Gate-Voten werden im Backlog geführt.
 
 ## 13. Nicht festgelegte Details
 
@@ -797,14 +825,16 @@ Verbindliche Entscheidungen:
   Stream-Publikation ist nicht festgelegt.
 - Ein gesondertes SOAP-Antwortgrößenlimit ist nicht festgelegt.
 - Eine Coverage-Mindestschwelle ist nicht festgelegt.
-- Ein spezielles Fehlerformat für nicht abgefangene Datenbankfehler im
-  Verlauf ist nicht festgelegt.
+- Das Fehlerformat für Datenbankfehler im Verlauf ist in Abschnitt 3
+  festgelegt (Präzisiert gemäß Befund B-002 aus TASK-57.2.1).
 - Konkrete Rust-Testdateinamen und Playwright-Ausführung für den Rust-Stack
   sind nicht festgelegt.
 - Werkzeuge und Konfiguration für das Testen der Rust-Containerimages sind
   nicht festgelegt.
 - Wie ein Cleanup-Job ohne `sub` den Eigentümer für die Retention
   ermittelt, ist nicht festgelegt; das legt das Feinkonzept fest.
+- Konfigurationsdetails für OIDC-Extension im Collector und
+  `pg_otel`-Telemetrie-Auth sind offen (Abschnitt 10.3).
 
 ## 14. Quellen
 
@@ -840,7 +870,7 @@ und 8 um die Entscheidungen aus
 [PDR-002](pdr-0002-auth-rollen-und-per-user-historie.md) und
 [ADR-002](adr-0002-auth-idp-tls.md). Es gibt die Rollen `admin` und
 `user`; die Rollen kommen aus dem Token des IdP (Rauthy).
-Maßgeblich für Berechtigungen ist serverseitig `owner=sub`; einem
+Mäßiglich für Berechtigungen ist serverseitig `owner=sub`; einem
 vom Client übermittelten Eigentümer wird nicht vertraut.
 
 - **FR-01 – Anmeldung über den IdP:** Die einzige Login-Seite ist
@@ -857,10 +887,13 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
   erzwungen. Service-zu-Service-Aufrufe nutzen `client_credentials`
   mit je eigenem Client und eigener Audience.
 - **FR-04 – OTLP-Endpunkt:** Die Gateway-Pfade verlangen eine
-  Session (anonym `401` mit Bearer-Challenge vor dem Handler).
-  Der OTLP-Endpunkt authentifiziert seine Produzenten per OIDC.
-  Telemetrie ohne gültiges Token wird still verworfen; die
-  Berechnung läuft weiter.
+  Session (anonym `401` mit Bearer-Challenge vor dem Handler);
+  das Frontend reicht den Authorization-Header an den Collector
+  weiter. Die OTLP-Receiver des Collectors authentifizieren die
+  Produzenten per OIDC (Audience `otlp-collector`); ungültige
+  Telemetrie wird verworfen, die Berechnung läuft weiter. Nginx
+  prüft das Token nicht selbst. (Präzisiert gemäß Befund B-003 aus
+  TASK-57.2.1)
 - **FR-05 – TLS-Endpunkt und Health-Ausnahme:** Externer Endpunkt
   ist `https://localhost:8443` mit Leaf-Zertifikaten der
   `dev-step-ca` (SANs `localhost` und `webui`); nginx terminiert
@@ -875,8 +908,8 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
   Timeout-Einträge werden mit Status `timeout` persistiert. Bei
   `GET /api/results/{id}` ist der eigene Eintrag immer lesbar;
   fremde `done`- und `error`-Einträge nur als `admin`; fremde
-  `timeout`-Einträge nie. Jeder Fehlschlag antwortet mit derselben
-  `404`, ohne die Existenz des Eintrags offenzulegen.
+  `timeout`-Einträge nie. Jeder Fehlschlag antwortet einheitlich
+  mit derselben `404`, ohne die Existenz des Eintrags offenzuleg.
 
 ### Akzeptanz zu FR-01 bis FR-06
 

@@ -8,7 +8,7 @@
 # braucht den vollständigen Podman-Compose-Stack und lokale Zugangsdaten,
 # die nicht in den Workflow gehören.
 #
-# Keine Secrets: Der Workflow liest nur das Repository und öffentliche
+# Secret-Scan: Der Workflow umfasst nun einen gitleaks-Secret-Scan, der den lokalen pre-commit-Hook nachahmt.
 # Images. Actions sind per Commit-SHA und das Toolchain-Image per Tag
 # gepinnt.
 #
@@ -146,3 +146,43 @@ jobs:
         run: bash .githooks/autohook.sh install
       - name: doctor.sh
         run: scripts/doctor.sh
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-24.04
+    needs: rust
+    env:
+      # Gepinnt auf die Version des lokalen pre-commit-Hooks
+      # (.githooks/hooks/pre-commit/010-quality-checks). Die apt-Version auf
+      # ubuntu-24.04 kennt den Subcommand `git` nicht; deshalb wird das
+      # offizielle Release-Binary geladen und gegen die fest eingetragene
+      # SHA-256-Summe geprueft (kein unpinned "apt-get install gitleaks").
+      GITLEAKS_VERSION: "8.30.1"
+      # SHA-256-Pruefsumme ist kein Geheimnis.
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"  # devskim: ignore DS173237
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: gh anmelden
+        run: gh auth login --with-token <<< "${{ github.token }}"
+      - name: gitleaks laden und pruefen
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          gh release download "v${GITLEAKS_VERSION}" \
+            --repo gitleaks/gitleaks --pattern "${archive}" --clobber
+          printf '%s  %s\n' "${GITLEAKS_SHA256}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" gitleaks
+          chmod +x gitleaks
+          mv gitleaks "${RUNNER_TEMP}/gitleaks"
+      - name: Secret-Scan durchfuehren
+        run: |
+          "${RUNNER_TEMP}/gitleaks" git --staged --redact --no-banner
+        env:
+          GITLEAKS_NO_COLOR: "1"
+      - name: Scan-Ergebnisse kommentieren
+        if: failure()
+        run: |
+          echo "⚠️ Gitleaks hat moegliche Secrets in den Änderungen erkannt."
+          echo "   Bitte Geheimnisse entfernen und erneut committen."

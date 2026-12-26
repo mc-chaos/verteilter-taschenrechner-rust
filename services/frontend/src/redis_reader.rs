@@ -4,6 +4,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
+use calc_core::redis_stream::{
+    error_code, field, status, stream_key, XREAD_BLOCK_MILLIS, XREAD_START_ID,
+};
 
 use crate::ports::{RedisError, ResultReader, StreamOutcome, StreamResult};
 
@@ -19,10 +22,10 @@ pub fn xread_args(calculation_id: &str) -> Vec<String> {
         "COUNT".to_string(),
         "1".to_string(),
         "BLOCK".to_string(),
-        "5000".to_string(),
+        XREAD_BLOCK_MILLIS.to_string(),
         "STREAMS".to_string(),
-        format!("calc:result:{calculation_id}"),
-        "0-0".to_string(),
+        stream_key(calculation_id),
+        XREAD_START_ID.to_string(),
     ]
 }
 
@@ -133,20 +136,29 @@ fn value_str(value: &redis::Value) -> Option<&str> {
 }
 
 /// Baut aus den Stream-Feldern ein `StreamOutcome`.
-fn outcome_from_fields(fields: &HashMap<String, String>, calculation_id: &str) -> StreamOutcome {
-    match fields.get("status").map(|status| status.as_str()) {
-        Some("error") => StreamOutcome::ErrorEvent,
-        Some("ok") => StreamOutcome::Result(StreamResult {
+///
+/// Ein Fehlerereignis wird am `error_code` unterschieden: `PUBLISH_ERROR`
+/// ist ein Publikationsfehler, jeder andere Code ein Rechenfehler.
+pub fn outcome_from_fields(
+    fields: &HashMap<String, String>,
+    calculation_id: &str,
+) -> StreamOutcome {
+    match fields.get(field::STATUS).map(|status| status.as_str()) {
+        Some(status::ERROR) => match fields.get(field::ERROR_CODE).map(|code| code.as_str()) {
+            Some(error_code::PUBLISH) => StreamOutcome::PublicationErrorEvent,
+            _ => StreamOutcome::ErrorEvent,
+        },
+        Some(status::OK) => StreamOutcome::Result(StreamResult {
             calculation_id: fields
-                .get("calculation_id")
+                .get(field::CALCULATION_ID)
                 .cloned()
                 .unwrap_or_else(|| calculation_id.to_string()),
-            operand_a: fields.get("operand_a").cloned().unwrap_or_default(),
-            operator: fields.get("operator").cloned().unwrap_or_default(),
-            operand_b: fields.get("operand_b").cloned().unwrap_or_default(),
-            result: fields.get("result").cloned().unwrap_or_default(),
-            created_at: fields.get("created_at").cloned().unwrap_or_default(),
-            traceparent: fields.get("traceparent").cloned().unwrap_or_default(),
+            operand_a: fields.get(field::OPERAND_A).cloned().unwrap_or_default(),
+            operator: fields.get(field::OPERATOR).cloned().unwrap_or_default(),
+            operand_b: fields.get(field::OPERAND_B).cloned().unwrap_or_default(),
+            result: fields.get(field::RESULT).cloned().unwrap_or_default(),
+            created_at: fields.get(field::CREATED_AT).cloned().unwrap_or_default(),
+            traceparent: fields.get(field::TRACEPARENT).cloned().unwrap_or_default(),
         }),
         _ => StreamOutcome::Timeout,
     }

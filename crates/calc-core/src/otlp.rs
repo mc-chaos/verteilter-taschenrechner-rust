@@ -66,6 +66,108 @@ impl ExportConfig {
     }
 }
 
+/// Ein Collector-Bearer-Token mit seinem Ablaufzeitpunkt.
+///
+/// Der Ablauf ist Teil des Werts: Ein Token ohne Ablauf könnte unbemerkt
+/// weiterverwendet werden, obwohl der Collector ihn längst verwirft.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BearerToken {
+    value: String,
+    expires_at: SystemTime,
+}
+
+impl BearerToken {
+    /// Legt einen Token mit Ablaufzeitpunkt an.
+    pub fn new(value: impl Into<String>, expires_at: SystemTime) -> Self {
+        Self {
+            value: value.into(),
+            expires_at,
+        }
+    }
+
+    /// Der Token-Wert ohne `Bearer `-Präfix.
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
+    /// Zeitpunkt, ab dem der Collector den Token verwirft.
+    pub fn expires_at(&self) -> SystemTime {
+        self.expires_at
+    }
+}
+
+impl fmt::Debug for BearerToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Der Token selbst ist ein Geheimnis und erscheint nie im Log.
+        f.debug_struct("BearerToken")
+            .field("value", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+/// Quelle für Collector-Bearer-Tokens (z. B. der OIDC-Token-Endpunkt).
+pub trait TokenSource {
+    /// Holt einen frischen Token; der Fehlertext ist für das Log gedacht.
+    fn fetch(&self) -> Result<BearerToken, String>;
+}
+
+/// Token-Provider mit Ablauf-Cache.
+///
+/// Der erste Abruf passiert lazy beim ersten [`Self::bearer_at`]. Danach wird
+/// der Token bis kurz vor Ablauf wiederverwendet. Ein abgelaufener Token wird
+/// nie zurückgegeben, auch wenn die Erneuerung scheitert.
+pub struct CachedTokenProvider<S> {
+    source: S,
+    refresh_skew: Duration,
+    cached: Mutex<Option<BearerToken>>,
+}
+
+impl<S> CachedTokenProvider<S> {
+    /// Legt einen Provider an, der `refresh_skew` vor Ablauf erneuert.
+    pub fn with_refresh_skew(source: S, refresh_skew: Duration) -> Self {
+        Self {
+            source,
+            refresh_skew,
+            cached: Mutex::new(None),
+        }
+    }
+}
+
+impl<S: TokenSource> CachedTokenProvider<S> {
+    /// Liefert den Token für den Zeitpunkt `now`.
+    ///
+    /// `None` heißt: Es gibt keinen gültigen Token. Ein abgelaufener Token
+    /// wird dabei bewusst nicht als Notlösung zurückgegeben.
+    pub fn bearer_at(&self, now: SystemTime) -> Option<String> {
+        let mut cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(token) = cached.as_ref() {
+            let renew_at = token
+                .expires_at
+                .checked_sub(self.refresh_skew)
+                .unwrap_or(token.expires_at);
+            if now < renew_at {
+                return Some(token.value.clone());
+            }
+        }
+        match self.source.fetch() {
+            Ok(token) => {
+                let value = token.value.clone();
+                *cached = Some(token);
+                Some(value)
+            }
+            Err(err) => {
+                // Sichtbar melden, aber nie einen abgelaufenen Token anbieten.
+                eprintln!("Collector-Token konnte nicht erneuert werden: {err}");
+                match cached.as_ref() {
+                    Some(token) if now < token.expires_at => Some(token.value.clone()),
+                    _ => None,
+                }
+            }
+        }
+    }
+}
+
 /// Fehler beim Aufbau des OTLP-Exports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportError {
@@ -281,6 +383,19 @@ pub fn init_with_bearer(
         meter_provider,
         logger_provider,
     })
+}
+
+/// Baut den OTLP-Export mit einem Token-Provider statt eines statischen Werts.
+///
+/// Der Provider löst den Bearer zum Aufbauzeitpunkt auf; ein fehlender oder
+/// abgelaufener Token führt zu einem Export ohne `Authorization`-Metadaten,
+/// statt einen toten Token mitzuschicken.
+pub fn init_with_token_provider<S: TokenSource>(
+    config: ExportConfig,
+    provider: &CachedTokenProvider<S>,
+) -> Result<OtlpExport, ExportError> {
+    let token = provider.bearer_at(SystemTime::now());
+    init_with_bearer(config, token.as_deref())
 }
 
 /// Zählt einen Wert auf einem `u64`-Counter.

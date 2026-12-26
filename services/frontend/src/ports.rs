@@ -50,8 +50,10 @@ pub struct StreamResult {
 pub enum StreamOutcome {
     /// Erfolgreich gelesenes Ergebnis.
     Result(StreamResult),
-    /// Vom Backend publiziertes Fehlerereignis.
+    /// Vom Backend publiziertes Fehlerereignis der Berechnung.
     ErrorEvent,
+    /// Vom Backend publiziertes Fehlerereignis der Veröffentlichung.
+    PublicationErrorEvent,
     /// Kein Eintrag innerhalb des Wartefensters.
     Timeout,
 }

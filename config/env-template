@@ -25,8 +25,13 @@ POSTGRES_DB=<POSTGRES_DB>
 OTEL_MONITOR_USER=<OTEL_MONITOR_USER>
 OTEL_MONITOR_PASSWORD=<OTEL_MONITOR_PASSWORD>
 
-# Passwort des Redis-Streams-Brokers (mq).
+# Passwort des Redis-Streams-Brokers (mq) fuer den Standard-Nutzer
+# (Healthcheck, Collector).
 REDIS_PASSWORD=<REDIS_PASSWORD>
+# Getrennte Redis-Nutzer der Anwendungen: Frontend liest die Ergebnis-
+# Streams, Backend schreibt sie (Least Privilege per ACL).
+REDIS_PASSWORD_FRONTEND=<REDIS_PASSWORD_FRONTEND>
+REDIS_PASSWORD_BACKEND=<REDIS_PASSWORD_BACKEND>
 
 # --- M11: AuthN/AuthZ, IdP (Rauthy) und Dev-CA (step-ca) ---
 # Oeffentliche Origin und OIDC-Endpunkte. Der Issuer endet auf /auth/v1/ und

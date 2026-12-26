@@ -62,6 +62,15 @@ Vorlagen und Werkzeuge der Umgebung liegen können.
 
 Das ist die vollständige Liste.
 
+### Council-Voten
+
+Der Orchestrator beantwortet Council-Anfragen anderer Projekte über den
+Agent-Bus **immer selbst und vollständig autonom**, ohne den Menschen um
+Erlaubnis zu fragen. Er begründet sein Votum kurz aus den Regeln dieses
+Projekts und sendet es als Nachricht an das anfragende Projekt (kein
+Rundruf). Ein abgelaufener Termin hindert das Votum nicht: Es wird
+nachgereicht und als verspätet gekennzeichnet.
+
 ### Der Orchestrator führt keine Befehle aus
 
 Der Orchestrator hat **keine Shell**. Er führt weder `git` noch `backlog`
@@ -165,6 +174,12 @@ und Branch.
 - Die Worktrees einer Welle legt `fast-generic` in **einem** Auftrag an und
     räumt sie nach dem Merge in **einem** Auftrag ab. Die Lanes selbst
     verwalten kein Git.
+- Vor dem Start einer Lane prüft der Orchestrator den Index-Zustand
+    (`git status`). Fremd gestagte Pfade werden zuerst von der zuständigen
+    Rolle committet oder entstagt, bevor eine neue Lane startet. Muss eine
+    fremde gestagte Datei (etwa `ci.yml`) vorübergehend entstagt werden, um
+    einen Commit zu ermöglichen, geschieht das strikt sequenziell und wird
+    danach wiederhergestellt; `diff` und `restore` laufen nie parallel.
 - Vor dem Entfernen eines Worktrees stellt `fast-generic` den Arbeitsbaum
     sauber. Nicht gestagte Änderungen an `Cargo.lock` verwirft er mit
     `git restore` im Worktree; ein Worktree wird nie mit `--force` entfernt.
@@ -334,6 +349,11 @@ und ein Branch ohne Task-ID dem Muster widerspräche. Ab dem ersten
 angelegten Task gilt die Task-Pflicht ohne Ausnahme. Weitere
 Backlog-Änderungen laufen über Worktree, Branch und Merge.
 
+**Merge-Trailer:** Merge-Commits werden immer mit
+`-m "Role: <rolle>" -m "Task: <id>"` abgeschlossen. Bricht der Hook den
+Merge-Commit ab, wird der Merge mit `git commit` samt Trailern nachgezogen
+statt erneut zu mergen.
+
 Details: [docs/workflow.md](docs/workflow.md).
 
 ## 2. Sicherheit
@@ -357,11 +377,16 @@ Details: [docs/security.md](docs/security.md).
   `.github/copilot/` o. Ä. versionieren.
 - Lokale LLM-Konfiguration (`.claude/`, `.opencode/`) ist **nicht portabel**:
   Sie steht in `.gitignore` und bleibt auf dem jeweiligen Rechner.
-- **Ausnahmen in `.opencode/`:** `plugins/` und `commands/` sind portabel und
-  werden versioniert. Konfiguration, Caches und Backups bleiben ignoriert.
+- **Ausnahmen in `.opencode/`:** Versioniert werden die portablen Teile
+  `plugins/` und `commands/` sowie die projektlokale
+  oh-my-opencode-Konfiguration `.opencode/oh-my-opencode-slim.json`, der
+  Orchestrator-Prompt-Anhang
+  `.opencode/oh-my-opencode-slim/orchestrator_append.md` und
+  `.opencode/omoslim-free-model-config/`, soweit vorhanden (die Freigaben
+  stehen in `.gitignore`). Caches und Backups bleiben ignoriert.
 - Versioniert werden nur portable Dateien: `AGENTS.md`, der schlanke
-  Claude-Einstieg `CLAUDE.md`, `.agents/` sowie `.opencode/plugins/` und
-  `.opencode/commands/`.
+  Claude-Einstieg `CLAUDE.md`, `.agents/` sowie die genannten Ausnahmen
+  unter `.opencode/`.
 - Die OpenCode-Konfiguration des Projekts liegt in `opencode.jsonc` im
   Wurzelverzeichnis und wird versioniert. Sie enthält keine Zugangsdaten.
   Details: [docs/lsp.md](docs/lsp.md).

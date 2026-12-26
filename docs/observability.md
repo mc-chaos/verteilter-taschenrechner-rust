@@ -63,6 +63,9 @@ Trace-Pipeline gefiltert.
 | `calculator.frontend.mq_wait.duration.p95` | Gauge | `ms` | `operator` |
 | `calculator.frontend.mq_wait.duration.p99` | Gauge | `ms` | `operator` |
 | `webui.interaction.duration_ms` | Gauge | `ms` | `interaction.name` |
+| `webui.leaf.expiry_seconds` | Gauge | `s` | – |
+| `webui.leaf.renewal_overdue` | Gauge | `1` | – |
+| `webui.leaf.renewal_daemon_up` | Gauge | `1` | – |
 
 Die `.p50`/`.p95`/`.p99`-Gauges werden nicht gemessen, sondern aus
 den Buckets der beiden Dauer-Histogramme geschätzt
@@ -81,6 +84,42 @@ umfassen `ok`, `error`, `rejected` und `timeout`. Collector-Metriken zählen
 angenommene Spans, fehlgeschlagene Exporte, angenommene Metrikpunkte und
 LogRecords. Die vollständigen Namen, Typen, Einheiten und Attribute aller
 PostgreSQL- und Redis-Metriken sind nicht festgelegt.
+
+## Leaf- und Renewal-Metriken (WebUI)
+
+Der nginx-Leaf der WebUI wird im `webui`-Container überwacht. Der
+command-Wrapper in `podman-compose.yml` startet
+`scripts/leaf-renewal-metrics.sh` im Hintergrund und danach nginx im
+Vordergrund; fällt der Loop aus, läuft nginx weiter, der Fehler steht im
+Container-Log und die Metrik fehlt. Das Skript liest das Leaf-Zertifikat
+(Standard `/etc/nginx/tls/tls.crt`), ermittelt Restlaufzeit und
+Gesamtlaufzeit über `step certificate inspect` und sendet alle 60 s
+(`INTERVAL`) StatsD-Gauges per UDP an `otel-collector:8125`.
+
+| Name | Bedeutung |
+|---|---|
+| `webui.leaf.expiry_seconds` | Restlaufzeit des Leafs in Sekunden, nie negativ (ein abgelaufenes Zertifikat meldet `0`). |
+| `webui.leaf.renewal_overdue` | `1`, wenn weniger als ein Sechstel der Laufzeit übrig ist, sonst `0`. |
+| `webui.leaf.renewal_daemon_up` | `1`, solange ein `step ca renew`-Prozess läuft, sonst `0`. |
+
+`step ca renew` erneuert bei zwei Dritteln verbrauchter Laufzeit. Der
+Puffer bis zu einem Sechstel Restlaufzeit ist die Alarmgrenze: Ein Wert
+`renewal_overdue = 1` heißt, das Renewal ist überfällig. Ein Alarm setzt
+also auf `renewal_overdue` (überfällig) und `renewal_daemon_up = 0`
+(Daemon tot, erneuert nie wieder) auf; `expiry_seconds` fällt dabei gegen
+`0` und taugt als zweite, absolute Grenze.
+
+Der Collector nimmt die Gauges über den `statsd`-Receiver
+(UDP-Port `8125`, `aggregation_interval: 60s`) an; sie laufen in der
+Metrik-Pipeline und werden wie die übrigen Metriken an `oteltui`
+exportiert. StatsD kennt keine Authentifizierung; der UDP-Port liegt nur
+im internen `metrics_net`, dessen einzige Teilnehmer WebUI und Collector
+sind.
+
+Ist das Zertifikat nicht lesbar oder nicht parsebar, schreibt das Skript
+eine deutsche Warnung auf `stderr` und sendet in dieser Runde keine
+Ablaufmetrik (kein stiller Fallback). Die Verfügbarkeit der WebUI hängt
+nicht am Loop.
 
 ## Rust-Anwendungstelemetrie (Ist-Zustand)
 
@@ -138,7 +177,8 @@ Daten sind ausgeschlossen.
 - Receiver: OTLP/gRPC, OTLP/HTTP, PostgreSQL, Redis und Nginx
   (`stub_status` über `metrics_net`, Endpunkt
   `http://webui:8080/nginx_status`); in der Metrik-Pipeline
-  zusätzlich `spanmetrics` aus den Traces.
+  zusätzlich `spanmetrics` aus den Traces und `statsd` für die
+  Leaf-Metriken der WebUI.
 - Prozessoren in den Signalpipelines: `memory_limiter` und `batch`.
 - Nur Traces durchlaufen zusätzlich `filter/drop_healthz`.
 - `memory_limiter`: Prüfintervall 1 s, Speicherlimit 128 MiB,
@@ -150,11 +190,21 @@ Daten sind ausgeschlossen.
   `tls.insecure: true` innerhalb des internen Netzes.
 - PostgreSQL-Monitoring verwendet die Rolle mit `pg_monitor`; Redis-Passwort
   wird aus der Prozessumgebung bezogen.
+- Der PostgreSQL-Receiver verbindet sich mit `tls.insecure: true` innerhalb
+  des isolierten `core_net`.
+- Das Laufzeit-Overlay `services/otel/runtime/otel-collector-overlay.yaml`
+  setzt die Laufzeit-Passwörter für den PostgreSQL- und den Redis-Receiver
+  und wiederholt identische `health_check`- und `telemetry.metrics`-Einträge
+  der Hauptkonfiguration.
+- Das 256-KiB-Payload-Limit (262144 Byte) setzen Nginx und Frontend durch;
+  der OTLP-HTTP-Receiver des Collectors hat kein eigenes Body-Limit (offener
+  Punkt: optional ergänzen).
 - Optionaler `otlphttp/otel_mcp`-Debug-Exporter für Traces ist standardmäßig
-  deaktiviert. Die Konfiguration setzt nur `compression: none`, kein
-  `encoding: json`; ohne Encoding-Angabe gilt der Protobuf-Standard.
-  Fehlgeschlagene Exporte werden nicht wiederholt
-  (`retry_on_failure: enabled: false`).
+  deaktiviert, zeigt auf `http://host.containers.internal:4318`
+  (podman-spezifisch) und ist nicht Teil der Pipeline. Die Konfiguration
+  setzt nur `compression: none`, kein `encoding: json`; ohne
+  Encoding-Angabe gilt der Protobuf-Standard. Fehlgeschlagene Exporte werden
+  nicht wiederholt (`retry_on_failure: enabled: false`).
 
 Die Laufzeitprüfung in `scripts/stack-up.sh` kontrolliert Existenz
 und TCP-Login der Monitoring-Rolle und zusätzlich ihre

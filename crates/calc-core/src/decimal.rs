@@ -187,13 +187,21 @@ impl Decimal {
         }
     }
 
+    /// Prüft, ob der Wert Null ist (auch negative Null).
+    ///
+    /// Die Mantisse trägt das Vorzeichen; jede Null-Variante (`0`, `0.0`,
+    /// `-0`, …) hat `Sign::NoSign`.
+    pub fn is_zero(&self) -> bool {
+        self.mantissa.sign() == Sign::NoSign
+    }
+
     /// Division, einmalig auf zehn Nachkommastellen gerundet.
     ///
     /// Der Quotient wird exakt über `BigInt` berechnet und an der elften
     /// Nachkommastelle mit `ROUND_HALF_UP` (Ties von Null weg) gerundet. Ein
     /// Divisor mit Wert Null (auch negative Null) wird als Fehler abgelehnt.
     pub fn div(&self, other: &Decimal) -> Result<Decimal, CalcError> {
-        if other.mantissa.sign() == Sign::NoSign {
+        if other.is_zero() {
             return Err(CalcError::DivisionByZero);
         }
 

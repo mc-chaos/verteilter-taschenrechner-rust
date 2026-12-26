@@ -37,6 +37,9 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 - [fine-concept-auth.md](fine-concept-auth.md) —
   Feinkonzept fuer Compose, IdP, TLS und `nginx` zu
   `M11` (`TASK-33.7`).
+- [simplification.md](simplification.md) — Vereinfachungs- und
+  Beschleunigungsvorschläge bei gleicher Service-, Netz- und
+  Schnittstellenstruktur (`M12`).
 
 ## Dokumentationspaket M10 (AC4)
 

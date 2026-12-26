@@ -71,6 +71,8 @@ set -a
 : "${OTEL_MONITOR_USER:=stack-down}"
 : "${OTEL_MONITOR_PASSWORD:=stack-down}"
 : "${REDIS_PASSWORD:=stack-down}"
+: "${REDIS_PASSWORD_FRONTEND:=stack-down}"
+: "${REDIS_PASSWORD_BACKEND:=stack-down}"
 # M11: OIDC, Dev-CA und DB-Rollen; nur zur Interpolation beim Abbau.
 : "${OIDC_ISSUER:=https://stack-down.invalid/auth/v1/}"
 : "${RAUTHY_PUB_URL:=https://stack-down.invalid/auth/v1/}"

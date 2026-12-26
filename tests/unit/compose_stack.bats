@@ -193,6 +193,19 @@ setup() {
   done
 }
 
+# TASK-76: Der Collector validiert OTLP-Tokens gegen Issuer und Collector-
+# Audience. Beide Werte muessen als :?-Pflicht durchgereicht werden; ohne sie
+# startet der Collector mit leerer OIDC-Konfiguration statt abzubrechen.
+@test "AC2: OIDC_AUDIENCE_COLLECTOR ist in jedem Verbraucher :?-Pflicht" {
+  local service
+  for service in frontend backend otel-collector; do
+    assert_compose_value "services.$service.environment.OIDC_AUDIENCE_COLLECTOR" \
+      '${OIDC_AUDIENCE_COLLECTOR:?OIDC_AUDIENCE_COLLECTOR fehlt}' || return 1
+  done
+  assert_compose_value services.otel-collector.environment.OIDC_ISSUER \
+    '${OIDC_ISSUER:?OIDC_ISSUER fehlt}' || return 1
+}
+
 @test "AC7: Secrets kommen nur per environment-Interpolation aus der Startumgebung" {
   local service entries
   # Kein Dienst laedt local-secrets.conf als env_file.

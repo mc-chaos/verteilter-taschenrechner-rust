@@ -88,5 +88,5 @@
     return { ok: true, first: first.value, second: second.value };
   }
 
-  return { normalizeDecimal, validateOperands };
+  return { ZERO_DIVISOR_MESSAGE, normalizeDecimal, validateOperands };
 });

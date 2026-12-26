@@ -100,10 +100,22 @@ pub fn handle_soap(state: &AppState, body: &[u8], traceparent: Option<&str>) -> 
     // Publikationsfehler hat keinen bestätigten Ergebnisweg (SPECS §5).
     // Das Ergebnis wird trotzdem gemeldet statt verworfen.
     let task_id = calculation_id.clone();
+    let worker_for_task = Arc::clone(&worker);
     tokio::spawn(async move {
         let _permit = permit;
-        if let Err(err) = worker.process_one(calc, traceparent.as_deref()).await {
-            eprintln!("Berechnung {task_id} ist fehlgeschlagen: {err}");
+        let inner_traceparent = traceparent.clone();
+        let join = tokio::spawn(async move {
+            worker_for_task
+                .process_one(calc, inner_traceparent.as_deref())
+                .await
+        });
+        match join.await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => eprintln!("Berechnung {task_id} ist fehlgeschlagen: {err}"),
+            Err(join_err) => {
+                eprintln!("Berechnung {task_id} ist abgestuerzt: {join_err}");
+                worker.publish_error(&task_id, traceparent.as_deref()).await;
+            }
         }
     });
 
@@ -134,13 +146,22 @@ pub fn handle_soap_owned(
     // Fehler des Hintergrund-Tasks werden gemeldet, nicht verschluckt: Sonst
     // wartet das Frontend vergeblich auf ein Ergebnis (stiller Timeout).
     let task_id = calculation_id.clone();
+    let worker_for_task = Arc::clone(&worker);
     tokio::spawn(async move {
         let _permit = permit;
-        if let Err(err) = worker
-            .process_one_owned(calc, traceparent.as_deref(), owner, accepted_at)
-            .await
-        {
-            eprintln!("Berechnung {task_id} ist fehlgeschlagen: {err}");
+        let inner_traceparent = traceparent.clone();
+        let join = tokio::spawn(async move {
+            worker_for_task
+                .process_one_owned(calc, inner_traceparent.as_deref(), owner, accepted_at)
+                .await
+        });
+        match join.await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => eprintln!("Berechnung {task_id} ist fehlgeschlagen: {err}"),
+            Err(join_err) => {
+                eprintln!("Berechnung {task_id} ist abgestuerzt: {join_err}");
+                worker.publish_error(&task_id, traceparent.as_deref()).await;
+            }
         }
     });
 
