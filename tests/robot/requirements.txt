@@ -1,0 +1,7 @@
+# Exakt gepinnte Testabhaengigkeiten der Robot-Framework-Abnahmesuite (TASK-89).
+# Installation in eine eigene venv, danach: rfbrowser init chromium
+# (Browser Library braucht Node.js auf dem Host; PLAYWRIGHT_BROWSERS_PATH
+# steuert das Browser-Verzeichnis).
+robotframework==7.5.1
+robotframework-browser==21.1.1
+robotframework-requests==0.9.7
