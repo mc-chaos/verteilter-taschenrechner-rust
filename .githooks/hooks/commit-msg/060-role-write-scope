@@ -90,7 +90,7 @@ governance)
   role_paths=(docs/ README.md CHANGELOG.md SECURITY.md .agents/ CLAUDE.md)
   ;;
 smith)
-  role_paths=(src/ crates/ services/backend/ services/frontend/ services/webui/)
+  role_paths=(src/ crates/ proto/ services/backend/ services/frontend/ services/webui/)
   ;;
 prover)
   role_paths=(tests/)
