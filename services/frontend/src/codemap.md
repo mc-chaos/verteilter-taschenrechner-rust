@@ -3,15 +3,18 @@
 ## Responsibility
 
 REST-Frontend des verteilten Taschenrechners als Bibliothek `calc_frontend`
-und Binär `calc-frontend`: axum-Router, SOAP-Client, Redis-XREAD-Reader,
+und Binär `calc-frontend`: axum-Router, gRPC-Client, Redis-XREAD-Reader,
 PostgreSQL-Verlauf, Health-Prüfung und OTLP-Gateway.
 
 ## Design
 
 - `lib.rs` exportiert die Module und `truncate_utf8` (UTF-8-sichere Kürzung).
-- `ports.rs` definiert die Ports (`SoapClient`, `ResultReader`,
+- `ports.rs` definiert die Ports (`BackendClient`, `ResultReader`,
   `HistoryReader`, `HealthChecker`, `OtelForwarder`) und die Datenverträge
-  (`StreamResult`, `StreamOutcome`, `HistoryEntry`, `Signal`, `SoapError`).
+  (`StreamResult`, `StreamOutcome`, `HistoryEntry`, `Signal`, `BackendError`).
+- `grpc_client.rs` enthält `GrpcBackendClient` (tonic/prost aus
+  `proto/calculator.proto`, h2c, Bearer-Metadata, `traceparent`, Timeouts
+  Connect 1 s / Read 2 s); `build.rs` erzeugt den Proto-Code.
 - Adapter sind austauschbar: Die Handler hängen nur an den Traits.
 - `AppState` (`api.rs`) hält jeden Port optional; ein ungebundener Port
   antwortet mit 503, statt still weiterzulaufen.
@@ -27,11 +30,12 @@ PostgreSQL-Verlauf, Health-Prüfung und OTLP-Gateway.
 - `main.rs` lädt die `Config`, startet das OTLP-TCP-Relay (Port 4317), baut
   die Adapter und den `ServiceHealth`-Prüfer und bindet dann den Router.
 - `POST /api/calculate`: JSON prüfen, Operanden parsen, Division durch 0
-  ablehnen, dann `HttpSoapClient::submit` per SOAP an das Backend und
+  ablehnen, dann `GrpcBackendClient::submit` per gRPC an das Backend und
   `RedisStreamReader::read_result` (`XREAD COUNT 1 BLOCK 5000` auf
   `calc:result:<id>`); die Antwort trägt das gelesene Ergebnis als JSON.
-- Ergebnis-Lage: SOAP-Fault → 422, Transportfehler → 502, Stream-Timeout →
-  504, nicht erreichbarer Stream → 502.
+- Ergebnis-Lage: gRPC `INVALID_ARGUMENT` → 422, Transport-/Deadline- oder
+  `UNAVAILABLE`/`RESOURCE_EXHAUSTED`-Fehler → 502 (SOAP-Präfix bleibt),
+  Stream-Timeout → 504, nicht erreichbarer Stream → 502.
 - `GET /api/history`: `PostgresHistoryReader` liest die zehn neuesten
   Zeilen; SQLCommenter reicht den `traceparent` an die Datenbank weiter.
 - `GET /api/health`: `db_ok`, `redis_ok`, `collector_ok` laufen parallel und
@@ -43,7 +47,8 @@ PostgreSQL-Verlauf, Health-Prüfung und OTLP-Gateway.
 
 ## Integration
 
-- Backend: SOAP 1.1 über `calc_core::soap` (`SubmitCalculationRequest`).
+- Backend: gRPC (h2c) auf `backend:50051` über `calculator.v1.CalculatorService`
+  aus `proto/calculator.proto` (`backend_grpc_url`).
 - Redis `mq`: Ergebnis-Stream `calc:result:<id>`.
 - PostgreSQL `db`: Tabelle `calculations` für den Verlauf.
 - OTel-Collector: OTLP-HTTP (4318) und OTLP-gRPC (4317).
