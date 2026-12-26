@@ -6,7 +6,7 @@
 - Nginx liefert die Dateien aus und ist Reverse Proxy für API und OTLP.
 - Erzeugt Browser-Telemetrie (W3C Trace-Kontext, OTLP/JSON) und exportiert
   sie über Nginx an das Collector-Gateway.
-- Einziger Dienst mit Host-Port (`WEBUI_PORT`, Standard 8443, HTTPS); intern
+- Einziger Dienst mit Host-Port (`WEBUI_PORT`, Standard 8140, HTTPS); intern
   zusätzlich 8080 nur für `/nginx_status`.
 
 ## Design
@@ -21,7 +21,7 @@
 - `otel-browser.js`: schlanker OTel-Exporter ohne SDK-Abhängigkeit. Baut
   Trace-Kontext, Spans, Metriken und Logs als OTLP/JSON von Hand.
 - Container: `nginx-unprivileged:1.27.5-alpine-otel` mit OTel-Modul,
-  unprivilegierter Nutzer 101, TLS-Port 8443 öffentlich, 8080 intern nur
+  unprivilegierter Nutzer 101, TLS-Port 8140 öffentlich, 8080 intern nur
   `/nginx_status`, `STOPSIGNAL SIGQUIT`; `step` 0.31.0 im Image.
 - `entrypoint.sh`: stellt das Leaf-Zertifikat aus (falls leer) und erneuert
   es dauerhaft mit `step ca renew --daemon --exec "nginx -s reload"`, dann
