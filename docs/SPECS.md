@@ -596,7 +596,8 @@ hoch-kardinale Metrikdimension verwendet.
 
 Die Oberfläche ist horizontal geteilt:
 
-- Kopf mit Projekttitel und Hinweis auf zehn Nachkommastellen.
+- Kopf mit Projekttitel, dem Projekthinweis `Rust` und Hinweis auf zehn
+  Nachkommastellen.
 - Oberes Panel "Neue Berechnung" mit Eingaben für ersten und zweiten Wert,
   Operatorauswahl `+`, `−`, `×`, `÷`, Button "Berechnen" und
   Ergebnisanzeige "Aktuelles Ergebnis".

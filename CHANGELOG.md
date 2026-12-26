@@ -204,6 +204,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Added the project label `Rust` to the WebUI masthead (`TASK-90`).
 - Corrected `docs/threat-model.md` and
   `docs/security-architecture.md` (trust-boundary section
   including the network and gateway rows) to the M11
