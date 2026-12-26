@@ -508,8 +508,9 @@ RP-initiierte Logout nennen.
 Zu den Statuscodes im Einzelnen (SPECS §3 und §15):
 
 - `POST /api/calculate`: `422` bei Eingabevalidierung
-  und Division durch Null, bei SOAP-Client-Fault;
-  `502` bei SOAP-Transportfehler, Backend-Fehlerstatus
+  und Division durch Null sowie bei gRPC
+  `INVALID_ARGUMENT`; `502` bei gRPC-Transport- oder
+  Deadline-Fehler, Backend-Fehlerstatus
   oder nicht lesbarem Redis-Stream; `503`, wenn ein
   erforderlicher Dienst noch nicht gebunden ist;
   `504` ohne Stream-Ergebnis im Wartefenster, der
@@ -801,7 +802,7 @@ details stehen in SPECS Abschnitt 10 und in
   `aud`, `typ`, `id_token`-Ablehnung), Rollen- und
   `owner=sub`-Durchsetzung, SQL der Anzeige- und
   Retention-Algorithmen gegen Testdaten.
-- **Rust-Integration:** REST → SOAP → Worker → DB vor
+- **Rust-Integration:** REST → gRPC → Worker → DB vor
   Stream mit Auth; per-User-Top-10-Sortierung und
   Admin-Union; Einzelabruf `404`-Semantik fuer fremde
   und `timeout`-Eintraege; OTLP-Gateway mit und ohne

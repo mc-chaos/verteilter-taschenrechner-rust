@@ -70,20 +70,25 @@ einzig `/healthz` und `/api/health` bleiben offen.
 
 ## Schutzmechanismen je Schicht
 
-| Schicht | Mechanismus (Ist-Zustand) |
+| Schicht | Mechanismus (normativer Vertrag) |
 |---|---|
 | Netz | Vier Bridge-Netze (`edge_net`, `core_net`, internes `metrics_net` nur WebUI/Collector, internes `auth_net` mit `rauthy`/`step-ca` ohne Host-Port), nur WebUI-Host-Port auf Loopback |
 | Gateway | Nginx: TLS-Terminierung (`step-ca`-Leaf), `/api/`, exakte OTLP-Pfade und `/auth/v1/`-Allowlist, Rest `404`/`403` |
 | Rate-Limit | `30r/s`, Burst 60, `nodelay`; OTLP je Route, POST-only |
-| Größenlimits | SOAP 64 KiB, OTLP 256 KiB (Frontend `413`) |
-| XML | Parser lehnt `DOCTYPE`/DTD und externe Entitäten ab |
+| Größenlimits | gRPC-Nachricht 64 KiB, OTLP 256 KiB (Frontend `413`) |
+| Backend-Aufruf | gRPC/h2c nur im isolierten `core_net`; Bearer-Token mit `typ=at+jwt`, `aud=backend`; fehlend/ungültig ergibt `UNAUTHENTICATED` |
 | Fachlich | Dezimal-Validierung, ±10¹², max. 10 Stellen, kein `/0` |
-| Worker | 16 parallel, 128 pending; voll ⇒ `503` statt Annahme |
+| Worker | 16 parallel, 128 pending; volles Pending-Limit ⇒ `RESOURCE_EXHAUSTED` statt Annahme |
 | Secrets | Nur Laufzeit aus `local-secrets.conf`, kein `env_file` |
 | Container | Gepinnte Tags; non-root, `read_only` und `cap_drop: [ALL]` bei WebUI, Frontend, Backend, Collector und `oteltui`; Ausnahmen: `db` (kein `cap_drop`, kein `read_only`/`tmpfs`, Root-Einstiegspunkt) und `mq` (kein expliziter non-root-`user` in Compose, aber `read_only`, `/tmp` als `tmpfs`, `cap_drop: [ALL]`) — Details in [security.md](security.md#container-härtung) |
 | DB | Passwort-Auth, Rollentrennung (Migrator: DDL, Frontend: lesend, Backend: schreibend/Retention, `pg_monitor`: nur lesend), Volume |
 | Redis | `--requirepass`, keine Persistenz, Stream-TTL 60 s |
 | Collector | Nur intern, `memory_limiter` 128 MiB, Debug aus |
+
+Der aktuelle Quellstand verwendet beim Backend-Aufruf noch SOAP. Die
+gRPC-Sicherheitsregeln in dieser Tabelle beschreiben den beschlossenen
+Zielvertrag; die Implementierung ist Gegenstand von `TASK-88`. TLS für interne
+Strecken bleibt eine separate offene Entscheidung.
 
 Ausnahmen und benannte Grenzen:
 

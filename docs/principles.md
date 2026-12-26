@@ -29,7 +29,8 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
   überflüssige Endnullen. Negative Null wird `"0"`.
 - Division durch Null ist verboten; Null ist sonst zulässig.
 - Abgewiesene Eingaben erzeugen keinen Datenbankeintrag.
-- SOAP-XML lehnt `DOCTYPE` und externe Entitäten ab.
+- Backend-gRPC-Aufrufe verwenden `typ=at+jwt` und `aud=backend`; die maximale
+  Nachrichtengröße beträgt 64 KiB.
 
 Details stehen in [SPECS.md](SPECS.md).
 

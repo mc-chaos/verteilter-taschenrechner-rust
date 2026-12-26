@@ -7,6 +7,8 @@ Zwei getrennte Mermaid-Zeichnungen auf Basis von
 `podman-compose.yml`, [SPECS.md](SPECS.md#6-container-topologie-und-härtung)
 und [architecture.md](architecture.md). Der Ende-zu-Ende-Fluss
 steht in [data-flow.md](data-flow.md).
+Der gRPC-Vertrag ist beschlossen, aber noch nicht implementiert; der aktuelle
+Quellstand verwendet bis `TASK-88` weiterhin SOAP.
 
 ## Infrastruktur (Container und Netze)
 
@@ -25,7 +27,7 @@ flowchart LR
         F["frontend<br/>8000, Relay 4317"]
     end
     subgraph CORE["core_net (Bridge)"]
-        BE["backend<br/>8001"]
+        BE["backend<br/>gRPC 50051, health 8001"]
         DB[("db<br/>PostgreSQL 5432")]
         MQ[("mq<br/>Redis 6379")]
         OC["otel-collector<br/>4317, 4318"]
@@ -37,7 +39,7 @@ flowchart LR
     end
     B -->|"http://localhost:8080"| W
     W -->|"/api/, /otel/v1/*"| F
-    F <-->|"SOAP 1.1"| BE
+    F <-->|"gRPC / HTTP/2 (h2c)"| BE
     BE --> DB
     BE --> MQ
     F --> MQ
@@ -69,18 +71,18 @@ flowchart TD
     NG["Nginx<br/>Proxy + Rate-Limits"]
     subgraph FE["services/frontend (Rust)"]
         API["REST-API<br/>/api/calculate, history"]
-        SC["SOAP-Client"]
+        SC["gRPC-Client"]
         RR["Redis-Reader<br/>XREAD"]
         DR["DB-Reader<br/>Verlauf"]
         GW["OTLP-Gateway<br/>+ TCP-Relay 4317"]
     end
     subgraph BE2["services/backend (Rust)"]
-        SS["SOAP-Server<br/>/ws/calculator, WSDL"]
+        SS["gRPC-Service<br/>CalculatorService"]
         WK["Worker<br/>16 parallel, 128 pending"]
         PS["Postgres-Store"]
         RP["Redis-Publisher"]
     end
-    CORE["crates/calc-core<br/>Dezimal, Validierung, SOAP"]
+    CORE["crates/calc-core<br/>Dezimal, Validierung"]
     DB[("calculations")]
     MQ[("calc:result:&lt;id&gt;")]
     OC["otel-collector"]

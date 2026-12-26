@@ -129,9 +129,11 @@ Ohne Session sind weder Rechnen noch Historie verfügbar
    Für Service-zu-Service-Aufrufe steht der Backend-Client
    mit `client_credentials` bereit; die genaue Kombination
    beider Verfahren auf einem Aufruf ist offen (§12).
-3. Das Frontend sendet `SubmitCalculation` per SOAP 1.1 an
-   das Backend (Vertrag in
-   [SPECS.md](SPECS.md#4-soap-11-vertrag)).
+3. Das Frontend sendet `SubmitCalculation` per gRPC an das
+   Backend. Für diesen Aufruf wird der per Token-Exchange
+   erhaltene Bearer-Token mit `typ=at+jwt` und
+   `aud=backend` verwendet (Vertrag in
+   [SPECS.md](SPECS.md#4-grpc-vertrag)).
 4. Das Backend prüft das Token gegen seine eigene
    Audience und setzt `owner` serverseitig auf `sub` aus
    dem Token. Ein vom Client übermittelter Eigentümer
