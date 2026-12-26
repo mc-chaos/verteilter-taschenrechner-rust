@@ -23,8 +23,15 @@ M11 verlangt dagegen: Jede Komponente authentifiziert ihre
 Aufrufer, auch Service-zu-Service-Aufrufe. Dazu kommen ein
 Rollenmodell, Multi-User-Betrieb mit Historie je Nutzer, ein
 IdP im Compose-Setup, dessen Login-Seite akzeptiert wird, und
-TLS über eine eigene Dev-CA (`step-ca`). Der Host-Port ist
-8443, weil `cap_drop ALL` privilegierte Ports verbietet.
+TLS über eine eigene Dev-CA (`step-ca`). Die ursprüngliche
+Portentscheidung war 8443, weil `cap_drop ALL` privilegierte
+Ports verbietet.
+
+**Aktueller Stand (TASK-91):** Der WebUI-Port wurde auf
+`8140` im bestätigten Block `8140`–`8149` verschoben und
+bleibt unprivilegiert. Die Begründung dieser ADR, einen
+unprivilegierten Port wegen `cap_drop ALL` zu verwenden,
+gilt weiterhin.
 
 ## Entscheidungen
 
@@ -32,9 +39,9 @@ TLS über eine eigene Dev-CA (`step-ca`). Der Host-Port ist
    Compose-Setup. Seine Login-Seite ist die Anmeldung; die
    WebUI hat kein eigenes Login-Formular.
 2. **Eine Origin:** nginx terminiert TLS auf
-   `https://localhost:8443`. Rauthy wird intern per HTTPS mit
+   `https://localhost:8140`. Rauthy wird intern per HTTPS mit
    einem `step-ca`-Zertifikat erreicht. Issuer ist
-   `https://localhost:8443/auth/v1/`. Über nginx sind nur
+   `https://localhost:8140/auth/v1/`. Über nginx sind nur
    OIDC-Endpunkte und die Login-UI erreichbar; Admin-Pfade
    antworten mit `403`.
 3. **Browser-Login:** Authorization Code mit PKCE (`S256`) und

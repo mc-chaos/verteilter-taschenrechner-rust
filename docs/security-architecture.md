@@ -56,7 +56,8 @@ nur die Allowlist-Pfade an den IdP durch und terminiert
 davor TLS mit einem `step-ca`-Leaf.
 
 Grenzregeln: Nur der Loopback-Port der WebUI erreicht den
-Host (TLS, Standard `8443`). Alles in `core_net` ist nur
+Host (TLS, Standard `8140`, aus dem bestätigten Port-Block
+`8140`–`8149`). Alles in `core_net` ist nur
 über `frontend` erreichbar. Maßgeblich ist
 [PDR-002](pdr-0002-auth-rollen-und-per-user-historie.md)
 statt der historischen Anonymität aus PDR-0001: Login nur

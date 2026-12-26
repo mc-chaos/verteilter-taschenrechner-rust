@@ -26,7 +26,7 @@ stillschweigend ergaenzt (Abschnitt 13).
 - **Task:** `TASK-33.7` (dieses Feinkonzept).
 - **Entscheidungen:** [ADR-002](adr-0002-auth-idp-tls.md)
   mit Rauthy `0.38.3`, Issuer
-  `https://localhost:8443/auth/v1/` und `step-ca`.
+  `https://localhost:8140/auth/v1/` und `step-ca`.
 - **Fachliches Design:** [design-auth.md](design-auth.md)
   (`TASK-33.6`) mit Login-Ablauf, Rechte-Matrix,
   Fehler-Semantik und SQL-Skizzen.
@@ -46,6 +46,11 @@ HTTP-Schnittstellen, die Token-Validierung, die
 Datenbank-Migrationen und die Teststrategie zu `M11`.
 Konkrete Client-IDs, Secret-Werte und unverifizierte
 Rauthy-Details sind nicht festgelegt (Abschnitt 13).
+
+**Port-Hinweis (TASK-91):** Der WebUI-Port wurde nach dem
+M11-Feinkonzept von `8443` auf `8140` im bestätigten Block
+`8140`–`8149` verschoben. TLS bleibt Pflicht; die folgenden
+WebUI-Endpunkte und Listener-Angaben nennen den aktuellen Wert.
 
 ## 2. Compose-Aenderungen
 
@@ -69,7 +74,7 @@ es deren Einstiegspunkte zulassen.
 - Erreichbarkeit: intern per HTTPS mit einem
   `step-ca`-Zertifikat (ADR-002 Entscheidung 2); die
   oeffentliche `pub_url`/Issuer ist
-  `https://localhost:8443/auth/v1/` (Abschnitt 4.1).
+  `https://localhost:8140/auth/v1/` (Abschnitt 4.1).
 - Kein eigener Host-Port; erreichbar nur ueber `nginx`
   (OIDC-Endpunkte und Login-UI) beziehungsweise intern.
 - Healthcheck: kein Endpunkt ist in den Quellen benannt;
@@ -91,13 +96,13 @@ es deren Einstiegspunkte zulassen.
   angesprochen.
 - Image-Version: in den Quellen nicht genannt (**offen**).
 
-### 2.3 `webui` auf Port 8443
+### 2.3 `webui` auf Port 8140
 
-- Host-Bindung: Loopback `8443` statt `8080` (ADR-002
+- Host-Bindung: Loopback `8140` statt `8080` (ADR-002
   Entscheidung 2, weil `cap_drop ALL` privilegierte Ports
   verbietet). Der Platzhalter `WEBUI_PORT` in
-  `config/env-template` wird auf `8443` gestellt.
-- `nginx` terminiert TLS auf `https://localhost:8443` und
+  `config/env-template` wird auf `8140` gestellt.
+- `nginx` terminiert TLS auf `https://localhost:8140` und
   bleibt der einzige TLS-Terminator (Abschnitt 6).
 - Zertifikats-Volume: `nginx` liest Serverzertifikat und
   -schluessel aus einem Volume (Name ist Vorschlag, zum
@@ -114,10 +119,9 @@ es deren Einstiegspunkte zulassen.
   Arrangement (Hauptprozess, Signal- und PID-Verhalten)
   ist eine Umsetzungsfrage und nicht in den Quellen
   festgelegt (**offen**).
-- Interner Container-Port der TLS-Endstelle: die Quellen
-  nennen extern `8443` und intern bisher `8080`; ob der
-  TLS-Listener im Container `8443` oder einen anderen
-  Port nutzt, ist **offen** (Abschnitt 13).
+- Interner Container-Port der TLS-Endstelle: `8140`; Compose
+  veröffentlicht Host- und Container-Port `8140`. Port `8080`
+  bleibt ausschließlich für den internen Scrape.
 
 ### 2.4 `frontend` und `backend`: neue Env-Variablen
 
@@ -234,8 +238,8 @@ Werte.
 
 | Variable (Vorschlag) | Zweck |
 |---|---|
-| `WEBUI_PORT` (bestehend) | Host-Port der WebUI; neu `8443` |
-| `OIDC_ISSUER` | Issuer `https://localhost:8443/auth/v1/` |
+| `WEBUI_PORT` (bestehend) | Host-Port der WebUI; neu `8140` |
+| `OIDC_ISSUER` | Issuer `https://localhost:8140/auth/v1/` |
 | `RAUTHY_PUB_URL` | oeffentliche Basis-URL von Rauthy |
 | `RAUTHY_INTERNAL_URL` | interne HTTPS-URL fuer `nginx`/BFF |
 | `OIDC_JWKS_URL` | JWKS-Endpunkt zur Schluesselpruefung |
@@ -286,13 +290,13 @@ die Umsetzungs-Tasks; fest steht nur die Rollentrennung
 ### 4.1 `pub_url` und Issuer
 
 - `pub_url` beziehungsweise Issuer ist
-  `https://localhost:8443/auth/v1/` (ADR-002
+  `https://localhost:8140/auth/v1/` (ADR-002
   Entscheidung 2). Ueber diesen Issuer zeigen
   Discovery und JWKS fuer Browser, BFF, Backend und
   Collector.
 - Rauthy wird intern per HTTPS mit einem `step-ca`-
   Zertifikat erreicht; `nginx` terminiert die externe
-  TLS-Verbindung auf `8443` (Abschnitt 6).
+  TLS-Verbindung auf `8140` (Abschnitt 6).
 - Version: Rauthy `0.38.3`, per Tag gepinnt
   (ADR-002 Entscheidung 1).
 
@@ -371,7 +375,7 @@ verifizieren.
 ### 5.3 `nginx`-Serverzertifikat
 
 - `nginx` nutzt ein von der `step-ca` ausgestelltes
-  Leaf-Zertifikat fuer `https://localhost:8443`
+  Leaf-Zertifikat fuer `https://localhost:8140`
   (Oeffentliche Origin, ADR-002 Entscheidung 2).
 - Zertifikat und Schluessel liegen auf einem Volume,
   das `webui` (und zum Ausstellen `step-ca`) lesen
@@ -422,9 +426,9 @@ Rate-Limits `30r/s` mit Burst `60`, `nodelay` und
 Status `429`) bleiben bestehen und werden um die
 Auth-Routen ergaenzt.
 
-- `listen 8443 ssl` (extern): TLS-Terminierung auf
-  `https://localhost:8443`; interner Container-Port
-  ist **offen**.
+- `listen 8140 ssl` (extern): TLS-Terminierung auf
+  `https://localhost:8140`; Host- und Container-Port
+  sind `8140`.
 - `/auth/v1/` (Vorschlag): Proxy an `rauthy` fuer
   Login-UI und OIDC-Endpunkte.
 - Admin-Pfade von Rauthy: `403`, nicht proxyen.
@@ -471,7 +475,7 @@ Auth-Routen ergaenzt.
 
 ## 7. HTTP-Schnittstellen
 
-Externe Basis ist `https://localhost:8443`. Fehler der
+Externe Basis ist `https://localhost:8140`. Fehler der
 Frontend-API verwenden die JSON-Form `{"detail": "…"}`
 mit Textmeldung (SPECS §3); `401` traegt zusaetzlich
 die `WWW-Authenticate`-Challenge (Format **offen**,
@@ -657,7 +661,7 @@ Auth-Extension fuer Collector Contrib `0.114.0` sind
 # Schema (Namen offen, Abschnitt 13)
 extensions:
   <oidc-extension>:
-    issuer: https://localhost:8443/auth/v1/
+    issuer: https://localhost:8140/auth/v1/
     audience: otlp-collector
 
 receivers:
@@ -813,7 +817,7 @@ details stehen in SPECS Abschnitt 10 und in
   Secret-Werte, Compose-Dienste und Healthchecks,
   Abwesenheit von Secrets im Repository.
 - **Playwright-E2E:** vollstaendiger Stack ueber
-  `https://localhost:8443` mit Browser-Login ueber
+  `https://localhost:8140` mit Browser-Login ueber
   die IdP-Seite (`scripts/run-e2e.sh`); API-Tests mit
   Token fuer Rechnen, Historie und Einzelabruf je
   Rolle (PDR-002 D8); mehr als zehn Berechnungen je
@@ -827,7 +831,7 @@ details stehen in SPECS Abschnitt 10 und in
   abgelehnt; `user` sieht nur die eigenen zehn;
   `admin` hoechstens 30 Zeilen; fremde `timeout` nie
   lesbar; Telemetrie ohne Token still verworfen;
-  extern nur `8443`, `/healthz` und `/api/health`
+  extern nur `8140`, `/healthz` und `/api/health`
   ohne Anmeldung.
 
 ## 13. Offene Punkte und Risiken

@@ -67,8 +67,12 @@ nach den Regeln in D2 und D3.
   step ca renew --daemon --exec "nginx -s reload"
   ```
 
-  `nginx` bleibt TLS-Terminator; Port 8443 wegen
-  `cap_drop ALL`.
+  `nginx` bleibt TLS-Terminator; die ursprüngliche
+  Portentscheidung war `8443` wegen `cap_drop ALL`.
+
+  **Aktueller Stand (TASK-91):** Die WebUI verwendet
+  `8140` aus dem bestätigten Port-Block `8140`–`8149`;
+  TLS bleibt Pflicht. Der Port bleibt unprivilegiert.
 - **D8 E2E:** Browser-Login und API-Tests mit Token.
 
 ## Begründung

@@ -23,7 +23,7 @@ Ziel ist der Übergang vom anonymen Betrieb zu `M11`:
 - Rollen `admin` und `user` kommen aus dem Token des IdP.
 - Die Historie ist je Nutzer getrennt; der Einzelabruf ist
   serverseitig durch `owner=sub` begrenzt.
-- Extern endet der Stack an `https://localhost:8443`; `nginx`
+- Extern endet der Stack an `https://localhost:8140`; `nginx`
   terminiert die TLS-Verbindung mit Leaf-Zertifikaten der
   Dev-CA `step-ca`. Ausnahme ohne Authentifizierung bleiben
   `/healthz` und `/api/health` (Abschnitt 11 und SPECS §15).
@@ -38,7 +38,7 @@ dieser Festlegung, soweit sie Abschnitt 12 offen lässt.
 
 | Komponente | Vertrauenszone | Prüft / Aufgabe |
 |---|---|---|
-| Browser | außerhalb, Loopback `8443` | legt Session-Cookie vor |
+| Browser | außerhalb, Loopback `8140` | legt Session-Cookie vor |
 | `nginx` (`webui`) | `edge_net`, `metrics_net` | TLS-Terminierung, Rate-Limit |
 | Frontend/BFF | `edge_net`, `core_net` | Token-Prüfung, Token-Exchange |
 | Backend | `core_net` | Token-Prüfung, `owner=sub` |
@@ -121,7 +121,7 @@ Ohne Session sind weder Rechnen noch Historie verfügbar
 ## 5. Berechnungs-Ablauf
 
 1. Der Browser sendet `POST /api/calculate` über `nginx`
-   (TLS-Terminierung auf `8443`) an das Frontend.
+   (TLS-Terminierung auf `8140`) an das Frontend.
 2. Das Frontend prüft das Token selbst (`iss`, `exp`,
    eigene `aud`, `typ`). Es validiert die Eingabe, vergibt
    die `calculation_id` und tauscht den User-Token per
