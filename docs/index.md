@@ -16,7 +16,8 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
   Datenfluss.
 - [observability.md](observability.md) — OTel-Signale, Collector und
   Korrelation.
-- [security.md](security.md) — Secrets, XML und Container-Härtung.
+- [security.md](security.md) — Secrets, interne Dienstkommunikation und
+  Container-Härtung.
 - [SECURITY.md](../SECURITY.md) — unterstützte Versionen und
   Meldung von Sicherheitslücken.
 - [testing.md](testing.md) — Teststrategie und Nachweise.
@@ -31,6 +32,9 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 - [ADR-0002](adr-0002-auth-idp-tls.md)
   — AuthN/AuthZ, IdP, TLS und per-User-Historie
   (`TASK-33.4`).
+- [ADR-0003](adr-0003-grpc-backend.md)
+  — gRPC-Vertrag zwischen Frontend und Backend, Supersede von ADR-0001
+  (`TASK-86`).
 - [design-auth.md](design-auth.md) — Feinkonzept zu
   Authentifizierung, Rollen, per-User-Historie und
   Telemetrie (`TASK-33.6`).
@@ -50,7 +54,7 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
   Zielbild, Umsetzung und Grenzen.
 - [adr-0001-rest-soap-rust-stack.md](adr-0001-rest-soap-rust-stack.md)
   und [pdr-0001-anonymer-dezimalrechner.md](pdr-0001-anonymer-dezimalrechner.md)
-  — ADR und PDR zu TASK-11.4.1.
+  — ADR und PDR zu TASK-11.4.1; ADR-0001 ist durch ADR-0003 abgelöst.
 - [architecture-diagrams.md](architecture-diagrams.md) —
   Architekturzeichnungen zu TASK-11.4.4: Infrastruktur und
   Services getrennt als Mermaid.

@@ -115,13 +115,17 @@ Rauthy v0.38.3):
   private Schlüssel und Secret-Zuweisungen. Ein Treffer blockiert den Commit.
 - Logs enthalten keine Secrets oder unnötigen personenbezogenen Daten.
 
-## XML und SOAP
+## Interner gRPC-Aufruf
 
-SOAP-XML darf ausschließlich mit einem Parser verarbeitet werden, der
-`DOCTYPE` und externe Entitäten ablehnt. Die Rust-Entscheidung nutzt
-`quick-xml`; der Parser muss DTD-/Entity-Verarbeitung explizit abweisen. Das
-SOAP-Request-Limit beträgt 64 KiB. Wohlgeformtheit, SOAP-1.1-Envelope,
-Namespaces, Pflichtfelder, UUID und fachliche Werte werden geprüft.
+Bis zur Umstellung in `TASK-88` verwendet der Quellstand noch SOAP/XML. Dafür
+gilt weiterhin: Parser müssen `DOCTYPE` und externe Entitäten abweisen.
+
+Der Backend-Aufruf verwendet gRPC über HTTP/2 mit h2c im isolierten
+`core_net`; der Backend-Port `50051` ist nicht an den Host gebunden. Die
+gRPC-Nachrichtengröße ist auf 64 KiB begrenzt. Das Frontend sendet einen
+Bearer-Token aus dem Token-Exchange (`typ=at+jwt`, `aud=backend`); ein fehlender
+oder ungültiger Token ergibt `UNAUTHENTICATED`. TLS für interne Strecken ist
+eine separate offene Entscheidung.
 
 ## Container-Härtung
 
