@@ -16,9 +16,10 @@ Library           String
 
 *** Variables ***
 # Env-Vertrag des Runners (scripts/run-robot.sh): ROBOT_BASE_URL, ROBOT_CA_CERT
-# und die sechs RAUTHY_*-Werte. Die Zugangsdaten werden im Suite Setup per
-# Get Environment Variable geladen (Load Credentials From Environment);
-# fehlende Pflichtwerte brechen dort rot ab, kein stiller Skip.
+# und die vier RAUTHY_USER1_*/RAUTHY_USER2_*-Werte (admin nutzt kein Test).
+# Die Zugangsdaten werden im Suite Setup geladen (Load Credentials From
+# Environment); Passwoerter als Secret-Variablen, damit sie nicht in Logs
+# erscheinen. Fehlende Pflichtwerte brechen dort rot ab, kein stiller Skip.
 ${BASE_URL}           %{ROBOT_BASE_URL=https://localhost:8140}
 ${CA_CERT}            %{ROBOT_CA_CERT=}
 
@@ -54,38 +55,30 @@ Clean Up Auth Suite
 
 Validate Required Environment
     [Documentation]    Bricht rot ab, wenn ein Pflichtwert fehlt oder leer ist.
+    ...                Benoetigt werden nur user1/user2 (admin nutzt kein Test).
+    ...                Die Pruefung loggt nur Variablennamen, keine Werte.
     @{required}=    Create List
     ...    RAUTHY_USER1_EMAIL    RAUTHY_USER1_PASSWORD
     ...    RAUTHY_USER2_EMAIL    RAUTHY_USER2_PASSWORD
-    ...    RAUTHY_ADMIN_EMAIL    RAUTHY_ADMIN_PASSWORD
-    @{missing}=    Create List
-    FOR    ${name}    IN    @{required}
-        ${value}=    Get Environment Variable    ${name}    ${EMPTY}
-        IF    not $value.strip()
-            Append To List    ${missing}    ${name}
-        END
-    END
+    ${missing}=    Evaluate    [n for n in $required if not os.environ.get(n, "").strip()]    modules=os
     IF    $missing
         ${names}=    Evaluate    ", ".join($missing)
         Fail    Pflichtwerte fuer die Auth-Abnahme fehlen: ${names}. Werte aus config/local-secrets.conf exportieren.
     END
 
 Load Credentials From Environment
-    [Documentation]    Liest die Zugangsdaten der drei Rollen ausschliesslich
-    ...                aus der Umgebung (vom Runner aus config/local-secrets.conf
-    ...                exportiert) und stellt sie als Suite-Variablen bereit.
-    ${email}=    Get Environment Variable    RAUTHY_USER1_EMAIL    ${EMPTY}
-    ${password}=    Get Environment Variable    RAUTHY_USER1_PASSWORD    ${EMPTY}
-    VAR    ${USER1_EMAIL}    ${email.strip()}    scope=SUITE
-    VAR    ${USER1_PASSWORD}    ${password.strip()}    scope=SUITE
-    ${email}=    Get Environment Variable    RAUTHY_USER2_EMAIL    ${EMPTY}
-    ${password}=    Get Environment Variable    RAUTHY_USER2_PASSWORD    ${EMPTY}
-    VAR    ${USER2_EMAIL}    ${email.strip()}    scope=SUITE
-    VAR    ${USER2_PASSWORD}    ${password.strip()}    scope=SUITE
-    ${email}=    Get Environment Variable    RAUTHY_ADMIN_EMAIL    ${EMPTY}
-    ${password}=    Get Environment Variable    RAUTHY_ADMIN_PASSWORD    ${EMPTY}
-    VAR    ${ADMIN_EMAIL}    ${email.strip()}    scope=SUITE
-    VAR    ${ADMIN_PASSWORD}    ${password.strip()}    scope=SUITE
+    [Documentation]    Liest die Zugangsdaten von user1/user2 ausschliesslich aus
+    ...                der Umgebung (vom Runner aus config/local-secrets.conf
+    ...                exportiert). Passwoerter werden als Secret-Variablen
+    ...                (RF 7.4+) angelegt: Robot Framework maskiert sie in Logs,
+    ...                Fill Secret fuellet sie ohne Klartext-Log. Admin wird nicht
+    ...                benoetigt.
+    VAR    ${USER1_EMAIL}    %{RAUTHY_USER1_EMAIL=}    scope=SUITE
+    ${pw}=    Evaluate    robot.utils.Secret(os.environ.get("RAUTHY_USER1_PASSWORD", "").strip())    modules=os,robot.utils
+    VAR    ${USER1_PASSWORD}    ${pw}    scope=SUITE
+    VAR    ${USER2_EMAIL}    %{RAUTHY_USER2_EMAIL=}    scope=SUITE
+    ${pw}=    Evaluate    robot.utils.Secret(os.environ.get("RAUTHY_USER2_PASSWORD", "").strip())    modules=os,robot.utils
+    VAR    ${USER2_PASSWORD}    ${pw}    scope=SUITE
 
 Resolve Tls Verification
     [Documentation]    RequestsLibrary verifiziert mit der Dev-CA, wenn
@@ -137,7 +130,9 @@ Idp Login Page Should Be Open
 Login Through Idp
     [Documentation]    Meldet den Browser ueber die Rauthy-Login-Seite an und
     ...                wartet, bis die WebUI mit geladener Historie bereit ist.
-    [Arguments]    ${email}    ${password}
+    ...                Das Passwort ist eine Secret-Variable und wird per
+    ...                Fill Secret gefuellt: kein Klartext in den Logs.
+    [Arguments]    ${email}    ${password: Secret}
     Go To    ${BASE_URL}/
     Idp Login Page Should Be Open
     # Die Rauthy-Seite ist eine Svelte-App: der Login-Button wird erst nach
@@ -158,7 +153,7 @@ Login Through Idp
     END
     Click    ${LOGIN_BUTTON}
     Wait For Elements State    ${PASSWORD_INPUT}    visible    timeout=30 s
-    Fill Text    ${PASSWORD_INPUT}    ${password}
+    Fill Secret    ${PASSWORD_INPUT}    $password
     # Die Historie laedt nur mit gueltiger Session; die Antwort beweist, dass
     # der Callback eine Session gesetzt hat und das Neuladen abgeschlossen ist.
     ${history}=    Promise To    Wait For Response    **/api/history    timeout=30 s
