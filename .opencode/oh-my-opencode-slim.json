@@ -916,16 +916,16 @@
         },
         "bash": {
           "*": "deny",
-          "*backlog *": "allow",
+          "backlog *": "allow",
           "*backlog.sh*": "allow",
-          "*git log*": "allow",
+          "git log*": "allow",
           "*codemap.mjs*": "allow"
         },
         "shell": {
           "*": "deny",
-          "*backlog *": "allow",
+          "backlog *": "allow",
           "*backlog.sh*": "allow",
-          "*git log*": "allow",
+          "git log*": "allow",
           "*codemap.mjs*": "allow"
         }
       },
