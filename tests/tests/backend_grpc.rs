@@ -85,6 +85,7 @@ const GRPC_PATH: &str = "/calculator.v1.CalculatorService/SubmitCalculation";
 const DIVISION_BY_ZERO_MESSAGE: &str = "Null ist als Divisor nicht erlaubt.";
 const INVALID_OPERAND_MESSAGE: &str = "Der Operand ist keine gültige Dezimalzahl.";
 const INVALID_OPERATOR_MESSAGE: &str = "Ungültiger Operator: erlaubt sind '+', '-', '*' und '/'.";
+const INVALID_UUID_MESSAGE: &str = "calculation_id ist keine gültige UUID.";
 const RANGE_MESSAGE: &str = "Der Betrag darf 1e12 nicht überschreiten.";
 const SCALE_MESSAGE: &str = "Maximal 10 Nachkommastellen sind erlaubt.";
 const BUSY_MESSAGE: &str = "Der Berechnungsdienst ist ausgelastet; bitte später erneut versuchen.";
@@ -710,6 +711,38 @@ async fn validation_errors_map_to_invalid_argument_with_verbatim_messages() {
     assert!(
         order.lock().unwrap().is_empty(),
         "abgewiesene Eingaben dürfen keinen Datenbankeintrag erzeugen"
+    );
+}
+
+/// Eine Nicht-UUID als `calculation_id` ist ein Strukturfehler: Trotz gültigem
+/// Token, vorhandenem Worker und gültigen Operanden (1 + 2) muss der gRPC-Pfad
+/// mit INVALID_ARGUMENT und der wörtlichen Meldung aus dem SOAP-Pfad
+/// (calc-core, `MSG_INVALID_UUID`) ablehnen. Die Anfrage darf weder als
+/// accepted bestätigt noch an den Worker veröffentlicht werden (SPECS §4/§5;
+/// die UUID wird vor der Verwendung als Redis-Key validiert).
+#[tokio::test(flavor = "multi_thread")]
+async fn non_uuid_calculation_id_yields_invalid_argument_without_processing() {
+    let (worker, _store, _publisher, order) = worker_with_fakes(WorkerLimits::default());
+    let addr = spawn_server(Some(Arc::clone(&worker))).await;
+
+    let mut message = request("1", "+", "2");
+    message.calculation_id = "keine-uuid".to_string();
+
+    submit_err(
+        addr,
+        message,
+        Some(&format!("Bearer {}", jwt(VALID))),
+        tonic::Code::InvalidArgument,
+        INVALID_UUID_MESSAGE,
+        "Nicht-UUID als calculation_id",
+    )
+    .await;
+
+    worker.shutdown().await;
+    assert!(
+        order.lock().unwrap().is_empty(),
+        "eine Nicht-UUID darf nicht an den Worker veröffentlicht werden: {:?}",
+        order.lock().unwrap()
     );
 }
 
