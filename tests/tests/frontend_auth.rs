@@ -358,16 +358,16 @@ impl OidcClient for FakeOidc {
     }
 }
 
-/// Setzt die beiden Pflicht-Redirect-URIs jeder Testkonfiguration; das Skript
-/// hat keine stillen 8443-Defaults mehr.
+/// Setzt die beiden Pflicht-Redirect-URIs jeder Testkonfiguration; die
+/// Konfiguration hat keine stillen Defaults mehr (TASK-91: WebUI-Port 8140).
 fn insert_required_uris(map: &mut HashMap<String, String>) {
     map.insert(
         "OIDC_REDIRECT_URI".to_string(),
-        "https://localhost:8444/login/oauth2/code/rauthy".to_string(),
+        "https://localhost:8140/login/oauth2/code/rauthy".to_string(),
     );
     map.insert(
         "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
-        "https://localhost:8444/".to_string(),
+        "https://localhost:8140/".to_string(),
     );
 }
 
@@ -1856,7 +1856,7 @@ fn oidc_endpoint_defaults_use_auth_v1_oidc_paths() {
 }
 
 /// Beide Redirect-URIs sind Pflicht: ein fehlender Wert ist ein
-/// Konfigurationsfehler mit dem Variablennamen, kein stiller 8443-Default.
+/// Konfigurationsfehler mit dem Variablennamen, kein stiller 8140-Default.
 #[test]
 fn auth_config_requires_both_redirect_uris() {
     for missing in ["OIDC_REDIRECT_URI", "OIDC_POST_LOGOUT_REDIRECT_URI"] {
