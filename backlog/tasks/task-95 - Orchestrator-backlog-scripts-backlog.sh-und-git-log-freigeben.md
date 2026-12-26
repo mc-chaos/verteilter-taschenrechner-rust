@@ -4,9 +4,9 @@ title: 'Orchestrator: backlog, scripts/backlog.sh und git log freigeben'
 status: To Do
 assignee: []
 created_date: '2026-12-26T02:41:28Z'
-updated_date: '2026-12-26T03:05:55Z'
+updated_date: '2026-12-26T03:16:26Z'
 field_updated_at:
-  content: '2026-12-26T03:05:55.891Z'
+  content: '2026-12-26T03:16:26.546Z'
 labels: []
 dependencies: []
 priority: medium
@@ -14,6 +14,8 @@ ordinal: 216000
 workflow_history:
   - at: '2026-12-26T02:41:29Z'
     status: To Do
+  - at: '2026-12-26T03:12:30Z'
+    checked: {ac: [1, 2, 3, 4, 5]}
 ---
 
 ## Description
@@ -24,11 +26,11 @@ Auftrag des Menschen via Workroot (2026-12-26): Orchestrator darf backlog, scrip
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 opencode.jsonc erlaubt dem Orchestrator backlog, scripts/backlog.sh und git log (bash/shell: * bleibt deny)
-- [ ] #2 scripts/backlog.sh existiert mit Pflicht-Header und fuehrt die Backlog-CLI in der Git-Wurzel aus
-- [ ] #3 Rollen-Hook 060-role-write-scope erlaubt Role: orchestrator backlog/; Tests in tests/unit/role_write_scope.bats angepasst und gruen
-- [ ] #4 AGENTS.md und betroffene Docs beschreiben die neuen Orchestrator-Rechte konsistent
-- [ ] #5 Alle lokalen Checks gruen
+- [x] #1 opencode.jsonc erlaubt dem Orchestrator backlog, scripts/backlog.sh und git log (bash/shell: * bleibt deny)
+- [x] #2 scripts/backlog.sh existiert mit Pflicht-Header und fuehrt die Backlog-CLI in der Git-Wurzel aus
+- [x] #3 Rollen-Hook 060-role-write-scope erlaubt Role: orchestrator backlog/; Tests in tests/unit/role_write_scope.bats angepasst und gruen
+- [x] #4 AGENTS.md und betroffene Docs beschreiben die neuen Orchestrator-Rechte konsistent
+- [x] #5 Alle lokalen Checks gruen
 - [ ] #6 Rueckmeldung an opencode-slim-test per Agent-Bus gesendet
 <!-- AC:END -->
 
@@ -80,6 +82,46 @@ Must-Fix geprüft und sauber geschlossen.
 - Beschreibungsstring `:887` („Schreibt ausschließlich AGENTS.md, sonst keine Datei") ist nach der Backlog-Freigabe kosmetisch überholt; die Permission-Config ist maßgeblich.
 
 Damit sind alle Must-Fix- und Should-Fix-Punkte aus meinen Vorrunden geschlossen.
+
+---
+
+author: judge
+created: 2026-12-26T03:12:30Z
+
+---
+
+Votum: PASS (Judge)
+
+Pruefung von TASK-95 im Worktree M13/task-95-orchestrator-backlog, HEAD 53a6a02 (Basis 95f8a82, 11 Commits). Arbeitsbaum vor dem Votum sauber.
+
+AC #1 — PASS: opencode.jsonc:116-129 (bash und shell) setzen "*": "deny" plus "backlog *", "*backlog.sh*", "git log*", "*codemap.mjs*" auf allow. Plugin-Config .opencode/oh-my-opencode-slim.json:917-929 deckungsgleich (verankerte Muster, kein fuehrendes *); Must-Fix aus dem Paladin-Votum damit geschlossen.
+
+AC #2 — PASS: scripts/backlog.sh:1-39 mit Shebang, Pflicht-Header (# Linting Z.2, # Testing Z.3, # Frameworks Z.4), set -euo pipefail (Z.18), fuehrt die CLI in der Git-Wurzel aus (git rev-parse --show-toplevel + cd, Z.20-21) und reicht Argumente/Exit-Status durch (exec, Z.24/31/35). Tests: tests/unit/orchestrator_permissions.bats:204-249.
+
+AC #3 — PASS: Hook .githooks/hooks/commit-msg/060-role-write-scope:86 ergaenzt role_paths um backlog/. Tests tests/unit/role_write_scope.bats:143-168 (backlog/tasks und backlog/config.yml erlaubt; Gegenprobe backlog.md abgelehnt). bats 166 ok / 0 not ok (Validator).
+
+AC #4 — PASS: AGENTS.md (Abschnitt 0, Rollen-Tabelle, Host-Berechtigungen, Status-Uebergabe) sowie docs/workflow.md:123+130-133, docs/task-management.md:100-105, docs/plan.md:68, docs/project-start.md:81-84 beschreiben die neuen Orchestrator-Rechte konsistent.
+
+AC #5 — PASS: Validator-Voten (3 Laeufe, letzter HEAD 799e2d3) gruen: 52 Workspace-Tests, 166 bats, fmt/clippy/cargo test/shellcheck/yamllint/markdownlint/check-relative-links/doctor.sh saemtlich Exit 0.
+
+AC #6 — OFFEN (nicht abgehakt): Noch keine Rueckmeldung von Verteilter-Taschenrechner-rust an opencode-slim-test im Agent-Bus seit der Direktive 2026-12-26 (geprueft .bus/inbox/opencode-slim-test/ und .bus/delivered/opencode-slim-test/). Kein Code-Mangel, sondern Abschluss-Schritt nach dem Merge (wie bei den Schwesterprojekten); vor Task-Done senden und belegen.
+
+Voten im Task vorhanden: Validator PASS (3x), Paladin PASS (Devil/Review). Keine offenen Must-Fixes. Keine neuen TODO/FIXME in den geaenderten Dateien.
+
+Fazit: Judge-Gate PASS; AC #6 bleibt als Schritt nach dem Merge offen.
+
+---
+
+author: chronicler
+created: 2026-12-26T03:16:26Z
+
+---
+
+Doku-Votum: PASS. Die beiden Findings sind geschlossen; die vorhandenen Doku-Aenderungen sind konsistent. Keine Nachbesserung noetig.
+
+- Technische Aussagen geprueft anhand der aktualisierten AGENTS.md, opencode.jsonc, Plugin-Konfiguration und Doku.
+- Markdown-Struktur/Formatierung manuell geprueft; Linkcheck nicht ausfuehrbar (keine Shell/CLI).
+- Die Beschreibungen nennen jetzt *codemap.mjs*; die Doku erfasst die Befehlsmuster, die umgehbare Host-Schranke, den Index-Check durch fast-generic und das Votum-Transkriptionsverbot.
 
 ---
 <!-- COMMENTS:END -->
