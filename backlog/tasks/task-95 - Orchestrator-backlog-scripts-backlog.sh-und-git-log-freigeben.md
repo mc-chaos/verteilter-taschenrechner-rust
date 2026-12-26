@@ -1,12 +1,13 @@
 ---
 id: TASK-95
 title: 'Orchestrator: backlog, scripts/backlog.sh und git log freigeben'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-26T02:41:28Z'
-updated_date: '2026-12-26T03:16:26Z'
+updated_date: '2026-12-26T03:19:22Z'
 field_updated_at:
-  content: '2026-12-26T03:16:26.546Z'
+  content: '2026-12-26T03:19:22.575Z'
+  status: '2026-12-26T03:19:22.575Z'
 labels: []
 dependencies: []
 priority: medium
@@ -16,6 +17,10 @@ workflow_history:
     status: To Do
   - at: '2026-12-26T03:12:30Z'
     checked: {ac: [1, 2, 3, 4, 5]}
+  - at: '2026-12-26T03:19:22Z'
+    from: To Do
+    status: Done
+    checked: {ac: [6]}
 ---
 
 ## Description
@@ -31,7 +36,7 @@ Auftrag des Menschen via Workroot (2026-12-26): Orchestrator darf backlog, scrip
 - [x] #3 Rollen-Hook 060-role-write-scope erlaubt Role: orchestrator backlog/; Tests in tests/unit/role_write_scope.bats angepasst und gruen
 - [x] #4 AGENTS.md und betroffene Docs beschreiben die neuen Orchestrator-Rechte konsistent
 - [x] #5 Alle lokalen Checks gruen
-- [ ] #6 Rueckmeldung an opencode-slim-test per Agent-Bus gesendet
+- [x] #6 Rueckmeldung an opencode-slim-test per Agent-Bus gesendet
 <!-- AC:END -->
 
 ## Comments
@@ -122,6 +127,24 @@ Doku-Votum: PASS. Die beiden Findings sind geschlossen; die vorhandenen Doku-Aen
 - Technische Aussagen geprueft anhand der aktualisierten AGENTS.md, opencode.jsonc, Plugin-Konfiguration und Doku.
 - Markdown-Struktur/Formatierung manuell geprueft; Linkcheck nicht ausfuehrbar (keine Shell/CLI).
 - Die Beschreibungen nennen jetzt *codemap.mjs*; die Doku erfasst die Befehlsmuster, die umgehbare Host-Schranke, den Index-Check durch fast-generic und das Votum-Transkriptionsverbot.
+
+---
+
+author: validator
+created: 2026-12-26T03:18:52Z
+
+---
+
+Test-Gate PASS (Validator, final, HEAD d6bda69). Worktree M13/task-95-orchestrator-backlog, HEAD d6bda69, Arbeitsbaum vor Lauf sauber. Befehle und Exit-Status: scripts/cargo.sh fmt --all -- --check -> 0; scripts/cargo.sh clippy --workspace --all-targets -- -D warnings -> 0; scripts/cargo.sh test --workspace -> initial Exit 101 (Infrastruktur: could not find Cargo.toml in /workdir), einmal wiederholt -> 0 (52 bestanden, 0 failed); scripts/cargo.sh test --manifest-path tests/Cargo.toml -> initial Exit 101 (Infrastruktur: manifest path tests/Cargo.toml does not exist), einmal wiederholt -> 0 (alle Suites ok, 0 failed, 1 ignoriert); shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/* -> 0; yamllint . -> 0; bats tests/unit -> 0 (166 ok, 0 not ok); markdownlint AGENTS.md README.md CHANGELOG.md docs -> 0; python3 scripts/check-relative-links.py -> 0 (382 Links geprueft, 0 gebrochen); scripts/doctor.sh -> 0 (Projektbasis gesund); scripts/backlog.sh task list --plain -> 0 (53 Zeilen). Rollen-Schreibhoheit geprueft fuer alle 15 Commits seit Basis 95f8a82: alle Dateien innerhalb der Schreiboheit des Role-Trailers (prover nur tests/, warden .githooks/opencode.jsonc/scripts/.opencode, governance docs/CHANGELOG, orchestrator nur AGENTS.md, backlog nur backlog/**), keine Verstoesse. Logs: /tmp/opencode/task95f-*.log.
+
+---
+
+author: orchestrator
+created: 2026-12-26T03:19:22Z
+
+---
+
+AC #6 erfuellt: Rueckmeldung 'erledigt' an opencode-slim-test per Agent-Bus gesendet (msg-20261226T031908.311Z-b6d7).
 
 ---
 <!-- COMMENTS:END -->
