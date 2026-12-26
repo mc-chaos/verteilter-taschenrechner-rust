@@ -67,7 +67,7 @@ RAUTHY_USER1_EMAIL=user1@example.invalid
 RAUTHY_USER2_EMAIL=user2@example.invalid
 # Pflicht: das Skript bildet die oeffentliche Origin aus dem WebUI-Port; es
 # gibt keinen stillen 8443-Fallback mehr.
-WEBUI_PORT=8443
+WEBUI_PORT=8140
 OIDC_CLIENT_ID_BFF=browser
 OIDC_CLIENT_ID_BACKEND=backend
 OIDC_CLIENT_ID_OPERATOR=operator

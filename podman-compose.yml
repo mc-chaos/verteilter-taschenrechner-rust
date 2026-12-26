@@ -63,14 +63,14 @@ services:
       context: ./services/webui
       dockerfile: Containerfile
     user: "101:101"
-    # Nur Loopback; 8443 statt 8080, weil cap_drop ALL privilegierte Ports
-    # verbietet (ADR-002 Entscheidung 2). Der Container lauscht auf 8443 (TLS)
+    # Nur Loopback; 8140 statt 8080, weil cap_drop ALL privilegierte Ports
+    # verbietet (ADR-002 Entscheidung 2). Der Container lauscht auf 8140 (TLS)
     # und zusaetzlich auf 8080 (nur /nginx_status fuer den Collector-Scrape).
-    # WEBUI_PORT ist nur der Host-Port: Er muss mit OIDC_ISSUER und
-    # RAUTHY_PUB_URL in config/env-template uebereinstimmen (Abnahme z. B. auf
-    # 8444); der Port im Container bleibt 8443.
+    # WEBUI_PORT ist Host- und Container-Port zugleich: Er muss mit OIDC_ISSUER
+    # und RAUTHY_PUB_URL in config/env-template uebereinstimmen (Abnahme z. B.
+    # auf 8141); der Port im Container ist ebenfalls 8140.
     ports:
-      - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8443}:8443"
+      - "${LOOPBACK_BIND:-127.0.0.1}:${WEBUI_PORT:-8140}:8140"
     environment:
       # Fuer den Renewal-Daemon im Entrypoint; Werte nur zur Laufzeit.
       # Das Provisioner-Passwort ist eine Alias-Schreibweise des einen
@@ -156,10 +156,10 @@ services:
       # Redirect-URIs des Browser-Logins. Rauthy registriert beim Bootstrap
       # dieselben Werte aus WEBUI_PORT (scripts/rauthy-bootstrap.sh,
       # PUBLIC_ORIGIN); ohne sie faellt das Frontend auf seinen eingebauten
-      # 8443-Fallback zurueck und der Callback schlaegt auf jedem anderen Port
+      # 8140-Fallback zurueck und der Callback schlaegt auf jedem anderen Port
       # fehl. Deshalb werden sie hier aus WEBUI_PORT abgeleitet statt fest
       # verdrahtet - und ohne WEBUI_PORT bricht die Interpolation ab, statt
-      # still 8443 anzunehmen. Die Ziele liegen ausserhalb von /auth/v1 und
+      # still 8140 anzunehmen. Die Ziele liegen ausserhalb von /auth/v1 und
       # muessen exakt den beim Client registrierten URIs entsprechen (Rauthy
       # lehnt sonst mit "Invalid redirect uri" ab).
       OIDC_REDIRECT_URI: "https://localhost:${WEBUI_PORT:?WEBUI_PORT fehlt}/login/oauth2/code/rauthy"  # yamllint disable-line rule:line-length
@@ -433,9 +433,9 @@ services:
     restart: unless-stopped
 
   # Der Collector validiert Tokens exakt gegen die oeffentliche Issuer-URL
-  # (OIDC_ISSUER, z. B. https://localhost:8444/auth/v1/). Im Container-Netz ist
+  # (OIDC_ISSUER, z. B. https://localhost:8140/auth/v1/). Im Container-Netz ist
   # `localhost` aber der Collector selbst. Dieser TCP-Proxy teilt sich den
-  # Netz-Namespace des Collectors und lauscht dort auf 127.0.0.1:8444; er
+  # Netz-Namespace des Collectors und lauscht dort auf 127.0.0.1:8140; er
   # reicht die Verbindung an Rauthy (8443) weiter. Rauthys Leaf traegt
   # `--san localhost`, deshalb bleibt die TLS- und Issuer-Pruefung exakt.
   issuer-proxy:
@@ -445,7 +445,7 @@ services:
     # stabil auf 127.0.0.1:<WEBUI_PORT>, bevor der Collector seine OIDC-
     # Discovery macht. Die Netzwerke des Collectors liegen deshalb hier;
     # der Alias otel-collector haelt die DNS-Namen fuer alle Peers stabil.
-    # Non-root (nginx-User des Images, 101): Port 8444 ist unprivilegiert,
+    # Non-root (nginx-User des Images, 101): Port 8140 ist unprivilegiert,
     # cap_drop ALL bleibt moeglich. Die Konfiguration wird aus der Vorlage
     # mit dem tatsaechlichen WEBUI_PORT nach /tmp (tmpfs) geschrieben.
     user: "101:101"

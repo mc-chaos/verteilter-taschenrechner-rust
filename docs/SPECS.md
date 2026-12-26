@@ -413,8 +413,10 @@ Drei isolierte Bridge-Netze:
   kein Host-Port.
 
 Nur `webui` bindet den Host-Port an Loopback. Extern endet der Dienst am
-TLS-Endpunkt `https://localhost:8443` (Abschnitt 15, FR-05); nginx
-terminiert TLS und leitet intern an Port `8080` weiter. Andere Container
+TLS-Endpunkt `https://localhost:8140` (Abschnitt 15, FR-05); nginx
+terminiert TLS am Container-Port `8140`. Der Port-Block `8140`–`8149` ist
+für die WebUI bestätigt; aktuell wird `8140` verwendet. Port `8080` bleibt
+im Container ausschließlich für den `stub_status`-Scrape. Andere Container
 haben keine Host-Port-Bindung.
 
 | Dienst | Image/Version gemäß Referenz | Interner Port | Netz | Healthcheck/Abhängigkeiten |
@@ -613,8 +615,9 @@ Zustände und Texte:
 
 ### Nginx-Regeln
 
-- Einziger Host-Port ist Loopback-Port `8443`; nginx terminiert TLS auf
-  `https://localhost:8443` und lauscht intern auf `8080` (FR-05).
+- Einziger Host-Port ist Loopback-Port `8140`; nginx terminiert TLS auf
+  `https://localhost:8140` am Container-Port `8140`. Port `8080` dient
+  ausschließlich dem internen `stub_status`-Scrape (FR-05).
 - `server_tokens off`; Sicherheitsheader: `X-Content-Type-Options`,
   `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` und
   Content-Security-Policy gemäß Referenzkonfiguration.
@@ -716,7 +719,7 @@ Qualität, Hook-Hygiene und Secrets wie dort beschrieben.
   Systeme dürfen kontrolliert durch Fakes/Testdouble ersetzt werden,
   während echte Verträge zwischen Frontend und Backend laufen.
 - **End-to-End:** vollständiger Compose-Stack über den einzigen exponierten
-  TLS-Endpunkt `https://localhost:8443`; Browser-Login über die IdP-Seite,
+  TLS-Endpunkt `https://localhost:8140`; Browser-Login über die IdP-Seite,
   `/api/health` (unauthentifiziert), Layout, alle vier Operatoren, mehr als
   zehn Berechnungen je Nutzer, je Nutzer exakt die neuesten eigenen zehn
   Einträge und Null-Division-Sperre. Collector muss angenommene Spans,
@@ -863,7 +866,7 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
   prüft das Token nicht selbst. (Präzisiert gemäß Befund B-003 aus
   TASK-57.2.1)
 - **FR-05 – TLS-Endpunkt und Health-Ausnahme:** Externer Endpunkt
-  ist `https://localhost:8443` mit Leaf-Zertifikaten der
+  ist `https://localhost:8140` mit Leaf-Zertifikaten der
   `dev-step-ca` (SANs `localhost` und `webui`); nginx terminiert
   TLS. `/healthz` und `/api/health`
   sind als dokumentierte Ausnahme unauthentifiziert.
@@ -898,6 +901,6 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
 - OTLP-Pfade ohne Session antworten `401` mit Bearer-Challenge;
   `/healthz` und `/api/health` bleiben die einzigen offenen
   Ausnahmen. (FR-04, FR-05)
-- Der Stack ist extern nur über `https://localhost:8443`
+- Der Stack ist extern nur über `https://localhost:8140`
   erreichbar; `/healthz` und `/api/health` antworten ohne
   Anmeldung. (FR-05)

@@ -1,12 +1,12 @@
 import { defineConfig } from "@playwright/test";
 
 // Die E2E-Suite läuft gegen den gestarteten Compose-Stack ausschließlich über
-// den exponierten WebUI-Port. M11 endet an https://localhost:8443
-// (docs/SPECS.md §15, FR-05); E2E_BASE_URL überschreibt die Basis, damit ein
-// Lauf gegen einen anderen Port möglich bleibt. Hier wird kein Port fest
-// verdrahtet, der nicht überschreibbar wäre.
+// den exponierten WebUI-Port. TASK-91: Der Stack endet an https://localhost:8140
+// (docs/SPECS.md §15, FR-05; Port-Block 8140-8149); E2E_BASE_URL überschreibt
+// die Basis, damit ein Lauf gegen einen anderen Port möglich bleibt. Hier
+// wird kein Port fest verdrahtet, der nicht überschreibbar wäre.
 const { E2E_BASE_URL } = process.env;
-const baseURL = E2E_BASE_URL ?? "https://localhost:8443";
+const baseURL = E2E_BASE_URL ?? "https://localhost:8140";
 
 export default defineConfig({
   testDir: ".",
@@ -20,8 +20,9 @@ export default defineConfig({
   use: {
     baseURL,
     headless: true,
-    // M11 endet an https://localhost:8443 mit Leaf-Zertifikaten der Dev-CA
-    // step-ca (docs/SPECS.md §15, FR-05). Für HTTP-Basen ist die Option wirkungslos.
+    // TASK-91: Der Stack endet an https://localhost:8140 mit Leaf-Zertifikaten
+    // der Dev-CA step-ca (docs/SPECS.md §15, FR-05). Für HTTP-Basen ist die
+    // Option wirkungslos.
     //
     // Probelauf für TASK-33.13: Der Chromium-Browserkontext vertraut der Dev-CA
     // nicht über NODE_EXTRA_CA_CERTS; ohne diese Option bricht er mit

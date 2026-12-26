@@ -80,8 +80,8 @@ PostgreSQL, and publishes them through Redis Streams.
 ## Nutzung
 
 Die WebUI in `services/webui/` wird von Nginx ausgeliefert; nach dem Start
-des Stacks ist sie unter `https://localhost:8443` erreichbar (konfigurierter
-`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8443`). Der Browser
+des Stacks ist sie unter `https://localhost:8140` erreichbar (konfigurierter
+`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8140`). Der Browser
 erhält ein Zertifikat der lokalen Dev-CA (`step-ca`); dessen Root muss im
 Browser beziehungsweise Betriebssystem vertraut werden. Rechnen und Verlauf
 setzen eine Anmeldung voraus; angezeigt werden je nach Rolle die eigenen
@@ -90,7 +90,7 @@ beziehungsweise — als `admin` — fremden Einträge.
 ### Login und Authentifizierung (M11)
 
 - Einzige Login-Seite ist die Rauthy-Seite auf derselben Origin
-  (`https://localhost:8443/auth/v1/`); die WebUI hat kein eigenes
+  (`https://localhost:8140/auth/v1/`); die WebUI hat kein eigenes
   Login-Formular. Das Frontend (BFF) führt den Login aus und hält die
   Session in einem `HttpOnly`/`Secure`/`SameSite`-Cookie.
 - Antworten der IdP-Seite unter `/auth/v1/` behalten die
@@ -127,7 +127,7 @@ scripts/cargo.sh test --workspace
 | `crates/calc-core/` | Dezimaldomäne, Validierung, SOAP-Protokoll und OTel-Helfer |
 | `services/backend/` | SOAP-Server, Worker, Datenbank- und Redis-Zugriff (Containerfile) |
 | `services/frontend/` | REST, SOAP-Client, Verlauf und OTLP-Gateway (Containerfile) |
-| `services/webui/` | Statische WebUI mit Nginx, TLS auf `8443` |
+| `services/webui/` | Statische WebUI mit Nginx, TLS auf `8140` |
 | `services/db/` | PostgreSQL 16.6, `pg_otel`, Init, Rollen, Migrationen |
 | `services/otel/` | OpenTelemetry-Collector-Konfiguration mit versioniertem Runtime-Overlay (`${env:…}`-Platzhalter) |
 | `tests/` | Eigenständiges Test-Workspace; Testdateien gehören dem Prover |
