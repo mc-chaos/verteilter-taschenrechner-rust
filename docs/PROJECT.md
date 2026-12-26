@@ -22,8 +22,8 @@ für anonyme Nutzer, dessen Komponenten in getrennten Containern laufen.
 Nicht-Ziele: Benutzerkonten, mandantenfähige Verläufe, freie Formelausdrücke,
 Cloud- oder Kubernetes-Deployment.
 
-Der gRPC-Backend-Vertrag ist beschlossen, aber noch nicht implementiert; der
-aktuelle Quellstand verwendet bis `TASK-88` weiterhin SOAP.
+Der Backend-gRPC-Dienst ist implementiert; der Frontend-Client verwendet bis
+zur Umstellung in `TASK-88` weiterhin SOAP.
 
 Der GitHub-Actions-Workflow in `.github/workflows/ci.yml`
 spiegelt die verbindlichen lokalen Prüfungen auf GitHub

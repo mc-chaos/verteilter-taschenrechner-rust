@@ -3,7 +3,8 @@
 [README.md](../README.md) → [docs/index.md](index.md) →
 **adr-0003-grpc-backend.md**
 
-- **Status:** akzeptiert; Umsetzung ausstehend (`TASK-88`)
+- **Status:** akzeptiert; Backend-gRPC umgesetzt (`TASK-87`),
+  Frontend-Umstellung ausstehend (`TASK-88`)
 - **Datum:** 2026-12-21
 - **Autor:** `governance`
 - **Auslösender Task:** `TASK-86`
@@ -17,10 +18,10 @@ asynchrone Berechnungsablauf bleiben erhalten. ADR-0001 dokumentiert die
 frühere SOAP-Entscheidung und wird hiermit ausdrücklich abgelöst, nicht
 rückwirkend umgeschrieben.
 
-Der derzeitige Quellstand verwendet noch SOAP; die Umstellung des Frontend-
-Clients ist Gegenstand von `TASK-88`. Diese ADR und Abschnitt 4 der
-[Spezifikation](SPECS.md#4-grpc-vertrag) beschreiben den beschlossenen
-Zielvertrag, nicht den bereits verifizierten Laufzeitstand.
+Der Backend-gRPC-Dienst ist umgesetzt. Der Frontend-Client verwendet bis zur
+Umstellung in `TASK-88` weiterhin SOAP. Diese ADR und Abschnitt 4 der
+[Spezifikation](SPECS.md#4-grpc-vertrag) beschreiben den gRPC-Vertrag; die
+REST-Abbildung und durchgängige Integration folgen mit der Client-Umstellung.
 
 ## Optionen
 
@@ -40,8 +41,8 @@ Die zweite Option wird gewählt:
   `string operand_a = 2`, `string operator = 3` und `string operand_b = 4`.
   Die Antwort hat `string calculation_id = 1` und `string status = 2`;
   bei Annahme ist `status` gleich `"accepted"`.
-- Transport: gRPC über HTTP/2 mit h2c im isolierten `core_net`. Der interne
-  Backend-gRPC-Port ist `50051`, ohne Host-Port-Bindung. `GET /healthz` bleibt
+- Transport: gRPC über HTTP/2 mit h2c auf Port `50051` in den Backend-
+  Container-Netzen, ohne Host-Port-Bindung. `GET /healthz` bleibt
   HTTP auf Port `8001`. TLS für interne Strecken ist eine separate offene
   Entscheidung.
 - Der Aufruf verwendet den Bearer-Token aus dem Token-Exchange mit
@@ -77,9 +78,9 @@ Deadline-Fehler aus Kompatibilitätsgründen erhalten.
 gRPC mit einem versionierten Protobuf-Vertrag ersetzt den internen
 SOAP-/WSDL-Vertrag, ohne die öffentliche REST-Schnittstelle oder den
 asynchronen Datenfluss zu ändern. Die getrennte Backend-Kommunikation bleibt
-auf `core_net` begrenzt und erhält dieselbe Token-Prüfung. Eine Änderung der
-äußeren REST-Fehlertexte würde die bestehende Kompatibilität brechen und ist
-nicht Teil dieser Entscheidung.
+auf die Backend-Container-Netze begrenzt und erhält dieselbe Token-Prüfung.
+Eine Änderung der äußeren REST-Fehlertexte würde die bestehende Kompatibilität
+brechen und ist nicht Teil dieser Entscheidung.
 
 ## Konsequenzen
 
@@ -90,8 +91,8 @@ nicht Teil dieser Entscheidung.
   REST-Fehlerverträge fest.
 - WSDL, SOAPAction, XML-Envelope, SOAP-Parser und die zugehörigen
   XXE-/DOCTYPE-Anforderungen entfallen aus dem Backend-Vertrag.
-- Die Implementierung muss gRPC-Statuscodes auf die festgelegten REST-
+- Die Frontend-Umstellung muss gRPC-Statuscodes auf die festgelegten REST-
   Statuscodes und Meldungstexte abbilden. Die öffentliche REST-Schnittstelle
   wird dadurch nicht geändert.
-- Die verbleibende SOAP-Implementierung im Quellstand ist eine bekannte
-  Abweichung bis zur Umsetzung von `TASK-88`.
+- Der Frontend-Client verwendet weiterhin SOAP, bis `TASK-88` die Integration
+  auf gRPC umstellt.

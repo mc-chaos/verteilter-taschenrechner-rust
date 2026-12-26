@@ -7,8 +7,9 @@ Zwei getrennte Mermaid-Zeichnungen auf Basis von
 `podman-compose.yml`, [SPECS.md](SPECS.md#6-container-topologie-und-härtung)
 und [architecture.md](architecture.md). Der Ende-zu-Ende-Fluss
 steht in [data-flow.md](data-flow.md).
-Der gRPC-Vertrag ist beschlossen, aber noch nicht implementiert; der aktuelle
-Quellstand verwendet bis `TASK-88` weiterhin SOAP.
+Das Diagramm zeigt die geplante gRPC-Integration zwischen Frontend und Backend.
+Der Backend-gRPC-Dienst ist implementiert; bis `TASK-88` verwendet der
+Frontend-Client weiterhin SOAP.
 
 ## Infrastruktur (Container und Netze)
 

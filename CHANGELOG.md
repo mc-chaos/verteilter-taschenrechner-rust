@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the backend gRPC service (`TASK-87`) on h2c with a 64 KiB message
+  limit, Bearer-token validation and the `INVALID_ARGUMENT`, `UNAVAILABLE`,
+  `RESOURCE_EXHAUSTED` and `UNAUTHENTICATED` status mappings. The
+  `calculator.v1.CalculatorService` Protobuf contract is in
+  `proto/calculator.proto`. Its default bind address is `0.0.0.0:50051`
+  (`grpc_bind_addr` override); Compose does not publish this port to the host.
+  The Rust toolchain image now includes `protoc` (`protobuf-compiler`) for
+  tonic/prost code generation. The frontend continues to use SOAP until
+  `TASK-88`.
 - Added authentication and authorization (M11, `TASK-33.8`)
   in the WebUI, the frontend BFF, and the backend:
   Rauthy `0.38.3` is the IdP, with the roles `admin` and

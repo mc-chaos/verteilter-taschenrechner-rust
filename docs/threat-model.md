@@ -8,9 +8,9 @@ Alle Bestandteile aus `podman-compose.yml` und
 Mechanismen im Detail: [security-architecture.md](security-architecture.md)
 und [security.md](security.md).
 
-Der gRPC-Backend-Vertrag ist beschlossen, aber noch nicht implementiert. Die
-gRPC-Risiken unten beschreiben den Zielvertrag; der aktuelle Quellstand
-verwendet bis `TASK-88` weiterhin SOAP.
+Der Backend-gRPC-Dienst ist implementiert. Die gRPC-Risiken unten gelten für
+diesen Dienst; der Frontend-Client verwendet bis zur Umstellung in `TASK-88`
+weiterhin SOAP.
 
 ## Annahmen und Grenzen
 

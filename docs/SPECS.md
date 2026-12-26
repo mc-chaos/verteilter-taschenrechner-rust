@@ -229,18 +229,21 @@ TASK-57.2.1).
 
 ## 4. gRPC-Vertrag
 
-Der normative Backend-Vertrag verwendet Protocol Buffers in proto3. Die
-Implementierung im Repository ist noch nicht auf diesen Beschluss umgestellt;
-der derzeitige Quellstand verwendet SOAP. Die Umsetzung ist Gegenstand von
-`TASK-88`. Bis dahin beschreibt dieser Abschnitt den beschlossenen Zielvertrag,
-nicht den bereits verifizierten Laufzeitstand.
+Der normative Backend-Vertrag verwendet Protocol Buffers in proto3. Der
+Backend-gRPC-Dienst ist implementiert; der Frontend-Client verwendet im
+aktuellen Quellstand bis zu seiner Umstellung in `TASK-88` weiterhin SOAP.
+Dieser Abschnitt beschreibt den gRPC-Vertrag und die REST-Abbildung der
+geplanten Client-Umstellung.
 
 ### Transport und Protobuf-Schema
 
 - Schema-Datei: `proto/calculator.proto`; Paket: `calculator.v1`.
 - Dienst: `CalculatorService`.
-- Transport: gRPC über HTTP/2 mit h2c (Klartext) im isolierten `core_net`.
-  Der Backend-gRPC-Port ist intern `50051` und wird nicht an den Host gebunden.
+- Transport: gRPC über HTTP/2 mit h2c (Klartext) auf Port `50051` in den
+  Backend-Container-Netzen; der Port wird nicht an den Host gebunden.
+- Standard-Bind-Adresse: `0.0.0.0:50051`; der Schlüssel `grpc_bind_addr`
+  überschreibt den Wert. Die HTTP-Bind-Adresse `bind_addr` bleibt bei
+  `0.0.0.0:8001`.
 - `GET /healthz` bleibt ein HTTP-Endpunkt auf Port `8001`.
 - TLS für interne Strecken ist eine separate offene Entscheidung.
 - Die maximale Größe einer gRPC-Nachricht beträgt 64 KiB.
@@ -293,6 +296,10 @@ unverändert. Insbesondere bleibt das Wort `SOAP` im Präfix für Transport- und
 Deadline-Fehler aus Kompatibilitätsgründen erhalten.
 
 ## 5. Asynchroner Ablauf und Datenhaltung
+
+Der folgende Ablauf beschreibt die geplante Integration von REST zu gRPC. Bis
+`TASK-88` verbindet der Frontend-Client REST und Backend weiterhin über SOAP;
+der Backend-gRPC-Dienst selbst ist implementiert und separat getestet.
 
 ### Ablauf und Worker
 
@@ -423,7 +430,7 @@ haben keine Host-Port-Bindung.
 |---|---|---|---|---|
 | `webui` | unprivilegiertes Nginx `1.27.5-alpine-otel` | `8080` | `edge_net`, `metrics_net` | `/healthz`; kein Compose-Healthcheck; wartet auf gesundes Frontend |
 | `frontend` | Compose-Build (`services/frontend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8000`, TCP-Relay `4317` | beide Netze | `curl -fsS --max-time 2 http://localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
-| `backend` | Compose-Build (`services/backend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | gRPC `50051`, HTTP-Liveness `8001` | `core_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
+| `backend` | Compose-Build (`services/backend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | SOAP `8001`, gRPC `50051` (ohne Host-Bindung) | `core_net`, `auth_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
 | `db` | Compose-Build aus `services/db`; PostgreSQL `16.6-bookworm` mit `pg_otel` | `5432` | `core_net` | `pg_isready`; Intervall 10 s, Timeout 5 s, 12 Versuche, Startfrist 10 s; Named Volume `calc_pgdata` |
 | `mq` | Redis `7.4.1-alpine` | `6379` | `core_net` | authentifiziertes `PING`; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 5 s |
 | `otel-collector` | Collector Contrib `0.114.0` | `4317`, `4318`, `13133`, `8888` | `core_net`, `metrics_net` | Healthcheck-Erweiterung auf `13133`, kein Compose-Healthcheck; wartet auf DB und Redis gesund, `oteltui` gestartet |
@@ -751,7 +758,8 @@ Verbindliche Entscheidungen:
   und Pending-Limit,
   `tokio-postgres` mit `deadpool-postgres`, Redis-Publisher.
 - `services/frontend` ist Bibliothek `calc_frontend` plus Binär: `axum` und
-  `tokio`, REST auf Port 8000, gRPC-Client zum Backend, `reqwest` für das
+  `tokio`, REST auf Port 8000, bis `TASK-88` SOAP-Client zum Backend,
+  anschließend gRPC-Client, `reqwest` für das
   OTLP-Gateway, Redis-`XREAD`, Verlauf aus PostgreSQL, TCP-Relay von Port
   4317 zum Collector.
 - `services/webui` bleibt statisch: HTML, CSS, JavaScript und Nginx,

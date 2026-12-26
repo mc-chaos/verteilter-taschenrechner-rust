@@ -4,15 +4,15 @@
 
 ## Komponenten
 
-Der normative Vertrag sieht gRPC zwischen Frontend und Backend vor. Der
-Quellstand verwendet derzeit noch SOAP; die Umstellung ist Gegenstand von
-`TASK-88`.
+Das Backend stellt neben SOAP den gRPC-Dienst bereit. Der Frontend-Client
+verwendet im aktuellen Quellstand noch SOAP; seine Umstellung auf gRPC ist
+Gegenstand von `TASK-88`.
 
 | Dienst | Verantwortung | Ports | Netz |
 |---|---|---|---|
 | `webui` | Statische WebUI mit Nginx; einziger Host-Port, TLS-Terminator | `8140` (TLS), intern `8080` nur Scrape | `edge_net`, `metrics_net`, `auth_net` |
-| `frontend` | REST-API, BFF-Login, gRPC-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
-| `backend` | gRPC-Service, Token-Prüfung, Worker, Redis-Publisher | gRPC `50051`, HTTP-Liveness `8001` | `core_net`, `auth_net` |
+| `frontend` | REST-API, BFF-Login, SOAP-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
+| `backend` | SOAP- und gRPC-Service, Token-Prüfung, Worker, Redis-Publisher | SOAP `8001`, gRPC `50051` (ohne Host-Bindung) | `core_net`, `auth_net` |
 | `db` | PostgreSQL-Speicher der Berechnungen und Monitoring-Zugriff | `5432` | `core_net` |
 | `mq` | Redis Streams für Ergebnisse und Fehler | `6379` | `core_net` |
 | `otel-collector` | OTLP-Receiver mit OIDC-Auth, Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | teilt die Netze des `issuer-proxy` (`network_mode`) |
@@ -36,7 +36,7 @@ Backend erzwingt `owner=sub` serverseitig.
 
 1. WebUI sendet `POST /api/calculate` als JSON an das Frontend.
 2. Frontend validiert Operanden, vergibt eine UUIDv4 und sendet den Auftrag
-    synchron per gRPC `SubmitCalculation` an das Backend.
+    synchron per SOAP an das Backend.
 3. Backend validiert den Auftrag, stellt einen Worker-Task ein und antwortet
     mit `status="accepted"`.
 4. Worker berechnet das Ergebnis, committet den Datensatz zuerst in PostgreSQL
@@ -49,10 +49,16 @@ Backend erzwingt `owner=sub` serverseitig.
 Ein Wartefenster ohne Stream-Ergebnis wird mit Status
 `timeout` persistiert (`504` zur WebUI).
 
+Der Backend-gRPC-Dienst nimmt Berechnungsaufträge über
+`calculator.v1.CalculatorService/SubmitCalculation` an. Das Frontend verwendet
+diesen Dienst im aktuellen Quellstand noch nicht; die Client-Umstellung folgt
+mit `TASK-88`.
+
 Der Worker erlaubt standardmäßig 16 gleichzeitige Ausführungen und höchstens
-128 angenommene, noch laufende Tasks. Ein volles Pending-Limit führt zum
-gRPC-Status `RESOURCE_EXHAUSTED`. Schlägt die Datenbank nach gRPC-Annahme fehl,
-wird ein Fehler-Event publiziert und das Frontend antwortet `502`.
+128 angenommene, noch laufende Tasks. Ein volles Pending-Limit führt beim
+gRPC-Aufruf zum Status `RESOURCE_EXHAUSTED`. Schlägt die Datenbank nach
+gRPC-Annahme fehl, wird ein Fehler-Event publiziert; das REST-`502`-Mapping
+gehört zur Frontend-Umstellung in `TASK-88`.
 
 The limits are configurable with `WORKER_MAX_CONCURRENCY` and
 `WORKER_MAX_PENDING`. Result and error events use the Redis key
@@ -75,8 +81,8 @@ sowie der gRPC-Vertrag sind in [SPECS.md](SPECS.md#3-http-verträge) und
   `403`), `/auth/login`, `/auth/logout`, `/auth/callback`
   und `/login/oauth2/code/rauthy` an den BFF.
 - Intern gRPC: `calculator.v1.CalculatorService/SubmitCalculation` gemäß
-  `proto/calculator.proto`; h2c im isolierten `core_net`, Backend-Port
-  `50051` ohne Host-Bindung.
+  `proto/calculator.proto`; h2c auf Port `50051`, ohne Host-Bindung. Das
+  Backend hängt an `core_net` und `auth_net`.
 - Browser-OTLP: POST-Routen `/otel/v1/traces`, `/otel/v1/metrics`,
   `/otel/v1/logs`. Nginx prüft das OTLP-Token nicht selbst, sondern reicht
   den `Authorization`-Header an das Frontend-Gateway durch. Die Pfade sind
@@ -85,7 +91,7 @@ sowie der gRPC-Vertrag sind in [SPECS.md](SPECS.md#3-http-verträge) und
   Produzenten-Tokens per OIDC (Audience `otlp-collector`); ungültige
   Telemetrie wird verworfen, während die Berechnung weiterläuft.
 
-Der Frontend-Aufruf authentifiziert sich mit dem Bearer-Token aus dem
+Ein gRPC-Aufruf authentifiziert sich mit dem Bearer-Token aus dem
 Token-Exchange (`typ=at+jwt`, `aud=backend`); ein fehlender oder ungültiger
 Token ergibt `UNAUTHENTICATED`. Die gRPC-Nachrichtengröße ist auf 64 KiB
 begrenzt. TLS für interne Strecken ist separat offen.
@@ -139,14 +145,15 @@ festgelegte OTLP-Pfade weiter; übrige `/otel/`-Pfade erhalten `404`.
 ## Observability
 
 OpenTelemetry exportiert Traces, Metriken und Logs über den Collector zu
-`oteltui`. Der Trace umfasst Browser, Nginx, Frontend, gRPC-Aufruf, Backend,
+`oteltui`. Der aktuelle Trace umfasst Browser, Nginx, Frontend, SOAP-Aufruf, Backend,
 PostgreSQL und Stream-Consume. Service-Namen, Spans, Instrumente, Attribute und
 Pipeline stehen in [observability.md](observability.md).
 
 ## Entscheidungen
 
 - Redis Streams bilden den asynchronen Ergebnisweg.
-- REST außen und gRPC zwischen Frontend und Backend.
+- REST außen; der Backend-gRPC-Dienst ist implementiert, die Umstellung des
+  Frontend-Clients von SOAP auf gRPC folgt in `TASK-88`.
 - DB-Commit vor Stream-Publikation ist verbindlich.
 - Der Collector wird ausschließlich intern exponiert; WebUI und Frontend
   bilden das kontrollierte Gateway.
