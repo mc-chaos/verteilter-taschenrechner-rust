@@ -51,7 +51,7 @@ Verwendung: scripts/run-e2e.sh [--keep-up] [--help]
 
   Raeumt den Compose-Stack inklusive Volumes ab, baut ihn auf, wartet auf
   /api/health der WebUI ueber HTTPS (Port aus config/local-secrets.conf,
-  Standard 8443) und auf die Collector-Bereitschaft, fuehrt die
+  Standard 8140) und auf die Collector-Bereitschaft, fuehrt die
   Playwright-E2E-Suite auf dem
   Host aus und baut den Stack anschliessend wieder inklusive Volumes ab. Der
   Exit-Code der Suite wird weitergegeben. Gleichzeitige Laeufe werden ueber
@@ -186,9 +186,9 @@ if [[ -f "${SECRETS_FILE}" ]]; then
 else
   # Ohne Port kann stack-up.sh keine Konfiguration erzeugen. Ist der Port
   # nicht exportiert und aus OIDC_ISSUER nicht ableitbar, gilt der
-  # dokumentierte Stack-Standard 8443.
+  # dokumentierte Stack-Standard 8140.
   if [[ -z "${WEBUI_PORT:-}" && -z "${OIDC_ISSUER:-}" ]]; then
-    WEBUI_PORT=8443
+    WEBUI_PORT=8140
   fi
   "${GIT_ROOT}/scripts/stack-up.sh" --init-local-secrets
 fi
@@ -200,9 +200,9 @@ require_e2e_secrets
 
 # Der WebUI-Port steht in der lokalen Konfiguration (stack-up.sh hat sie
 # sichergestellt); er wird uebernommen, damit die E2E-Pruefung nicht auf einem
-# festen Port haengt. Ohne Eintrag bleibt 8443 der Standard (TLS seit M11).
+# festen Port haengt. Ohne Eintrag bleibt 8140 der Standard (TLS seit M11).
 webui_port="$(sed -n 's/^WEBUI_PORT=//p' "${SECRETS_FILE}" 2>/dev/null | tail -n 1)"
-webui_port="${webui_port:-8443}"
+webui_port="${webui_port:-8140}"
 BASE_URL="https://localhost:${webui_port}"
 HEALTH_URL="${BASE_URL}/api/health"
 
