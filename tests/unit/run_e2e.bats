@@ -71,6 +71,9 @@ SH
 count=$(( $(cat "${CURL_COUNT:?}" 2>/dev/null || echo 0) + 1 ))
 echo "$count" >"$CURL_COUNT"
 echo "curl $count" >>"$CALL_LOG"
+# Health-URL protokollieren (letztes Argument), damit der Default-Port
+# pruefbar ist. Eigenes Praefix, damit "^curl"-Zaehlungen unberuehrt bleiben.
+printf 'health-url %s\n' "${@: -1}" >>"$CALL_LOG"
 if [ "$count" -le "${COLLECTOR_READY_AFTER:-0}" ]; then
   echo '{"status":"ok","db":"ok","mq":"ok","collector_healthy":false,"accepted_spans":0,"failed_spans":0,"accepted_metric_points":0,"accepted_log_records":0}'
 else
@@ -88,6 +91,7 @@ echo "npx $*" >>"${CALL_LOG:?}"
 ca="${NODE_EXTRA_CA_CERTS:-}"
 if [ -n "$ca" ] && [ -s "$ca" ]; then ca_state=vorhanden; else ca_state=fehlt; fi
 printf 'npx-env NODE_EXTRA_CA_CERTS=%s %s\n' "$ca" "$ca_state" >>"${CALL_LOG:?}"
+printf 'npx-env E2E_BASE_URL=%s\n' "${E2E_BASE_URL:-}" >>"${CALL_LOG:?}"
 if [ "${NPX_SIGNAL_INT:-0}" = 1 ]; then
   kill -INT "$PPID"
 fi
@@ -260,4 +264,19 @@ call_line() {
     || { fail "Stack wurde trotz Sperre aufgebaut: $(cat "$CALL_LOG")"; return 1; }
   [ "$(call_count npx)" -eq 0 ] \
     || { fail "E2E-Suite wurde trotz Sperre gestartet: $(cat "$CALL_LOG")"; return 1; }
+}
+
+@test "TASK-91: ohne WEBUI_PORT in der Konfiguration gilt Default 8140 (TLS)" {
+  # Der Port-Eintrag fehlt in der lokalen Konfiguration: run-e2e.sh muss den
+  # dokumentierten Stack-Default 8140 (Port-Block 8140-8149) nutzen, nicht den
+  # alten Default 8443. TLS (https) bleibt Pflicht.
+  sed -i '/^WEBUI_PORT=/d' "$FAKE/config/local-secrets.conf"
+  run env -u WEBUI_PORT PATH="$STUB_BIN:$PATH" bash "$FAKE/scripts/run-e2e.sh"
+  [ "$status" -eq 0 ] || { fail "Lauf endete mit $status: $output"; return 1; }
+  # Die Health-Pruefung laeuft gegen den Default-Port der WebUI.
+  grep -qF 'health-url https://localhost:8140/api/health' "$CALL_LOG" \
+    || { fail "Health-Pruefung nutzt nicht https://localhost:8140/api/health: $(cat "$CALL_LOG")"; return 1; }
+  # Die Playwright-Suite startet mit derselben Basis-URL (https, Port 8140).
+  grep -qF 'npx-env E2E_BASE_URL=https://localhost:8140' "$CALL_LOG" \
+    || { fail "E2E-Suite startet nicht mit E2E_BASE_URL=https://localhost:8140: $(cat "$CALL_LOG")"; return 1; }
 }

@@ -39,7 +39,7 @@ vergibt die Adressen dynamisch (im Netz ist nur das
 Subnetz statisch festgelegt, keine Adresse je Dienst);
 eine Verengung auf die Collector-Adresse erforderte
 statische IPs. Nach außen terminiert `nginx` TLS auf dem
-Loopback-Port (Standard `8443`) mit einem Leaf der Dev-CA
+Loopback-Port (Standard `8140`) mit einem Leaf der Dev-CA
 `step-ca`; intern bleiben die meisten Strecken Klartext-HTTP.
 Nicht vertraut wird dem Browser und jeder Eingabe über die
 API-Grenze, auch nicht einem vom Client gesetzten Eigentümer:

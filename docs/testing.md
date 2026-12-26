@@ -46,7 +46,7 @@ Testinstanzen ersetzt werden. Die zu prüfende Schnittstelle bleibt echt.
 Prüfen den nutzerrelevanten Ablauf über die WebUI und den gestarteten
 Compose-Stack ausschließlich über den konfigurierten WebUI-Port
 (`WEBUI_PORT` aus der gemeinsamen `config/local-secrets.conf` des
-Haupt-Checkouts, Standard `8443` per HTTPS); die E2E-Basis-URL wird
+Haupt-Checkouts, Standard `8140` per HTTPS); die E2E-Basis-URL wird
 von `scripts/run-e2e.sh` entsprechend gesetzt. Pflichtwerte für
 Login und Backend-API lässt das Skript fehlschlagen statt still zu
 überspringen, und die CA-Root für die Health-Wartezeit kommt aus

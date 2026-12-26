@@ -8,8 +8,8 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 ## Exposition und Netzsegmentierung
 
 - Einziger Host-Port ist die WebUI auf Loopback
-  (`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8443`):
-  `https://localhost:8443` im Standardfall. Nginx terminiert TLS
+  (`WEBUI_PORT` aus `config/local-secrets.conf`, Standard `8140`):
+  `https://localhost:8140` im Standardfall. Nginx terminiert TLS
   mit einem Zertifikat der `step-ca`-Dev-CA (SANs
   `localhost` und `webui`); der CA-Schlüssel
   liegt nur im CA-Volume, nie im Repository.
@@ -63,8 +63,8 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
   (TASK-54.1.1 F-10, TASK-55.2.1).
 - `OIDC_REDIRECT_URI` und
   `OIDC_POST_LOGOUT_REDIRECT_URI` sind Pflichtwerte ohne
-  `8443`-Default; fehlt einer, startet die BFF-Konfiguration
-  nicht statt still auf `localhost:8443` zu zeigen.
+  `8140`-Default; fehlt einer, startet die BFF-Konfiguration
+  nicht statt still auf `localhost:8140` zu zeigen.
 - Die WebUI-CSP wird in Nginx je Location gesetzt. Antworten
   der proxied IdP-Seite unter `/auth/v1/` behalten die CSP
   von Rauthy; dort ergänzt Nginx nur die fehlende

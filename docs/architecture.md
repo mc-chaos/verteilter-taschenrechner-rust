@@ -10,7 +10,7 @@ Quellstand verwendet derzeit noch SOAP; die Umstellung ist Gegenstand von
 
 | Dienst | Verantwortung | Ports | Netz |
 |---|---|---|---|
-| `webui` | Statische WebUI mit Nginx; einziger Host-Port, TLS-Terminator | `8443` (TLS), intern `8080` nur Scrape | `edge_net`, `metrics_net`, `auth_net` |
+| `webui` | Statische WebUI mit Nginx; einziger Host-Port, TLS-Terminator | `8140` (TLS), intern `8080` nur Scrape | `edge_net`, `metrics_net`, `auth_net` |
 | `frontend` | REST-API, BFF-Login, gRPC-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
 | `backend` | gRPC-Service, Token-Prüfung, Worker, Redis-Publisher | gRPC `50051`, HTTP-Liveness `8001` | `core_net`, `auth_net` |
 | `db` | PostgreSQL-Speicher der Berechnungen und Monitoring-Zugriff | `5432` | `core_net` |
@@ -114,8 +114,9 @@ erlaubt) und hat keinen Host-Port; das interne `auth_net` ohne Host-Port
 enthält `rauthy`, `step-ca`, `webui`, `frontend`, `backend` und
 `otel-collector`. Nur Nginx bindet einen
 Loopback-Host-Port an den Host
-(`WEBUI_PORT` aus `config/local-secrets.conf`, standardmäßig `8443`;
-Nginx lauscht intern auf `8443` TLS und zusätzlich auf `8080` nur
+(`WEBUI_PORT` aus `config/local-secrets.conf`, standardmäßig `8140`;
+der bestätigte Port-Block ist `8140`–`8149`, aktuell wird `8140` verwendet.
+Nginx lauscht intern auf `8140` TLS und zusätzlich auf `8080` nur
 für den Scrape). Die `step-ca` stellt die Leaf-Zertifikate aus
 (SANs `localhost` und `webui`); der `webui`-Entrypoint
 erneuert sie per Renewal-Daemon.
@@ -174,6 +175,6 @@ abgeglichen (`podman-compose.yml`,
 - OTLP-Kette: `TASK-54.1.1` F-10 (Nginx prüft das OTLP-Token nicht selbst,
   reicht `Authorization` nur durch) und `TASK-55.2.1` (OIDC-Auth der
   OTLP-Receiver, Audience `otlp-collector`).
-- `WEBUI_PORT`: `TASK-51.1.1` F1. Der Container-Port ist fest `8443`; ein
+- `WEBUI_PORT`: `TASK-51.1.1` F1. Der Container-Port ist fest `8140`; ein
   lokal abweichender Host-Port (`config/local-secrets.conf`) ist
   Konfiguration, keine Fehlbeschreibung.

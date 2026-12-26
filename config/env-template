@@ -5,10 +5,10 @@
 # Auf welcher Loopback-Adresse die WebUI lauscht (nur lokal erreichbar).
 LOOPBACK_BIND=<LOOPBACK_BIND>
 
-# Einziger zum Host exponierter Port der WebUI (TLS, Standard 8443).
+# Einziger zum Host exponierter Port der WebUI (TLS, Standard 8140).
 # WEBUI_PORT, OIDC_ISSUER, RAUTHY_PUB_URL und RP_ORIGIN gehoeren zusammen: Wer
-# den Port aendert (z. B. 8444, weil 8443 belegt ist), setzt alle gemeinsam.
-# Der Container-Port bleibt intern 8443.
+# den Port aendert (z. B. 8141, weil 8140 belegt ist), setzt alle gemeinsam.
+# Der Container-Port ist ebenfalls 8140.
 # OIDC_REDIRECT_URI und OIDC_POST_LOGOUT_REDIRECT_URI stehen bewusst nicht in
 # dieser Datei: Sie sind keine eigenen Werte, sondern werden von
 # podman-compose aus WEBUI_PORT abgeleitet

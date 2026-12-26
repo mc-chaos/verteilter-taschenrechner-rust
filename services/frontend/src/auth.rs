@@ -1246,11 +1246,11 @@ mod tests {
         map.insert("OIDC_CLIENT_ID_BFF".to_string(), "bff".to_string());
         map.insert(
             "OIDC_REDIRECT_URI".to_string(),
-            "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
+            "https://localhost:8140/login/oauth2/code/rauthy".to_string(),
         );
         map.insert(
             "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
-            "https://localhost:8443/".to_string(),
+            "https://localhost:8140/".to_string(),
         );
         map.insert(
             "SESSION_SECRET".to_string(),
@@ -1306,11 +1306,11 @@ mod tests {
         map.insert("OIDC_CLIENT_ID_BFF".to_string(), "bff".to_string());
         map.insert(
             "OIDC_REDIRECT_URI".to_string(),
-            "https://localhost:8443/login/oauth2/code/rauthy".to_string(),
+            "https://localhost:8140/login/oauth2/code/rauthy".to_string(),
         );
         map.insert(
             "OIDC_POST_LOGOUT_REDIRECT_URI".to_string(),
-            "https://localhost:8443/".to_string(),
+            "https://localhost:8140/".to_string(),
         );
         map.insert(
             "SESSION_SECRET".to_string(),

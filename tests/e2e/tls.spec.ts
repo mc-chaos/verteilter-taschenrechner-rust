@@ -22,7 +22,7 @@ const { NODE_EXTRA_CA_CERTS, NODE_TLS_REJECT_UNAUTHORIZED, E2E_BASE_URL } =
 // Die TLS-Kette ist nur gegen eine https-Basis prüfbar. Mit einer
 // http-Basis (E2E_BASE_URL=http://...) liefe der Request im Klartext und
 // der Test wäre vakuum-grün; deshalb wird er sichtbar übersprungen.
-const BASE_URL = E2E_BASE_URL ?? "https://localhost:8443";
+const BASE_URL = E2E_BASE_URL ?? "https://localhost:8140";
 const BASE_IS_HTTPS = (() => {
   try {
     return new URL(BASE_URL).protocol === "https:";

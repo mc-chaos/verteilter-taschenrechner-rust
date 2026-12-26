@@ -22,7 +22,7 @@ RUN test -r /usr/lib/nginx/modules/ngx_otel_module.so \
     && chmod 0755 /usr/local/bin/webui-entrypoint.sh
 
 USER 101
-EXPOSE 8443 8080
+EXPOSE 8140 8080
 STOPSIGNAL SIGQUIT
 ENTRYPOINT ["/usr/local/bin/webui-entrypoint.sh"]
 CMD ["nginx", "-g", "daemon off;"]

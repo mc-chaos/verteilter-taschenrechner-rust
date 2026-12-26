@@ -64,7 +64,7 @@ if [[ ! -s "${SECRETS_FILE}" ]]; then
 fi
 set -a
 : "${LOOPBACK_BIND:=127.0.0.1}"
-: "${WEBUI_PORT:=8443}"
+: "${WEBUI_PORT:=8140}"
 : "${POSTGRES_USER:=stack-down}"
 : "${POSTGRES_PASSWORD:=stack-down}"
 : "${POSTGRES_DB:=stack-down}"
