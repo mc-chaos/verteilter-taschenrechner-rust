@@ -4,7 +4,7 @@
 
 Werkzeuge für den lokalen Betrieb des Projekts auf dem Host: gepinnte
 Rust-Toolchain im Container, Start und Abbau des Podman-Compose-Stacks,
-Qualitätsprüfungen für Markdown und Projektbasis sowie der E2E-Lauf.
+Qualitätsprüfungen für Markdown und Projektbasis, E2E- und Robot-Lauf.
 Alle Skripte laufen innerhalb der Git-Wurzel und halten temporäre Daten
 und Caches unterhalb davon (`tmp/`), nie im System-Temp oder in `$HOME`.
 
@@ -29,9 +29,10 @@ Gruppiert nach Zweck:
   (überschreibbar per `RUST_TOOLCHAIN_IMAGE`), `--userns=keep-id`,
   Mount mit `:Z`, `CARGO_HOME` und Zielverzeichnis unter der Wurzel.
 - **Stack-Steuerung:** `stack-up.sh` (Secrets erzeugen/prüfen,
-  Compose validieren, Stack bauen, auf `/api/health` warten,
-  DB-Zustand und Monitor-Login prüfen), `stack-down.sh` (Abbau,
-  optional `--volumes`), `reload-otel-collector.sh` (Konfiguration im
+  Compose validieren, Stack bauen, optional `--bootstrap` für Rauthy,
+  auf `/api/health` warten, DB-Zustand und Monitor-Login prüfen),
+  `stack-down.sh` (Abbau, optional `--volumes`, Worktree-fest über
+  den Haupt-Checkout), `reload-otel-collector.sh` (Konfiguration im
   laufenden Container validieren, dann SIGHUP),
   `toggle-otel-debug.sh` (Debug-Exporter `otlphttp/otel_mcp`
   an/aus/Status, ruft bei laufendem Collector den Reload).
@@ -45,15 +46,22 @@ Gruppiert nach Zweck:
 - **E2E:** `run-e2e.sh` – räumt den Stack mit Volumes ab, baut ihn auf,
   wartet auf gesunde WebUI und Collector, führt Playwright auf dem Host
   aus und baut danach ab (EXIT-Trap, `--keep-up` überspringt das).
+- **Robot-Auth:** `run-robot.sh` – gleicher Stack-Aufbau mit
+  `--bootstrap` und Rauthy-Seeding, installiert Robot projektlokal
+  (`tmp/robot-venv`, `tmp/robot-browsers`) und führt `tests/robot/`
+  aus; `ROBOT_BASE_URL` und `ROBOT_CA_CERT` kommen aus dem Skript.
 
 ## Flow
 
-- `run-e2e.sh` → `stack-up.sh`/`stack-down.sh` → `podman-compose` →
-  Container von WebUI, DB, Redis, Collector. Danach Playwright gegen
-  `E2E_BASE_URL` (Port aus `config/local-secrets.conf`).
+- `run-e2e.sh`/`run-robot.sh` → `stack-up.sh`/`stack-down.sh` →
+  `podman-compose` → Container von WebUI, DB, Redis, Collector. Danach
+  Playwright gegen `E2E_BASE_URL` bzw. Robot gegen `ROBOT_BASE_URL`
+  (Port aus `config/local-secrets.conf`).
 - `stack-up.sh` liest `config/local-secrets.conf` in die Umgebung,
   validiert `podman-compose.yml` mit `config -q` und startet erst dann.
-  Bei aktivem Debug-Exporter setzt es die Pasta-Option
+  Mit `--bootstrap` ruft es nach Rauthy-Start
+  `rauthy-bootstrap.sh --via-compose` auf, bevor Admin-Sub und
+  Migration laufen. Bei aktivem Debug-Exporter setzt es die Pasta-Option
   `--map-host-loopback`.
 - `toggle-otel-debug.sh` ändert genau eine markierte Zeile in
   `services/otel/otel-collector-config.yaml`, validiert mit yamllint
@@ -81,14 +89,17 @@ Aufrufer:
   Rolle `warden` zu.
 - **CI:** `.github/workflows/ci.yml` ruft `check-markdownlint.sh`,
   `check-relative-links.py`, die cargo-Prüfungen und `doctor.sh` auf;
-  die E2E-Suite ist dort nicht abgebildet.
+  der Job `robot-auth` startet `run-robot.sh`. Die Playwright-E2E-Suite
+  ist dort nicht abgebildet.
 - **Mensch/Agent:** `stack-up.sh`, `stack-down.sh`, `run-e2e.sh`,
-  `toggle-otel-debug.sh`, `reload-otel-collector.sh` und
-  `normalize-markdown.sh` werden manuell gestartet; README, docs und
-  SPECS verweisen auf sie.
-- **Zusammenarbeit:** `run-e2e.sh` nutzt `stack-up.sh`/`stack-down.sh`;
-  `toggle-otel-debug.sh` nutzt `reload-otel-collector.sh`; `doctor.sh`
-  prüft `cargo.sh`; `stack-up.sh` erzeugt und liest
-  `config/local-secrets.conf`.
+  `run-robot.sh`, `toggle-otel-debug.sh`, `reload-otel-collector.sh`
+  und `normalize-markdown.sh` werden manuell gestartet; README, docs
+  und SPECS verweisen auf sie.
+- **Zusammenarbeit:** `run-e2e.sh` und `run-robot.sh` nutzen
+  `stack-up.sh`/`stack-down.sh`; `stack-up.sh --bootstrap` nutzt
+  `rauthy-bootstrap.sh`; `toggle-otel-debug.sh` nutzt
+  `reload-otel-collector.sh`; `doctor.sh` prüft `cargo.sh`;
+  `stack-up.sh` erzeugt und liest `config/local-secrets.conf`.
 - **Tests:** `tests/unit/*.bats` prüfen die Skripte mit Stubs
-  (`stack_up`, `run_e2e`, `check_markdownlint`, `check_relative_links`).
+  (`stack_up`, `run_e2e`, `check_markdownlint`, `check_relative_links`);
+  `tests/robot/` prüft die Auth-Abnahme gegen den laufenden Stack.

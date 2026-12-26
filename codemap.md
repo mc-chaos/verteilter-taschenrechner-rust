@@ -6,7 +6,8 @@ Referenzprojekt eines verteilten Taschenrechners: ein Rust-Domänenkern,
 zwei Rust-Dienste (gRPC-/SOAP-Backend, REST-Frontend), eine statische WebUI
 hinter Nginx, PostgreSQL als Speicher, Redis als Ergebnis-Broker und ein
 OTel-Collector für Traces, Metriken und Logs. `podman-compose.yml`
-startet den Stack lokal; es gibt kein Remote und keinen laufenden CI.
+startet den Stack lokal; CI läuft auf GitHub (Lint, Unit, Rust,
+Secret-Scan, Robot-Auth).
 
 ## Design
 
@@ -40,11 +41,11 @@ of Truth), `README.md`, `SECURITY.md`, `CHANGELOG.md`, `CLAUDE.md`,
 Directories ohne eigene Codemap:
 
 - `tests/` – eigene Test-Crate (`tests/Cargo.toml`), Integrationstests
-  der Dienste und des Kerns, `tests/e2e/` (Playwright) und
-  `tests/unit/` (Bats).
+  der Dienste und des Kerns, `tests/e2e/` (Playwright),
+  `tests/robot/` (Robot-Framework) und `tests/unit/` (Bats).
 - `docs/` – Architektur, Spezifikation, ADRs, Threat-Model, Abnahme.
 - `backlog/` – Aufgabenverwaltung (Epics, Stories, Tasks, Gate-Voten).
-- `.githooks/`, `.github/` – Hooks und inaktive CI-Vorbereitung.
+- `.githooks/`, `.github/` – Hooks und CI-Workflows (GitHub Actions).
 
 ## Repository Directory Map
 
