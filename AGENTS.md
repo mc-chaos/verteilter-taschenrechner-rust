@@ -182,12 +182,13 @@ und Branch.
 - Die Worktrees einer Welle legt `fast-generic` in **einem** Auftrag an und
     räumt sie nach dem Merge in **einem** Auftrag ab. Die Lanes selbst
     verwalten kein Git.
-- Vor dem Start einer Lane prüft der Orchestrator den Index-Zustand
-    (`git status`). Fremd gestagte Pfade werden zuerst von der zuständigen
-    Rolle committet oder entstagt, bevor eine neue Lane startet. Muss eine
-    fremde gestagte Datei (etwa `ci.yml`) vorübergehend entstagt werden, um
-    einen Commit zu ermöglichen, geschieht das strikt sequenziell und wird
-    danach wiederhergestellt; `diff` und `restore` laufen nie parallel.
+- Vor dem Start einer Lane lässt der Orchestrator den Index-Zustand
+    (`git status`) durch `fast-generic` prüfen. Fremd gestagte Pfade werden
+    zuerst von der zuständigen Rolle committet oder entstagt, bevor eine
+    neue Lane startet. Muss eine fremde gestagte Datei (etwa `ci.yml`)
+    vorübergehend entstagt werden, um einen Commit zu ermöglichen, geschieht
+    das strikt sequenziell und wird danach wiederhergestellt; `diff` und
+    `restore` laufen nie parallel.
 - Vor dem Entfernen eines Worktrees stellt `fast-generic` den Arbeitsbaum
     sauber. Nicht gestagte Änderungen an `Cargo.lock` verwirft er mit
     `git restore` im Worktree; ein Worktree wird nie mit `--force` entfernt.
@@ -236,8 +237,10 @@ Deshalb wird sie an drei Stellen erzwungen:
     alle Schreibwerkzeuge außer `edit`, `write` und `apply_patch` auf
     `AGENTS.md` und die Codemap-Dateien (`.slim/codemap.json`, `codemap.md`,
     `*/codemap.md`), und `deny` auf jede Shell außer den Mustern `backlog *`,
-    `*backlog.sh*` und `git log*`. Der Backlog wird über die Backlog-CLI
-    gepflegt. Das ist die einzige nicht umgehbare Schranke und muss in der
+    `*backlog.sh*`, `git log*` und `*codemap.mjs*`. Der Backlog wird über die
+    Backlog-CLI gepflegt. Diese Host-Schranke ist die erste, aber umgehbar
+    (die Muster matchen den ganzen Befehlsstring, `*` überspannt auch `;`
+    und `&&`); die dichte Schranke sind Hook und Test-Gate. Sie muss in der
     Umgebung eingerichtet werden, nicht im Projekt.
 
 ### Projekt-Übergabe bei Kontextverlust
