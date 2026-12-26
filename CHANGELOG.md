@@ -253,7 +253,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `config/local-secrets.conf` in the main checkout (not
   the worktree), requires the login and backend-API
   values instead of silently skipping, and reads
-  `WEBUI_PORT` from there (fallback `8443`, HTTPS) for
+  `WEBUI_PORT` from there (fallback `8140`, HTTPS) for
   the `/api/health` wait and for `E2E_BASE_URL`. The CA
   root for the health wait is fetched from the `step-ca`
   container.
