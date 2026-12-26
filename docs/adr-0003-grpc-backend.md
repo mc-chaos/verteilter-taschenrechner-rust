@@ -3,8 +3,8 @@
 [README.md](../README.md) → [docs/index.md](index.md) →
 **adr-0003-grpc-backend.md**
 
-- **Status:** akzeptiert; Backend-gRPC umgesetzt (`TASK-87`),
-  Frontend-Umstellung ausstehend (`TASK-88`)
+- **Status:** akzeptiert und umgesetzt; Backend-gRPC (`TASK-87`) und
+  Frontend-Client (`TASK-88`)
 - **Datum:** 2026-12-21
 - **Autor:** `governance`
 - **Auslösender Task:** `TASK-86`
@@ -18,10 +18,11 @@ asynchrone Berechnungsablauf bleiben erhalten. ADR-0001 dokumentiert die
 frühere SOAP-Entscheidung und wird hiermit ausdrücklich abgelöst, nicht
 rückwirkend umgeschrieben.
 
-Der Backend-gRPC-Dienst ist umgesetzt. Der Frontend-Client verwendet bis zur
-Umstellung in `TASK-88` weiterhin SOAP. Diese ADR und Abschnitt 4 der
-[Spezifikation](SPECS.md#4-grpc-vertrag) beschreiben den gRPC-Vertrag; die
-REST-Abbildung und durchgängige Integration folgen mit der Client-Umstellung.
+Der Backend-gRPC-Dienst und der Frontend-Client sind umgesetzt. Das Frontend
+verwendet gRPC für Berechnungsaufträge; der Backend-SOAP-Endpunkt mit WSDL
+bleibt als zusätzlicher Endpunkt bestehen. Diese ADR und Abschnitt 4 der
+[Spezifikation](SPECS.md#4-grpc-vertrag) beschreiben den aktiven gRPC-Vertrag
+und die REST-Abbildung.
 
 ## Optionen
 
@@ -89,10 +90,13 @@ brechen und ist nicht Teil dieser Entscheidung.
 - Abschnitt 4 der [Spezifikation](SPECS.md#4-grpc-vertrag) ist die maßgebliche
   Beschreibung des gRPC-Zielvertrags; Abschnitt 3 hält die unveränderten
   REST-Fehlerverträge fest.
-- WSDL, SOAPAction, XML-Envelope, SOAP-Parser und die zugehörigen
-  XXE-/DOCTYPE-Anforderungen entfallen aus dem Backend-Vertrag.
-- Die Frontend-Umstellung muss gRPC-Statuscodes auf die festgelegten REST-
-  Statuscodes und Meldungstexte abbilden. Die öffentliche REST-Schnittstelle
-  wird dadurch nicht geändert.
-- Der Frontend-Client verwendet weiterhin SOAP, bis `TASK-88` die Integration
-  auf gRPC umstellt.
+- SOAP/WSDL ist nicht mehr der Frontend-Backend-Aufrufvertrag. Die
+  Backend-SOAP-Routen und ihr XML-Parser bleiben im Quellstand zusätzlich
+  vorhanden; für diesen Legacy-Endpunkt gelten weiterhin die
+  XXE-/DOCTYPE-Schutzanforderungen.
+- Der Frontend-Client bildet gRPC-Validierungs- und Transportfehler auf die
+  festgelegten REST-Statuscodes und Meldungstexte ab. Die öffentliche
+  REST-Schnittstelle wird dadurch nicht geändert.
+- Der Client sendet `traceparent` als gRPC-Metadatum; der Backend-gRPC-Handler
+  übernimmt es derzeit nicht in den Worker-Kontext. Eine durchgängige
+  Trace-Propagation ist damit nicht umgesetzt.

@@ -11,7 +11,9 @@ Jeder Cargo-Aufruf erfolgt ausschließlich durch `scripts/cargo.sh` im
 Toolchain-Container; Rust wird nicht auf dem Host installiert.
 Das gepinnte Image wird aus `.tools/rust-toolchain.Containerfile` gebaut und
 enthält `protoc` aus dem Paket `protobuf-compiler`, das tonic/prost für die
-Codegenerierung des gRPC-Vertrags benötigt.
+Codegenerierung des gRPC-Vertrags benötigt. Auch der Builder des
+Frontend-Containerfiles installiert `protobuf-compiler`, da der Frontend-
+gRPC-Client denselben Protobuf-Code während des Image-Builds generiert.
 
 ```bash
 scripts/cargo.sh fmt --all -- --check

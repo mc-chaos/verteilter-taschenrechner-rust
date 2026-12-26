@@ -6,8 +6,8 @@ Tests prüfen den fachlichen Vertrag aus [SPECS.md](SPECS.md). Neue nicht-trivia
 Logik erhält zuerst einen reproduzierbaren roten Test, dann die minimale
 Implementierung, danach Refactoring. Testdateien unter `tests/` gehören der
 Rolle `prover`; das Workspace-Manifest `tests/Cargo.toml` gehört dem Smith.
-Der Backend-gRPC-Dienst und seine Integrationstests sind implementiert. Der
-Frontend-Client verwendet bis zur Umstellung in `TASK-88` weiterhin SOAP.
+Das Frontend verwendet den gRPC-Client; der Backend-SOAP-Endpunkt bleibt
+zusätzlich verfügbar, wird von diesem Client aber nicht aufgerufen.
 
 ## Ebenen
 
@@ -27,19 +27,24 @@ Prüfen isolierte Logik und Fehlerfälle:
 
 Prüfen die Verträge zwischen Komponenten und kontrollierten externen Grenzen:
 
-- gRPC-Aufruf an den Backend-Service → Worker → DB-Commit vor Stream-
-  Publikation; der Frontend-REST-Pfad verwendet derzeit noch den SOAP-Client.
+- Frontend-gRPC-Aufruf an den Backend-Service → Worker → DB-Commit vor
+  Stream-Publikation.
 - Backend-gRPC-Annahme mit `status="accepted"`, `INVALID_ARGUMENT`,
   `UNAUTHENTICATED`, `UNAVAILABLE`, `RESOURCE_EXHAUSTED` und Größenlimit.
 - Protobuf-Schema und Feldnummern aus `proto/calculator.proto`.
-- `tests/tests/backend_grpc.rs` enthält zehn Tests, darunter die Ablehnung
+- `tests/tests/backend_grpc.rs` enthält elf Tests, darunter die Ablehnung
   einer nicht-UUID-`calculation_id` mit `INVALID_ARGUMENT`, bevor sie an den
   Worker weitergereicht wird.
+- `tests/tests/frontend_grpc_client.rs` prüft unter anderem die Protobuf-
+  Requestfelder, Bearer- und `traceparent`-Metadaten sowie die Abbildung der
+  gRPC-Fehler auf REST-Fehler.
 - DB-Ausfall nach Annahme als Stream-Fehler und HTTP `502`.
 - Stream-Timeout als HTTP `504`, Redis-Ausfall als HTTP `502`.
 - Verlauf mit zehn neuesten Einträgen und Zeitstempel-/Ergebnisidentität.
-- Trace-Kontext über SOAP und Stream-Link, Metriken, Logs und OTLP-Gateway;
-  gRPC-Trace-Propagation folgt mit der Frontend-Umstellung in `TASK-88`.
+- `traceparent` wird vom Frontend als gRPC-Metadatum gesendet; der Backend-
+  gRPC-Handler übernimmt es derzeit nicht in den Worker-Kontext. Tests prüfen
+  die Client-Metadaten, nicht eine durchgängige gRPC-Trace-Korrelation.
+- Metriken, Logs und OTLP-Gateway.
 - Health-/Readiness-Antworten und Probe-Filter.
 
 Externe Dienste dürfen durch deterministische Fakes oder kontrollierte

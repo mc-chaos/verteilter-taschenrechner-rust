@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Replaced the frontend's SOAP backend client with the gRPC client for
+  `calculator.v1.CalculatorService`. The frontend builder image now installs
+  `protobuf-compiler` (`protoc`) for tonic/prost code generation. The client
+  sends W3C `traceparent` as gRPC metadata, uses 1 s connect and 2 s request
+  timeouts, and maps backend validation and transport failures to the existing
+  REST responses; the legacy SOAP wording in transport-error messages remains.
+- Added graceful shutdown to the backend gRPC server. On `SIGINT` or `SIGTERM`,
+  it stops accepting new gRPC requests and lets in-flight requests finish
+  before the worker drains its tasks.
+- Switched the Compose frontend endpoint setting from `BACKEND_SOAP_URL` to
+  `BACKEND_GRPC_URL`. The frontend currently reads the lowercase
+  `backend_grpc_url` key instead, so Compose's identical default endpoint is
+  still used through the built-in default rather than that override.
 - Added the backend gRPC service (`TASK-87`) on h2c with a 64 KiB message
   limit, Bearer-token validation and the `INVALID_ARGUMENT`, `UNAVAILABLE`,
   `RESOURCE_EXHAUSTED` and `UNAUTHENTICATED` status mappings. The
@@ -18,8 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `proto/calculator.proto`. Its default bind address is `0.0.0.0:50051`
   (`grpc_bind_addr` override); Compose does not publish this port to the host.
   The Rust toolchain image now includes `protoc` (`protobuf-compiler`) for
-  tonic/prost code generation. The frontend continues to use SOAP until
-  `TASK-88`.
+  tonic/prost code generation.
 - Added authentication and authorization (M11, `TASK-33.8`)
   in the WebUI, the frontend BFF, and the backend:
   Rauthy `0.38.3` is the IdP, with the roles `admin` and

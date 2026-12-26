@@ -3,8 +3,9 @@
 Praxisnahes Referenzprojekt für Spec-Driven Development, TDD und verteilte
 Multi-Agent-Arbeit. Fachlich entsteht ein containerisierter Taschenrechner für
 Nutzer mit Anmeldung (M11), REST nach außen, PostgreSQL, Redis Streams und
-OpenTelemetry. Das Backend stellt SOAP und zusätzlich den gRPC-Vertrag bereit;
-das Frontend verwendet bis zur Umstellung in `TASK-88` weiterhin SOAP.
+OpenTelemetry. Das Frontend sendet Berechnungsaufträge per gRPC an das Backend.
+Der Backend-SOAP-Endpunkt mit WSDL bleibt bestehen, wird vom Frontend aber
+nicht mehr verwendet.
 
 ## Zweck
 
@@ -75,10 +76,16 @@ abarbeiten!
    ```
 
 `calc-backend` stellt den SOAP-1.1-Endpunkt mit WSDL und den gRPC-Dienst
-`calculator.v1.CalculatorService` bereit. Berechnungen werden asynchron
-verarbeitet, in PostgreSQL gespeichert und über Redis Streams veröffentlicht.
-Der gRPC-Dienst lauscht standardmäßig auf Port `50051`, der nicht an den Host
-gebunden ist. Das Frontend sendet bis `TASK-88` weiterhin SOAP-Aufträge.
+`calculator.v1.CalculatorService` bereit. Das Frontend nutzt gRPC über h2c für
+Berechnungsaufträge; die asynchrone Verarbeitung speichert Ergebnisse in
+PostgreSQL und veröffentlicht sie über Redis Streams. Der gRPC-Dienst lauscht
+standardmäßig auf Port `50051`, der nicht an den Host gebunden ist. Der
+Frontend-Client sendet `traceparent` als gRPC-Metadatum; der Backend-gRPC-
+Handler übernimmt dieses Metadatum derzeit nicht in den Worker-Kontext.
+REST-Fehler bei gRPC-Transportproblemen behalten aus Kompatibilitätsgründen
+das bisherige SOAP-Präfix. Compose setzt `BACKEND_GRPC_URL`, während die
+Frontend-Konfiguration derzeit nur `backend_grpc_url` liest; deshalb greift
+aktuell der eingebaute Standardwert `http://backend:50051`.
 
 ## Nutzung
 
@@ -129,7 +136,7 @@ scripts/cargo.sh test --workspace
 |---|---|
 | `crates/calc-core/` | Dezimaldomäne, Validierung, SOAP-Protokoll und OTel-Helfer |
 | `services/backend/` | SOAP- und gRPC-Server, Worker, Datenbank- und Redis-Zugriff (Containerfile) |
-| `services/frontend/` | REST, SOAP-Client, Verlauf und OTLP-Gateway (Containerfile) |
+| `services/frontend/` | REST, gRPC-Client, Verlauf und OTLP-Gateway (Containerfile mit `protoc` im Builder) |
 | `proto/calculator.proto` | Protobuf-Vertrag des Backend-gRPC-Dienstes |
 | `services/webui/` | Statische WebUI mit Nginx, TLS auf `8140` |
 | `services/db/` | PostgreSQL 16.6, `pg_otel`, Init, Rollen, Migrationen |

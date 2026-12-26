@@ -4,14 +4,14 @@
 
 ## Komponenten
 
-Das Backend stellt neben SOAP den gRPC-Dienst bereit. Der Frontend-Client
-verwendet im aktuellen Quellstand noch SOAP; seine Umstellung auf gRPC ist
-Gegenstand von `TASK-88`.
+Das Frontend verwendet den gRPC-Dienst für Berechnungsaufträge. Das Backend
+stellt weiterhin sowohl gRPC als auch den SOAP-1.1-Endpunkt mit WSDL bereit;
+der Frontend-Client ruft den SOAP-Endpunkt nicht mehr auf.
 
 | Dienst | Verantwortung | Ports | Netz |
 |---|---|---|---|
 | `webui` | Statische WebUI mit Nginx; einziger Host-Port, TLS-Terminator | `8140` (TLS), intern `8080` nur Scrape | `edge_net`, `metrics_net`, `auth_net` |
-| `frontend` | REST-API, BFF-Login, SOAP-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
+| `frontend` | REST-API, BFF-Login, gRPC-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
 | `backend` | SOAP- und gRPC-Service, Token-Prüfung, Worker, Redis-Publisher | SOAP `8001`, gRPC `50051` (ohne Host-Bindung) | `core_net`, `auth_net` |
 | `db` | PostgreSQL-Speicher der Berechnungen und Monitoring-Zugriff | `5432` | `core_net` |
 | `mq` | Redis Streams für Ergebnisse und Fehler | `6379` | `core_net` |
@@ -36,7 +36,7 @@ Backend erzwingt `owner=sub` serverseitig.
 
 1. WebUI sendet `POST /api/calculate` als JSON an das Frontend.
 2. Frontend validiert Operanden, vergibt eine UUIDv4 und sendet den Auftrag
-    synchron per SOAP an das Backend.
+    synchron per gRPC an das Backend.
 3. Backend validiert den Auftrag, stellt einen Worker-Task ein und antwortet
     mit `status="accepted"`.
 4. Worker berechnet das Ergebnis, committet den Datensatz zuerst in PostgreSQL
@@ -49,23 +49,25 @@ Backend erzwingt `owner=sub` serverseitig.
 Ein Wartefenster ohne Stream-Ergebnis wird mit Status
 `timeout` persistiert (`504` zur WebUI).
 
-Der Backend-gRPC-Dienst nimmt Berechnungsaufträge über
-`calculator.v1.CalculatorService/SubmitCalculation` an. Das Frontend verwendet
-diesen Dienst im aktuellen Quellstand noch nicht; die Client-Umstellung folgt
-mit `TASK-88`. Der Dienst weist eine nicht als UUID parsebare
-`calculation_id` vor der Worker-Einreihung mit `INVALID_ARGUMENT` ab.
+Der Frontend-Client ruft
+`calculator.v1.CalculatorService/SubmitCalculation` auf. Eine nicht als UUID
+parsebare `calculation_id` weist der Backend-gRPC-Dienst vor der
+Worker-Einreihung mit `INVALID_ARGUMENT` ab. `UNAVAILABLE`,
+`RESOURCE_EXHAUSTED` und gRPC-Transport- oder Deadline-Fehler werden vom
+Frontend als REST `502` mit dem aus Kompatibilitätsgründen erhaltenen
+SOAP-Fehlerpräfix abgebildet.
 
 Der Worker erlaubt standardmäßig 16 gleichzeitige Ausführungen und höchstens
 128 angenommene, noch laufende Tasks. Ein volles Pending-Limit führt beim
 gRPC-Aufruf zum Status `RESOURCE_EXHAUSTED`. Schlägt die Datenbank nach
-gRPC-Annahme fehl, wird ein Fehler-Event publiziert; das REST-`502`-Mapping
-gehört zur Frontend-Umstellung in `TASK-88`.
+gRPC-Annahme fehl, wird ein Fehler-Event publiziert und das Frontend antwortet
+mit REST `502`.
 
-The limits are configurable with `WORKER_MAX_CONCURRENCY` and
-`WORKER_MAX_PENDING`. Result and error events use the Redis key
-`calc:result:<calculation_id>`; each stream is capped at one entry and expires
-after 60 seconds. On `SIGINT` or `SIGTERM`, the server shuts down gracefully
-and waits for active worker tasks to finish.
+Die Limits sind über `WORKER_MAX_CONCURRENCY` und `WORKER_MAX_PENDING`
+konfigurierbar. Ergebnis- und Fehlerereignisse verwenden den Redis-Schlüssel
+`calc:result:<calculation_id>`; jeder Stream ist auf einen Eintrag begrenzt und
+läuft nach 60 Sekunden ab. Bei `SIGINT` oder `SIGTERM` fährt der Server
+kontrolliert herunter und wartet auf laufende Worker-Tasks.
 
 ## Schnittstellen
 
@@ -146,15 +148,17 @@ festgelegte OTLP-Pfade weiter; übrige `/otel/`-Pfade erhalten `404`.
 ## Observability
 
 OpenTelemetry exportiert Traces, Metriken und Logs über den Collector zu
-`oteltui`. Der aktuelle Trace umfasst Browser, Nginx, Frontend, SOAP-Aufruf, Backend,
-PostgreSQL und Stream-Consume. Service-Namen, Spans, Instrumente, Attribute und
-Pipeline stehen in [observability.md](observability.md).
+`oteltui`. Der Frontend-Client übergibt den eingehenden `traceparent` als
+gRPC-Metadatum; der Backend-gRPC-Handler übernimmt ihn derzeit nicht in den
+Worker-Kontext. Daher ist der gRPC-Aufruf aktuell nicht durchgängig mit
+Berechnung und Stream-Consume korreliert. Service-Namen, Spans, Instrumente,
+Attribute und Pipeline stehen in [observability.md](observability.md).
 
 ## Entscheidungen
 
 - Redis Streams bilden den asynchronen Ergebnisweg.
-- REST außen; der Backend-gRPC-Dienst ist implementiert, die Umstellung des
-  Frontend-Clients von SOAP auf gRPC folgt in `TASK-88`.
+- REST außen, gRPC zwischen Frontend und Backend; der Backend-SOAP-Endpunkt
+  bleibt zusätzlich bestehen, wird aber vom Frontend nicht mehr verwendet.
 - DB-Commit vor Stream-Publikation ist verbindlich.
 - Der Collector wird ausschließlich intern exponiert; WebUI und Frontend
   bilden das kontrollierte Gateway.

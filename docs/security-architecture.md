@@ -86,9 +86,9 @@ einzig `/healthz` und `/api/health` bleiben offen.
 | Redis | `--requirepass`, keine Persistenz, Stream-TTL 60 s |
 | Collector | Nur intern, `memory_limiter` 128 MiB, Debug aus |
 
-Der Backend-gRPC-Dienst ist implementiert; der Frontend-Client verwendet bis
-zur Umstellung in `TASK-88` noch SOAP. TLS für interne Strecken bleibt eine
-separate offene Entscheidung.
+Das Frontend verwendet den Backend-gRPC-Dienst. Der SOAP-Endpunkt des
+Backends bleibt zusätzlich bestehen, wird vom Frontend aber nicht mehr
+verwendet. TLS für interne Strecken bleibt eine separate offene Entscheidung.
 
 Ausnahmen und benannte Grenzen:
 

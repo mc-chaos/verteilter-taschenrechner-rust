@@ -230,10 +230,9 @@ TASK-57.2.1).
 ## 4. gRPC-Vertrag
 
 Der normative Backend-Vertrag verwendet Protocol Buffers in proto3. Der
-Backend-gRPC-Dienst ist implementiert; der Frontend-Client verwendet im
-aktuellen Quellstand bis zu seiner Umstellung in `TASK-88` weiterhin SOAP.
-Dieser Abschnitt beschreibt den gRPC-Vertrag und die REST-Abbildung der
-geplanten Client-Umstellung.
+Frontend-Client verwendet diesen gRPC-Vertrag für Berechnungsaufträge. Das
+Backend stellt zusätzlich weiterhin seinen SOAP-1.1-Endpunkt mit WSDL bereit;
+das Frontend ruft ihn nicht auf.
 
 ### Transport und Protobuf-Schema
 
@@ -244,6 +243,14 @@ geplanten Client-Umstellung.
 - Standard-Bind-Adresse: `0.0.0.0:50051`; der Schlüssel `grpc_bind_addr`
   überschreibt den Wert. Die HTTP-Bind-Adresse `bind_addr` bleibt bei
   `0.0.0.0:8001`.
+- Das Frontend verwendet standardmäßig `http://backend:50051`. Sein
+  Konfigurationsschlüssel heißt `backend_grpc_url`; der aktuelle
+  `Config::from_env`-Code liest genau diesen kleingeschriebenen
+  Umgebungsvariablennamen. Die Compose-Datei setzt dagegen
+  `BACKEND_GRPC_URL` in Großbuchstaben; dieser Eintrag wird vom Frontend-Code
+  derzeit nicht gelesen, sodass in Compose der Standardwert greift. Die
+  Umgebungsvariablen-Schreibweise ist damit zwischen Compose und Frontend
+  inkonsistent.
 - `GET /healthz` bleibt ein HTTP-Endpunkt auf Port `8001`.
 - TLS für interne Strecken ist eine separate offene Entscheidung.
 - Die maximale Größe einer gRPC-Nachricht beträgt 64 KiB.
@@ -300,9 +307,8 @@ Deadline-Fehler aus Kompatibilitätsgründen erhalten.
 
 ## 5. Asynchroner Ablauf und Datenhaltung
 
-Der folgende Ablauf beschreibt die geplante Integration von REST zu gRPC. Bis
-`TASK-88` verbindet der Frontend-Client REST und Backend weiterhin über SOAP;
-der Backend-gRPC-Dienst selbst ist implementiert und separat getestet.
+Der Frontend-REST-Pfad ruft das Backend synchron per gRPC zur Annahme des
+Auftrags auf. Die Berechnung und Ergebnisabholung bleiben asynchron.
 
 ### Ablauf und Worker
 
@@ -323,6 +329,9 @@ Worker-Parallelität ist durch Semaphore begrenzt: Standard `16`, konfigurierbar
 nicht angenommen, sondern der gRPC-Status `RESOURCE_EXHAUSTED` mit der in
 Abschnitt 4 festgelegten Meldung zurückgegeben.
 Beim Shutdown wartet der Worker seine Tasks ab.
+Der Backend-gRPC-Server fährt bei `SIGINT` oder `SIGTERM` mit
+`serve_with_incoming_shutdown` kontrolliert herunter und lässt laufende
+Requests abschließen, bevor der Prozess den Worker herunterfährt.
 
 ### PostgreSQL-Schema und Retention
 
@@ -402,8 +411,10 @@ werden dem Nutzer `admin` zugeordnet; gelöscht oder verborgen wird nichts.
   zu HTTP `504`; ein Fehler-Event zu HTTP `502`; Redis-Ausfall beim Lesen zu
   HTTP `502`.
 - gRPC-Timeout Frontend zu Backend: Connect 1,0 s und Read 2,0 s.
-- Der Stream überträgt den Backend-`traceparent`; das Frontend daraus
-  einen Span-Link für den Consume-Span.
+- Das Stream-Schema enthält ein `traceparent`-Feld und der Frontend-Reader
+  kann daraus einen Span-Link bilden. Der aktuelle gRPC-Handler übernimmt das
+  gRPC-Metadatum jedoch nicht in den Worker; bei gRPC-Aufträgen bleibt dieses
+  Feld daher leer und es entsteht kein Backend-Trace-Link.
 
 Falls Berechnung oder DB-Write nach der Annahme fehlschlägt, wird ein
 Fehler-Event publiziert und das Frontend antwortet `502 Bad Gateway`.
@@ -455,6 +466,8 @@ Container-Tags sind gepinnt; keine `latest`-Tags. SELinux-Bind-Mounts tragen
 gemountet. Secret-Werte werden nur zur Laufzeit aus
 `config/local-secrets.conf` geladen; versioniert ist ausschließlich
 `config/env-template` mit Platzhaltern.
+Der Frontend-Builder installiert zusätzlich `protobuf-compiler` (`protoc`) für
+die tonic/prost-Codegenerierung.
 
 ## 7. Observability
 
@@ -518,8 +531,8 @@ Collector-Konfiguration:
 | `calculator.calculate` | Browser-Request zum Rechnen | `http.request.method`, `url.path`, `http.response.status_code` |
 | `records.load` | Browser-Request zum Verlauf | dieselben HTTP-Attribute |
 | `calculator.compute` | Backend-Berechnung | `calculation.id`, `calculation.operator` |
-| `frontend.result.consume` | Stream-Ergebnisabholung | `calculation.id`, `calculation.result`; Link aus gespeichertem `traceparent` |
-| HTTP-Server-/Client-Spans | Browser, Nginx, REST; gRPC-Client und -Server nach der Umstellung | HTTP-Methode, URL/Pfad, Status; Trace-Kontext |
+| `frontend.result.consume` | Stream-Ergebnisabholung | `calculation.id`, `calculation.result`; optionaler Link aus gespeichertem `traceparent` |
+| HTTP-Server-/Client-Spans | Browser, Nginx und REST | HTTP-Methode, URL/Pfad, Status; Trace-Kontext |
 | PostgreSQL-Spans | DB-Abfragen über `pg_otel` | SQLCommenter-`traceparent`-Kommentar |
 
 Die Rust-Dienste (axum) erzeugen keine Spans für `/otel/**` und
@@ -558,10 +571,12 @@ Diagnosekontexte wie Operator und `calculation_id`; Secrets oder unnötige
 personenbezogene Daten dürfen nicht protokolliert werden. PostgreSQL-Logs
 kommen über `pg_otel`.
 
-Der Trace-Kontext verbindet HTTP-Aufrufe. Die bisherige Propagation über SOAP
-ist verifiziert; gRPC-Propagation und Client-/Server-Spans müssen bei der
-Umsetzung von `TASK-88` verifiziert werden. Redis speichert den
-Backend-`traceparent`; der Consume-Span wird über Span-Link verknüpft.
+Der Frontend-gRPC-Client setzt einen eingehenden W3C-`traceparent` als
+gRPC-Metadatum. Der Backend-gRPC-Handler liest dieses Metadatum derzeit nicht
+aus und ruft den Worker mit `traceparent=None` auf. Damit wird der
+HTTP-Trace-Kontext über diesen gRPC-Aufruf nicht bis zur Berechnung und zum
+Redis-Stream fortgeführt; ein Span-Link auf Basis des gespeicherten
+Backend-`traceparent` entsteht für diesen Weg nicht.
 SQLCommenter fügt bei aktivem Trace den Kommentar
 `/*traceparent='…'*/` an Datenbankabfragen an. Trace-IDs werden nicht als
 hoch-kardinale Metrikdimension verwendet.
@@ -757,12 +772,11 @@ Verbindliche Entscheidungen:
   Festkomma-Formatierung ohne wissenschaftliche Notation; Validierung und
   OTel-Helfer.
 - `services/backend` ist Bibliothek `calc_backend` plus Binär: gRPC-Server auf
-  internem Port 50051 sowie HTTP-Liveness auf Port 8001, Worker mit Semaphore
-  und Pending-Limit,
+  internem Port 50051, zusätzlicher SOAP-Server und HTTP-Liveness auf Port
+  8001, Worker mit Semaphore und Pending-Limit,
   `tokio-postgres` mit `deadpool-postgres`, Redis-Publisher.
 - `services/frontend` ist Bibliothek `calc_frontend` plus Binär: `axum` und
-  `tokio`, REST auf Port 8000, bis `TASK-88` SOAP-Client zum Backend,
-  anschließend gRPC-Client, `reqwest` für das
+  `tokio`, REST auf Port 8000, gRPC-Client zum Backend, `reqwest` für das
   OTLP-Gateway, Redis-`XREAD`, Verlauf aus PostgreSQL, TCP-Relay von Port
   4317 zum Collector.
 - `services/webui` bleibt statisch: HTML, CSS, JavaScript und Nginx,

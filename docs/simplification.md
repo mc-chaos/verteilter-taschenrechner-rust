@@ -186,7 +186,7 @@ untersucht. Die Gründe stammen aus den Analysen `TASK-58.1.1` und
 
 | Kandidat | Grund | Status |
 | --- | --- | --- |
-| R-05 | `65536` steht an mehreren Stellen für unterschiedliche Grenzen: SOAP-Request-Limit (`crates/calc-core/src/soap.rs:15`), Antwort-/Fehler-Body-Cap (`services/frontend/src/soap_client.rs:23-24`, `:168-194`) und Fehlertext-Limit (`services/frontend/src/api.rs:53`). Ein Zusammenlegen würde verschiedene Semantiken vermischen. | `zurueckgestellt` |
+| R-05 | Vor TASK-88 stand `65536` an mehreren Stellen für unterschiedliche Grenzen: SOAP-Request-Limit (`crates/calc-core/src/soap.rs:15`), Antwort-/Fehler-Body-Cap im inzwischen entfernten Frontend-SOAP-Client sowie Fehlertext-Limit (`services/frontend/src/api.rs:53`). Diese frühere Grenze beschreibt nicht mehr den aktiven Frontend-Aufrufpfad; das SOAP-Request-Limit bleibt für den Backend-SOAP-Endpunkt relevant. | `zurueckgestellt` |
 | R-06 | Config-Loader-Muster sind ähnlich, aber nicht identisch (`services/frontend/src/config.rs:33-122`, `services/backend/src/config.rs:69-227`); ein Zusammenführen lohnt nur bei einem echt gemeinsamen Helfer. | `zurueckgestellt` |
 | WebUI-JS-Validierung | Cross-Language-Duplikat zwischen Rust und JavaScript; nur über Wasm oder Codegen sinnvoll zu vereinheitlichen. | `zurueckgestellt` |
 | H-CORE-2 | SOAP-String-Kopien, durch 64 KiB begrenzt; nur nach Profil untersuchen. | `zurueckgestellt` |

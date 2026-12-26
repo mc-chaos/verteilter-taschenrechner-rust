@@ -28,22 +28,23 @@ Redis per authentifiziertem `PING`).
 
 ## Komponenten
 
-Der Backend-gRPC-Dienst ist implementiert. Bis zur Umstellung des Clients in
-`TASK-88` verwendet das Frontend für Berechnungsaufträge weiterhin SOAP.
+Das Frontend verwendet für Berechnungsaufträge den Backend-gRPC-Dienst. Der
+SOAP-Server des Backends mit WSDL bleibt zusätzlich bestehen, ist aber kein
+Frontend-Clientpfad mehr.
 
 | Komponente | Pfad | Verantwortung |
 |---|---|---|
 | `calc-core` | `crates/calc-core` | Dezimal, Validierung |
 | Backend | `services/backend` | SOAP- und gRPC-Service, Worker, DB, Stream |
-| Frontend | `services/frontend` | REST, SOAP-Client, Verlauf, OTLP |
+| Frontend | `services/frontend` | REST, gRPC-Client, Verlauf, OTLP |
 | WebUI | `services/webui` | Statische Seite, Nginx-Proxy |
 | DB-Init | `services/db/01-init.sh` | Schema, `pg_otel`, Monitor-Rolle |
 | Collector | `services/otel` | OTLP-Empfang, Filter, Export |
 | Redis-Stream | `mq` (`calc:result:<id>`) | Ergebnis- und Fehler-Events |
 | `oteltui` | Image `otel-tui:v0.7.6` | Terminal-Ansicht der Signale |
 
-Im aktuellen Quellstand liegen im Frontend API (`api.rs`), SOAP-Client
-(`soap_client.rs`), Redis-Reader (`redis_reader.rs`),
+Im aktuellen Quellstand liegen im Frontend API (`api.rs`), gRPC-Client
+(`grpc_client.rs`), Redis-Reader (`redis_reader.rs`),
 DB-Reader (`db_reader.rs`) und OTLP-Gateway (`otel.rs`,
 `telemetry.rs`) getrennt. Im Backend liegen SOAP-Server (`server.rs`),
 gRPC-Service (`grpc.rs`), Worker (`worker.rs`), PostgreSQL-Store und
@@ -62,9 +63,10 @@ Redis-Publisher (`src/adapters/`) getrennt.
 - **Stopp:** `scripts/stack-down.sh` fährt den Stack ab;
   `--volumes` löscht zusätzlich `calc_pgdata`.
 - **Shutdown:** Backend wartet bei `SIGINT`/`SIGTERM` auf
-  laufende Worker-Tasks. Das Frontend-OTLP-Relay startet
-  nach einem Fehler mit begrenztem Backoff (250 ms bis
-  30 s) neu und meldet jeden Fehlschlag mit Versuchszahl
+  das kontrollierte Herunterfahren des gRPC-Servers ab, lässt laufende
+  Requests abschließen und wartet danach auf laufende Worker-Tasks. Das
+  Frontend-OTLP-Relay startet nach einem Fehler mit begrenztem Backoff
+  (250 ms bis 30 s) neu und meldet jeden Fehlschlag mit Versuchszahl
   ([observability.md](observability.md)).
 - **Testbetrieb:** `scripts/run-e2e.sh` baut auf, prüft über
   die WebUI und baut danach wieder ab (`--keep-up` hält den
