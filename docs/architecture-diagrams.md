@@ -7,14 +7,14 @@ Zwei getrennte Mermaid-Zeichnungen auf Basis von
 `podman-compose.yml`, [SPECS.md](SPECS.md#6-container-topologie-und-härtung)
 und [architecture.md](architecture.md). Der Ende-zu-Ende-Fluss
 steht in [data-flow.md](data-flow.md).
-Das Diagramm zeigt die geplante gRPC-Integration zwischen Frontend und Backend.
-Der Backend-gRPC-Dienst ist implementiert; bis `TASK-88` verwendet der
-Frontend-Client weiterhin SOAP.
+Das Diagramm zeigt die aktive gRPC-Integration zwischen Frontend und Backend.
+Der Backend-SOAP-Endpunkt mit WSDL bleibt zusätzlich bestehen, wird vom
+Frontend aber nicht mehr verwendet.
 
 ## Infrastruktur (Container und Netze)
 
 Nur `webui` veröffentlicht einen Host-Port (Loopback,
-Standard `8080`). `frontend` ist die einzige Brücke zwischen
+Standard `8140` mit TLS). `frontend` ist die einzige Brücke zwischen
 `edge_net` und `core_net`. Zusätzlich teilen `webui` und
 `otel-collector` das interne `metrics_net`.
 
@@ -24,11 +24,11 @@ flowchart LR
         B["Browser"]
     end
     subgraph EDGE["edge_net (Bridge)"]
-        W["webui<br/>Nginx, 8080"]
+        W["webui<br/>Nginx, TLS 8140"]
         F["frontend<br/>8000, Relay 4317"]
     end
     subgraph CORE["core_net (Bridge)"]
-        BE["backend<br/>gRPC 50051, health 8001"]
+        BE["backend<br/>SOAP + health 8001, gRPC 50051"]
         DB[("db<br/>PostgreSQL 5432")]
         MQ[("mq<br/>Redis 6379")]
         OC["otel-collector<br/>4317, 4318"]
@@ -38,7 +38,7 @@ flowchart LR
         W2["webui<br/>/nginx_status"]
         OC2["otel-collector"]
     end
-    B -->|"http://localhost:8080"| W
+    B -->|"https://localhost:8140"| W
     W -->|"/api/, /otel/v1/*"| F
     F <-->|"gRPC / HTTP/2 (h2c)"| BE
     BE --> DB
@@ -102,7 +102,7 @@ flowchart TD
 
 Die Modulnamen entsprechen den Dateien unter
 `services/frontend/src/` und `services/backend/src/`
-(zum Beispiel `soap_client.rs`, `redis_reader.rs`,
+(zum Beispiel `grpc_client.rs`, `redis_reader.rs`,
 `postgres_store.rs`, `redis_publisher.rs`). Die vollständige
 Komponentenbeschreibung steht in
 [process-components.md](process-components.md).

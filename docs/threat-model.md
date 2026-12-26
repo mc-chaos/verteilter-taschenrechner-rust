@@ -8,9 +8,8 @@ Alle Bestandteile aus `podman-compose.yml` und
 Mechanismen im Detail: [security-architecture.md](security-architecture.md)
 und [security.md](security.md).
 
-Der Backend-gRPC-Dienst ist implementiert. Die gRPC-Risiken unten gelten für
-diesen Dienst; der Frontend-Client verwendet bis zur Umstellung in `TASK-88`
-weiterhin SOAP.
+Das Frontend verwendet den Backend-gRPC-Dienst. Der Backend-SOAP-Endpunkt
+bleibt als zusätzlicher Endpunkt bestehen, ist aber kein Frontend-Aufrufpfad.
 
 ## Annahmen und Grenzen
 

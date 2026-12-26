@@ -6,8 +6,9 @@
 Der Fluss folgt [SPECS.md](SPECS.md#5-asynchroner-ablauf-und-datenhaltung)
 und [architecture.md](architecture.md#datenfluss). Zeichnung der
 Containergrenzen: [architecture-diagrams.md](architecture-diagrams.md).
-Das Diagramm zeigt den geplanten REST-zu-gRPC-Ablauf. Der Backend-gRPC-Dienst
-ist implementiert, der Frontend-Client verwendet bis `TASK-88` weiterhin SOAP.
+Das Diagramm zeigt den aktiven REST-zu-gRPC-Ablauf. Der Backend-SOAP-Endpunkt
+mit WSDL bleibt bestehen, wird vom Frontend für Berechnungsaufträge aber nicht
+mehr verwendet.
 
 ## Hauptfluss einer Berechnung
 
@@ -45,7 +46,7 @@ Ergebnis lesen, und der Verlauf ist dann bereits lesbar.
 
 ## Fehler- und Grenzfälle
 
-| Fall | Ergebnis im Zielvertrag |
+| Fall | Ergebnis |
 |---|---|
 | Ungültige Eingabe (REST/gRPC) | gRPC `INVALID_ARGUMENT`, Ablehnung ohne DB-Eintrag |
 | Worker-Pending voll (128) | gRPC `RESOURCE_EXHAUSTED` |
@@ -54,6 +55,10 @@ Ergebnis lesen, und der Verlauf ist dann bereits lesbar.
 | Kein Stream-Eintrag in 5000 ms | HTTP `504` |
 | Redis-Lesefehler | HTTP `502` |
 | gRPC-Timeout (Connect 1 s, Read 2 s) | REST `502`; SOAP-Präfix bleibt aus Kompatibilitätsgründen erhalten |
+
+Der Frontend-Client sendet einen vorhandenen `traceparent` als gRPC-Metadatum.
+Der Backend-gRPC-Handler liest das Metadatum derzeit nicht aus und reicht daher
+keinen Trace-Kontext an Worker und Redis-Stream weiter.
 
 Der Stream-Key ist `calc:result:<calculation_id>` mit
 `MAXLEN 1` und `EXPIRE 60`; Erfolg, DB-Fehler und

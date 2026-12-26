@@ -39,8 +39,8 @@ use calc_frontend::auth::{
 };
 use calc_frontend::db_reader::{HISTORY_ADMIN_QUERY, HISTORY_USER_QUERY, RESULT_QUERY};
 use calc_frontend::ports::{
-    HealthChecker, HistoryEntry, HistoryError, HistoryOwner, HistoryReader, RedisError,
-    ResultReader, SoapClient, SoapError, StreamOutcome, StreamResult,
+    BackendClient, BackendError, HealthChecker, HistoryEntry, HistoryError, HistoryOwner,
+    HistoryReader, RedisError, ResultReader, StreamOutcome, StreamResult,
 };
 use calc_frontend::session::{base64url_encode, code_challenge, sign_session, unix_now, Session};
 use http_body_util::BodyExt;
@@ -187,7 +187,7 @@ fn post_cookie(uri: &str, cookie: &str, body: &str) -> Request<Body> {
 
 fn empty_state() -> AppState {
     AppState {
-        soap_client: None,
+        backend_client: None,
         result_reader: None,
         history_reader: None,
         health: None,
@@ -453,20 +453,20 @@ impl ResultReader for FakeStreamReader {
     }
 }
 
-/// SOAP-Fake: trennt anonyme und authentifizierte Aufrufe.
+/// Backend-Fake: trennt anonyme und authentifizierte Aufrufe.
 #[derive(Default)]
-struct FakeSoap {
+struct FakeBackend {
     authenticated_tokens: Mutex<Vec<String>>,
     plain_calls: Mutex<usize>,
 }
 
 #[async_trait]
-impl SoapClient for FakeSoap {
+impl BackendClient for FakeBackend {
     async fn submit(
         &self,
         _request: &SubmitCalculationRequest,
         _traceparent: Option<&str>,
-    ) -> Result<(), SoapError> {
+    ) -> Result<(), BackendError> {
         *self.plain_calls.lock().unwrap() += 1;
         Ok(())
     }
@@ -476,7 +476,7 @@ impl SoapClient for FakeSoap {
         _request: &SubmitCalculationRequest,
         _traceparent: Option<&str>,
         bearer_token: &str,
-    ) -> Result<(), SoapError> {
+    ) -> Result<(), BackendError> {
         self.authenticated_tokens
             .lock()
             .unwrap()
@@ -1209,9 +1209,9 @@ async fn calculate_exchanges_user_token_for_backend_token() {
     session.access_token = "user-access-token".to_string();
     let cookie = cookie_for(&auth, session);
 
-    let soap = Arc::new(FakeSoap::default());
+    let backend = Arc::new(FakeBackend::default());
     let state = AppState {
-        soap_client: Some(soap.clone()),
+        backend_client: Some(backend.clone()),
         result_reader: Some(Arc::new(FakeStreamReader)),
         ..empty_state()
     };
@@ -1234,11 +1234,11 @@ async fn calculate_exchanges_user_token_for_backend_token() {
         vec!["user-access-token".to_string()]
     );
     assert_eq!(
-        *soap.authenticated_tokens.lock().unwrap(),
+        *backend.authenticated_tokens.lock().unwrap(),
         vec!["backend-token".to_string()]
     );
     assert_eq!(
-        *soap.plain_calls.lock().unwrap(),
+        *backend.plain_calls.lock().unwrap(),
         0,
         "mit Session darf nicht anonym gerechnet werden"
     );
@@ -1567,9 +1567,9 @@ async fn calculate_rejects_exchanged_token_with_foreign_subject_or_audience() {
     let oidc = Arc::new(FakeOidc::new());
     let auth = auth_state(oidc.clone());
     let cookie = cookie_for(&auth, session(USER_SUB, &["user"]));
-    let soap = Arc::new(FakeSoap::default());
+    let backend = Arc::new(FakeBackend::default());
     let state = AppState {
-        soap_client: Some(soap.clone()),
+        backend_client: Some(backend.clone()),
         result_reader: Some(Arc::new(FakeStreamReader)),
         ..empty_state()
     };
@@ -1596,10 +1596,10 @@ async fn calculate_rejects_exchanged_token_with_foreign_subject_or_audience() {
     }
 
     assert!(
-        soap.authenticated_tokens.lock().unwrap().is_empty(),
+        backend.authenticated_tokens.lock().unwrap().is_empty(),
         "ein ungueltiger Token darf das Backend nie erreichen"
     );
-    assert_eq!(*soap.plain_calls.lock().unwrap(), 0);
+    assert_eq!(*backend.plain_calls.lock().unwrap(), 0);
 }
 
 /// Endpunkt der Introspektion; die Antwort ist per Mutex steuerbar.

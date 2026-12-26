@@ -19,7 +19,7 @@ use tokio::net::TcpListener;
 use calc_backend::adapters::{PostgresStore, RedisPublisher};
 use calc_backend::auth::{AuthConfig, TokenValidator};
 use calc_backend::config::Config;
-use calc_backend::grpc::{serve_grpc, GrpcState};
+use calc_backend::grpc::{serve_grpc_with_shutdown, GrpcState};
 use calc_backend::migrate::{self, DEFAULT_MIGRATIONS_DIR};
 use calc_backend::server::{router_with_auth, AppState};
 use calc_backend::worker::{Worker, WorkerLimits};
@@ -175,7 +175,7 @@ async fn run_server() {
 
     let http_server = axum::serve(listener, router_with_auth(state, validator))
         .with_graceful_shutdown(shutdown_signal());
-    let grpc_server = serve_grpc(grpc_listener, grpc_state);
+    let grpc_server = serve_grpc_with_shutdown(grpc_listener, grpc_state, shutdown_signal());
 
     tokio::select! {
         result = http_server => {

@@ -10,10 +10,11 @@ in `oteltui` sichtbar sein. Traces, Metriken und Logs verwenden OpenTelemetry
 und OTLP. PostgreSQL liefert zusätzlich SQL-Traces und Logs über `pg_otel`;
 PostgreSQL- und Redis-Servermetriken werden vom Collector erfasst.
 
-Der Backend-gRPC-Dienst ist implementiert, der Frontend-Client verwendet aber
-bis `TASK-88` weiterhin SOAP. Der beschriebene durchgängige gRPC-Trace und die
-Frontend-gRPC-Instrumentierung gehören zur Client-Umstellung und sind dann zu
-verifizieren; derzeit instrumentiert der Frontend-Aufruf den SOAP-Pfad.
+Das Frontend verwendet den gRPC-Client für Berechnungsaufträge und setzt einen
+vorhandenen W3C-`traceparent` als gRPC-Metadatum. Der Backend-gRPC-Handler liest
+dieses Metadatum derzeit nicht aus und reicht deshalb keinen eingehenden
+Trace-Kontext an den Worker oder Redis-Stream weiter. Ein durchgängiger Trace
+über diesen gRPC-Aufruf ist damit im aktuellen Quellstand nicht hergestellt.
 
 Collector-Endpunkte im internen `core_net`:
 
@@ -36,15 +37,17 @@ zusätzlichen Spans.
 |---|---|
 | `calculator-webui-browser` | `ui.calculate`, `calculator.calculate`, `records.load`; HTTP-Requests mit `http.request.method`, `url.path`, `http.response.status_code` |
 | `calculator-webui-nginx` | Nginx-HTTP-Spans; Trace-Kontext wird zwischen Browser und Frontend propagiert |
-| `calculator-frontend` | gRPC-Client- und REST-Server-Spans; `frontend.result.consume` mit `calculation.id`, `calculation.result` und Span-Link zum gespeicherten Trace-Kontext |
-| `calculator-backend` | gRPC-Server- und DB-Spans; `calculator.compute` mit `calculation.id`, `calculation.operator` |
+| `calculator-frontend` | REST-Server-Spans; `frontend.result.consume` mit `calculation.id`, `calculation.result` und gegebenenfalls Span-Link zum gespeicherten Trace-Kontext |
+| `calculator-backend` | In-process-Berechnungs- und DB-Spans; `calculator.compute` mit `calculation.id`, `calculation.operator` |
 | `calculator-postgresql` | SQL-Traces und Logs über `pg_otel`, korreliert per SQLCommenter-`traceparent` |
 
 Browser sendet die drei Spans einer Berechnungsinteraktion gemeinsam in einem
 OTLP-Trace-POST. Die `POST /api/calculate`- und folgende
-`GET /api/history`-Requests teilen sich eine Trace-ID. Der Frontend-gRPC-Aufruf
-und das Backend verwenden denselben Trace-Kontext. Der Redis-Consume-Span nutzt
-einen Link aus dem im Stream gespeicherten Backend-Trace-Kontext.
+`GET /api/history`-Requests teilen sich eine Trace-ID. Der Client überträgt
+den Trace-Kontext zusätzlich im gRPC-Metadatum `traceparent`; der Backend-
+Handler ignoriert dieses Metadatum derzeit. Daher teilen Backend-Berechnung,
+Stream-Eintrag und Consume-Span auf diesem Pfad den Frontend-Trace-Kontext
+nicht.
 
 Die Rust-Dienste besitzen keine ASGI-Schicht; ihre Anwendungs-Spans
 entstehen in-process (siehe Abschnitt „Rust-Anwendungstelemetrie").

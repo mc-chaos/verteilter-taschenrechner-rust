@@ -58,7 +58,7 @@
 ## Integration
 
 - `services/frontend` ist Ziel von `/api/` und `/otel/`; dort fließen
-  REST, SOAP zum Backend und OTLP zum Collector zusammen.
+  REST, gRPC zum Backend und OTLP zum Collector zusammen.
 - Nginx exportiert eigene Spans über `frontend:4317` (gRPC-Relay) an den
   `otel-collector`.
 - Der Collector scrapt `http://webui:8080/nginx_status` über `metrics_net`;

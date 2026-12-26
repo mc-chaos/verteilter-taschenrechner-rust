@@ -3,7 +3,7 @@
 ## Responsibility
 
 Referenzprojekt eines verteilten Taschenrechners: ein Rust-Domänenkern,
-zwei Rust-Dienste (SOAP-Backend, REST-Frontend), eine statische WebUI
+zwei Rust-Dienste (gRPC-/SOAP-Backend, REST-Frontend), eine statische WebUI
 hinter Nginx, PostgreSQL als Speicher, Redis als Ergebnis-Broker und ein
 OTel-Collector für Traces, Metriken und Logs. `podman-compose.yml`
 startet den Stack lokal; es gibt kein Remote und keinen laufenden CI.
@@ -24,8 +24,8 @@ startet den Stack lokal; es gibt kein Remote und keinen laufenden CI.
 ## Flow
 
 - Browser → `services/webui` (Nginx, Host-Port) → `services/frontend`
-  (REST) → `services/backend` (SOAP) → `crates/calc-core` (Rechnen) →
-  PostgreSQL (`services/db`) und Redis (`mq`).
+  (REST) → `services/backend` (gRPC, h2c Port 50051) →
+  `crates/calc-core` (Rechnen) → PostgreSQL (`services/db`) und Redis (`mq`).
 - Telemetrie: alle Dienste → `services/otel` (OTLP) → `oteltui`.
 - Prozess: Task in `backlog/` → Worktree/Branch → Gates →
   `git merge --no-ff` nach `main`.

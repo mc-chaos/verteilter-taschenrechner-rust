@@ -3,10 +3,12 @@
 ## Responsibility
 
 - Quellcode der Backend-Bibliothek `calc_backend` und des Binärs
-  `calc-backend`: SOAP-1.1-Server, asynchroner Berechnungs-Worker und
-  Anbindung an PostgreSQL und Redis.
-- Nimmt SOAP-Aufträge an (`POST /ws/calculator`), liefert WSDL
-  (`GET /ws/calculator.wsdl`) und Health (`GET /healthz`) auf Port 8001.
+  `calc-backend`: gRPC- und SOAP-1.1-Server, asynchroner Berechnungs-Worker
+  und Anbindung an PostgreSQL und Redis.
+- Nimmt gRPC-Aufträge auf Port 50051 (`calculator.v1.CalculatorService` aus
+  `proto/calculator.proto`, h2c) und SOAP-Aufträge an
+  (`POST /ws/calculator`), liefert WSDL (`GET /ws/calculator.wsdl`) und
+  Health (`GET /healthz`) auf Port 8001.
 - Validiert und rechnet Aufträge, persistiert das Ergebnis und
   veröffentlicht es als Redis-Stream (SPECS §4 und §5).
 - Enthält keine eigene Fachlogik für XML, Dezimalarithmetik oder
@@ -23,8 +25,12 @@
   `StoredCalculation`, `PublishedResult`, `StoreError` und `PublishError`.
   `result_stream_fields` und `error_stream_fields` fixieren die exakte
   Redis-Feldreihenfolge aus SPECS §5.
-- `domain`: `ValidatedCalculation::from_request` prüft Operanden und
-  Operator über `calc_core` und lehnt Division durch Null ab;
+- `grpc`: `pb` (aus `build.rs`), `GrpcState { worker, validator }`,
+  `serve_grpc` und `serve_grpc_with_shutdown`; prüft Bearer-Token
+  (`typ=at+jwt`, `aud=backend`), begrenzt Nachrichten auf 64 KiB, validiert
+  die UUID und bildet Fehler auf gRPC-Status ab (SPECS §4).
+- `domain`: `ValidatedCalculation::from_request` prüft die UUID,
+  Operanden und Operator über `calc_core` und lehnt Division durch Null ab;
   `compute` rechnet und quantisiert auf zehn Nachkommastellen.
 - `worker`: `Worker` hält `Arc<dyn CalculationStore>` und
   `Arc<dyn ResultPublisher>`. Ein `Semaphore` begrenzt parallele Tasks
@@ -83,7 +89,7 @@ Fehlerpfade:
 - PostgreSQL: Tabelle `calculations` über den Dienst `db`; Redis: Streams
   `calc:result:<calculation_id>` auf `mq`, gelesen vom Frontend.
 - `main` wird vom Container `services/backend/Containerfile` gestartet,
-  verdrahtet in `podman-compose.yml` (Port 8001, Healthcheck auf
-  `/healthz`).
+  verdrahtet in `podman-compose.yml` (gRPC 50051 ohne Host-Port, Port 8001,
+  Healthcheck auf `/healthz`).
 - Weitere Dienste: `services/frontend`, `services/webui`,
   `services/db`, `services/otel`.

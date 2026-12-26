@@ -208,12 +208,16 @@ dependencies = [
  "axum",
  "calc-core",
  "deadpool-postgres",
+ "prost",
  "redis",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "tokio-postgres",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
  "uuid",
 ]
 

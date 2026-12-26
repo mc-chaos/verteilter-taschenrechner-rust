@@ -22,8 +22,9 @@ für anonyme Nutzer, dessen Komponenten in getrennten Containern laufen.
 Nicht-Ziele: Benutzerkonten, mandantenfähige Verläufe, freie Formelausdrücke,
 Cloud- oder Kubernetes-Deployment.
 
-Der Backend-gRPC-Dienst ist implementiert; der Frontend-Client verwendet bis
-zur Umstellung in `TASK-88` weiterhin SOAP.
+Das Frontend verwendet den gRPC-Client für Berechnungsaufträge. Der
+Backend-SOAP-Endpunkt mit WSDL bleibt zusätzlich bestehen, wird vom Frontend
+aber nicht mehr verwendet.
 
 Der GitHub-Actions-Workflow in `.github/workflows/ci.yml`
 spiegelt die verbindlichen lokalen Prüfungen auf GitHub
@@ -41,9 +42,12 @@ stehen in [quality.md](quality.md#github-ci).
 - Für dieselbe `calculation_id` stimmen `operand_a`, `operator`, `operand_b`,
   `result` und `created_at` in der Berechnungsantwort und im Verlauf
   zeichengetreu überein.
-- Der verteilte Trace verbindet Browser, Nginx, Frontend, gRPC-Aufruf,
-  Backend und PostgreSQL; der Ergebnis-Consume ist über den gespeicherten
-  `traceparent`-Span-Link zugeordnet. Die Health-Antwort weist
+- Ziel ist ein verteilter Trace, der Browser, Nginx, Frontend, gRPC-Aufruf,
+  Backend und PostgreSQL verbindet; der Ergebnis-Consume soll über einen
+  gespeicherten `traceparent`-Span-Link zugeordnet werden. Der aktuelle
+  Backend-gRPC-Handler übernimmt das vom Frontend gesendete `traceparent`-
+  Metadatum jedoch nicht in den Worker-Kontext; dieses Erfolgskriterium ist
+  damit im aktuellen Quellstand nicht erfüllt. Die Health-Antwort weist
   `accepted_spans > 0` und `failed_spans == 0` aus.
 - Alle Pflichtbefehle aus [quality.md](quality.md) und
   `scripts/doctor.sh` enden mit Exit-Code `0`.

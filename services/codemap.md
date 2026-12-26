@@ -25,7 +25,9 @@ Laufzeit-Topologie (wer spricht mit wem):
 
 - Browser → webui:8080 (Host-Port) → Nginx.
 - webui/nginx → frontend:8000 für `/api/` und `/otel/`.
-- frontend → backend:8001 per SOAP (`/ws/calculator`).
+- frontend → backend:50051 per gRPC (h2c, `calculator.v1.CalculatorService`,
+  kein Host-Port); der SOAP-Dienst auf 8001 (`/ws/calculator`) bleibt im
+  Backend bestehen, wird vom Frontend aber nicht mehr genutzt.
 - frontend und backend → db:5432 (PostgreSQL).
 - backend → mq:6379 (Redis, Ergebnis-Stream); frontend liest ihn.
 - webui, frontend, backend, db → otel-collector (OTLP 4317/4318).
@@ -39,11 +41,11 @@ unter `services/`.
 
 Unterordner mit eigener Codemap:
 
-- [`backend/`](backend/codemap.md) — SOAP-Server, Worker, Adapter an
+- [`backend/`](backend/codemap.md) — gRPC- und SOAP-Server, Worker, Adapter an
   PostgreSQL und Redis; Details in
   [`backend/src/`](backend/src/codemap.md) und
   [`backend/src/adapters/`](backend/src/adapters/codemap.md).
-- [`frontend/`](frontend/codemap.md) — REST-Frontend, SOAP-Client,
+- [`frontend/`](frontend/codemap.md) — REST-Frontend, gRPC-Client,
   Redis-Reader, Verlauf, OTLP-Gateway; Details in
   [`frontend/src/`](frontend/src/codemap.md).
 - [`webui/`](webui/codemap.md) — statische Oberfläche, Nginx als

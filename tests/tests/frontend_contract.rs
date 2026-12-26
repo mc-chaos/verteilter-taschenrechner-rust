@@ -1,21 +1,25 @@
-//! TASK-17: Frontend-Vertrag `calc_frontend` (config, ports, api,
-//! soap_client, redis_reader, db_reader, otel) — REST-API, SOAP-Client,
+//! TASK-17/TASK-88: Frontend-Vertrag `calc_frontend` (config, ports, api,
+//! grpc_client, redis_reader, db_reader, otel) — REST-API, gRPC-Client,
 //! Redis-XREAD, PostgreSQL-Verlauf, Health und OTLP-Gateway.
 //!
 //! Roter Test gegen den verbindlichen Zielvertrag aus docs/SPECS.md §3
 //! (HTTP-Verträge, Feldreihenfolgen, Statuscodes, wörtliche Meldungen),
-//! §4 (SOAPAction, Timeouts), §5 (XREAD-Kommando, Stream-Ereignisse) und
-//! §11 (Modulschnitt). Alle externen Grenzen (SOAP, Redis, PostgreSQL,
-//! Collector) werden durch deterministische Fakes ersetzt; der axum-Router
-//! und die Gateway-Logik laufen echt (tower-oneshot, kein Netzwerk).
+//! §4 (gRPC-Vertrag und REST-Abbildung), §5 (XREAD-Kommando,
+//! Stream-Ereignisse, Timeouts) und §11 (Modulschnitt). Alle externen
+//! Grenzen (Backend-gRPC, Redis, PostgreSQL, Collector) werden durch
+//! deterministische Fakes ersetzt; der axum-Router und die Gateway-Logik
+//! laufen echt (tower-oneshot, kein Netzwerk). Der echte gRPC-Client und
+//! seine Fehlerabbildung stehen in frontend_grpc_client.rs (TASK-88).
 //!
 //! Prover-Entscheidungen, wo der Vertrag die Form offenlässt (dem Smith als
 //! Implementierungsvorgabe gemeldet):
-//! - `ports::SoapClient::submit(&self, request: &SubmitCalculationRequest,
-//!   traceparent: Option<&str>) -> Result<(), SoapError>`; das Ergebnis kommt
-//!   ausschließlich über den Stream, die 202-Annahme prüft der echte Client.
-//! - `ports::SoapError` ist ein Enum mit `Fault(String)` (Client-Fault → 422)
-//!   und `Transport(String)` (Transport-/Envelope-/Server-Fehler → 502).
+//! - `ports::BackendClient::submit(&self, request: &SubmitCalculationRequest,
+//!   traceparent: Option<&str>) -> Result<(), BackendError>`; das Ergebnis
+//!   kommt ausschließlich über den Stream, die gRPC-Annahme prüft der echte
+//!   Client. TASK-88 ersetzt damit `ports::SoapClient`.
+//! - `ports::BackendError` ist ein Enum mit `Rejected(String)` (Backend
+//!   lehnt ab, gRPC INVALID_ARGUMENT → 422) und `Transport(String)`
+//!   (Transport-/Server-/Deadline-Fehler → 502). Es ersetzt `ports::SoapError`.
 //! - `ports::ResultReader::read_result(&self, calculation_id: &str) ->
 //!   Result<StreamOutcome, RedisError>`; `StreamOutcome` ist ein Enum mit
 //!   `Result(StreamResult)`, `ErrorEvent` und `Timeout` (kein Eintrag im
@@ -35,9 +39,10 @@
 //!   body: &[u8]) -> Result<u16, ForwardError>` liefert den Upstream-Status;
 //!   `Signal` ist ein Enum `Traces`/`Metrics`/`Logs` (ohne Trait-Bounds).
 //! - `api::AppState` hat fünf öffentliche `Option<Arc<…>>`-Felder
-//!   (`soap_client`, `result_reader`, `history_reader`, `health`, `otel`);
-//!   `otel` ist `Option<Arc<otel::OtelGateway>>`. `api::router(AppState)`
-//!   nimmt den State by value.
+//!   (`backend_client`, `result_reader`, `history_reader`, `health`, `otel`);
+//!   `backend_client` ist `Option<Arc<dyn BackendClient>>` (TASK-88, vorher
+//!   `soap_client`); `otel` ist `Option<Arc<otel::OtelGateway>>`.
+//!   `api::router(AppState)` nimmt den State by value.
 //! - `otel::OtelGateway::new(Arc<dyn OtelForwarder>)` plus Zähler-Getter
 //!   `accepted_spans`, `failed_spans`, `accepted_metric_points`,
 //!   `accepted_log_records` (je `u64`). Zählsemantik: pro erfolgreich
@@ -47,18 +52,19 @@
 //!   fordert nur Ganzzahlen, keine Parse-Tiefe.
 //! - 503-Dienstnamen nach dem Muster `{Dienstname} ist noch nicht bereit.`:
 //!   `SOAP-Client`, `Redis-Reader`, `Historien-Reader` (wörtlich in §3),
-//!   `OTel-Gateway` (wörtlich in §3).
-//! - `config::Config`-Defaults (Werte sind nicht spezfiziert, Prover-Wahl in
-//!   Analogie zum Backend): backend_soap_url
-//!   `http://backend:8001/ws/calculator`, redis_url `redis://mq:6379`,
-//!   database_url `postgres://db:5432/calculations`, bind_addr
-//!   `0.0.0.0:8000`, otlp_http_addr `http://otel-collector:4318`,
+//!   `OTel-Gateway` (wörtlich in §3). Der Dienstname `SOAP-Client` bleibt
+//!   aus Kompatibilitätsgründen unverändert (TASK-88: REST-Verträge und
+//!   Meldungen nach außen bleiben erhalten).
+//! - `config::Config`-Defaults: backend_grpc_url `http://backend:50051`
+//!   (TASK-88, SPECS §4/§6; ersetzt backend_soap_url), redis_url
+//!   `redis://mq:6379`, database_url `postgres://db:5432/calculations`,
+//!   bind_addr `0.0.0.0:8000`, otlp_http_addr `http://otel-collector:4318`,
 //!   otlp_grpc_addr `0.0.0.0:4317` (Relay-Bind), collector_grpc_addr
 //!   `otel-collector:4317` (Relay-Ziel). Map-/Env-Schlüssel sind die
 //!   Feldnamen (wie beim Backend).
-//! - `soap_client` exponiert die Konstanten `SOAP_ACTION` (unquoted, wird
-//!   beim Senden in Anführungszeichen gesetzt), `CONNECT_TIMEOUT` (1 s) und
-//!   `READ_TIMEOUT` (2 s); der reqwest-Client muss sie verwenden.
+//! - `grpc_client` exponiert die Konstanten `CONNECT_TIMEOUT` (1 s) und
+//!   `READ_TIMEOUT` (2 s); der Client muss sie verwenden (SPECS §5). Die
+//!   Pins und das Timeout-Verhalten stehen in frontend_grpc_client.rs.
 //! - `redis_reader::xread_args(calculation_id) -> Vec<String>` baut das
 //!   exakte Kommando `XREAD COUNT 1 BLOCK 5000 STREAMS calc:result:<id> 0-0`.
 //! - `db_reader::LATEST_QUERY` ist die SQL-Zeichenkette für die zehn
@@ -67,62 +73,60 @@
 //!
 //! JSON-Antworten werden als exakte Strings verglichen (Feldreihenfolge ist
 //! Vertrag, §3); die Testumgebung hat kein serde_json. Die vom Frontend
-//! vergebene UUIDv4 wird aus dem Fake-SOAP-Protokoll gelesen und dort auf
+//! vergebene UUIDv4 wird aus dem Fake-Backend-Protokoll gelesen und dort auf
 //! Format (Version 4, Variante) geprüft.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use async_trait::async_trait;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::State as AxumState;
 use axum::http::{header, Request, StatusCode};
 use axum::response::Response;
 use axum::routing::post;
 use axum::Router;
-use tokio::net::TcpListener;
 use calc_core::soap::SubmitCalculationRequest;
 use calc_frontend::api::{router, AppState};
 use calc_frontend::config::Config;
 use calc_frontend::db_reader::LATEST_QUERY;
 use calc_frontend::otel::{HttpOtelForwarder, OtelGateway};
 use calc_frontend::ports::{
-    ForwardError, HealthChecker, HistoryEntry, HistoryError, HistoryReader, OtelForwarder,
-    RedisError, ResultReader, Signal, SoapClient, SoapError, StreamOutcome, StreamResult,
+    BackendClient, BackendError, ForwardError, HealthChecker, HistoryEntry, HistoryError,
+    HistoryReader, OtelForwarder, RedisError, ResultReader, Signal, StreamOutcome, StreamResult,
 };
 use calc_frontend::redis_reader::xread_args;
-use calc_frontend::soap_client::{
-    read_error_body, ChunkSource, CONNECT_TIMEOUT, READ_TIMEOUT, SOAP_ACTION,
-};
 use http_body_util::BodyExt;
+use tokio::net::TcpListener;
 use tower::ServiceExt;
 
-const SOAP_NS: &str = "urn:verteilter-taschenrechner:soap:v1";
 const TRACEPARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 const CREATED_AT: &str = "2026-12-06T12:00:00Z";
 const UUID: &str = "123e4567-e89b-12d3-a456-426614174000";
 
 // Wörtliche Meldungen aus docs/SPECS.md §3.
 const DIV_ZERO_DETAIL: &str = "Null ist als Divisor nicht erlaubt.";
-const SOAP_FAULT_PREFIX: &str = "Das Backend hat die Berechnung abgelehnt: ";
+const REJECTED_PREFIX: &str = "Das Backend hat die Berechnung abgelehnt: ";
 const SOAP_TRANSPORT_PREFIX: &str = "Der SOAP-Aufruf an das Backend ist fehlgeschlagen: ";
-const BACKEND_ERROR_DETAIL: &str = "Die Backend-Berechnung ist fehlgeschlagen: Berechnung fehlgeschlagen";
+const BACKEND_ERROR_DETAIL: &str =
+    "Die Backend-Berechnung ist fehlgeschlagen: Berechnung fehlgeschlagen";
 const REDIS_DOWN_DETAIL: &str =
     "Der Redis-Stream ist nicht erreichbar: Der Redis-Stream konnte nicht gelesen werden.";
 const WAIT_TIMEOUT_DETAIL: &str =
     "Beim Warten auf das Berechnungsergebnis ist eine Zeitüberschreitung aufgetreten.";
 const HISTORY_UNBOUND_DETAIL: &str = "Historien-Reader ist noch nicht bereit.";
 const OTEL_UNBOUND_DETAIL: &str = "OTel-Gateway ist noch nicht bereit.";
+/// Dienstname bleibt aus Kompatibilitätsgründen `SOAP-Client` (TASK-88).
 const SOAP_UNBOUND_DETAIL: &str = "SOAP-Client ist noch nicht bereit.";
 const READER_UNBOUND_DETAIL: &str = "Redis-Reader ist noch nicht bereit.";
 const OTLP_LIMIT_DETAIL: &str = "OTLP-Payload überschreitet das Limit von 262144 Bytes.";
-const OTLP_TYPE_DETAIL: &str = "Nur application/json oder application/x-protobuf werden unterstützt.";
+const OTLP_TYPE_DETAIL: &str =
+    "Nur application/json oder application/x-protobuf werden unterstützt.";
 const OTLP_LENGTH_DETAIL: &str = "Der Content-Length-Header ist ungültig.";
 const COLLECTOR_DOWN_PREFIX: &str = "Der OTel-Collector ist nicht erreichbar: ";
 
 const OTLP_LIMIT_BYTES: usize = 262144;
-/// Obergrenze für den aus dem SOAP-Fehler übernommenen Fehlertext (64 KiB).
+/// Obergrenze für den aus einem Backend-Fehler übernommenen Fehlertext (64 KiB).
 const SOAP_ERROR_TEXT_LIMIT_BYTES: usize = 65536;
 
 // ---------------------------------------------------------------------
@@ -248,7 +252,7 @@ fn get(uri: &str) -> Request<Body> {
 
 fn empty_state() -> AppState {
     AppState {
-        soap_client: None,
+        backend_client: None,
         result_reader: None,
         history_reader: None,
         health: None,
@@ -290,9 +294,9 @@ fn health_json(
 // Deterministische Fakes
 // ---------------------------------------------------------------------
 
-/// SOAP-Client-Fake: protokolliert "soap", zeichnet Request und traceparent
-/// auf. `fail_kind` schaltet Client-Fault bzw. Transportfehler ein.
-struct FakeSoapClient {
+/// Backend-Client-Fake: protokolliert "grpc", zeichnet Request und
+/// traceparent auf. `fail_kind` schaltet Ablehnung bzw. Transportfehler ein.
+struct FakeBackendClient {
     order: Arc<Mutex<Vec<String>>>,
     submitted: Arc<Mutex<Vec<(SubmitCalculationRequest, Option<String>)>>>,
     fail_kind: Option<&'static str>,
@@ -300,20 +304,20 @@ struct FakeSoapClient {
 }
 
 #[async_trait]
-impl SoapClient for FakeSoapClient {
+impl BackendClient for FakeBackendClient {
     async fn submit(
         &self,
         request: &SubmitCalculationRequest,
         traceparent: Option<&str>,
-    ) -> Result<(), SoapError> {
-        self.order.lock().unwrap().push("soap".to_string());
+    ) -> Result<(), BackendError> {
+        self.order.lock().unwrap().push("grpc".to_string());
         self.submitted
             .lock()
             .unwrap()
             .push((request.clone(), traceparent.map(str::to_string)));
         match self.fail_kind {
-            Some("fault") => Err(SoapError::Fault(self.fail_message.clone())),
-            Some("transport") => Err(SoapError::Transport(self.fail_message.clone())),
+            Some("rejected") => Err(BackendError::Rejected(self.fail_message.clone())),
+            Some("transport") => Err(BackendError::Transport(self.fail_message.clone())),
             _ => Ok(()),
         }
     }
@@ -352,18 +356,18 @@ impl ResultReader for FakeResultReader {
     }
 }
 
-/// State mit SOAP- und Redis-Fakes für die calculate-Tests.
+/// State mit Backend- und Redis-Fakes für die calculate-Tests.
 fn calculate_state(
-    soap_fail: Option<(&'static str, &str)>,
+    backend_fail: Option<(&'static str, &str)>,
     read_mode: &'static str,
     raw_error: &str,
-) -> (AppState, Arc<FakeSoapClient>, Arc<FakeResultReader>) {
+) -> (AppState, Arc<FakeBackendClient>, Arc<FakeResultReader>) {
     let order = Arc::new(Mutex::new(Vec::new()));
-    let soap = Arc::new(FakeSoapClient {
+    let backend = Arc::new(FakeBackendClient {
         order: Arc::clone(&order),
         submitted: Arc::new(Mutex::new(Vec::new())),
-        fail_kind: soap_fail.map(|(kind, _)| kind),
-        fail_message: soap_fail.map(|(_, message)| message.to_string()).unwrap_or_default(),
+        fail_kind: backend_fail.map(|(kind, _)| kind),
+        fail_message: backend_fail.map(|(_, message)| message.to_string()).unwrap_or_default(),
     });
     let reader = Arc::new(FakeResultReader {
         order: Arc::clone(&order),
@@ -372,11 +376,11 @@ fn calculate_state(
         raw_error: raw_error.to_string(),
     });
     let state = AppState {
-        soap_client: Some(soap.clone()),
+        backend_client: Some(backend.clone()),
         result_reader: Some(reader.clone()),
         ..empty_state()
     };
-    (state, soap, reader)
+    (state, backend, reader)
 }
 
 /// Zehn deterministische Historieneinträge, neueste zuerst.
@@ -506,16 +510,16 @@ fn post_otel(path: &str, content_type: &str, body: Vec<u8>) -> Request<Body> {
 }
 
 // ---------------------------------------------------------------------
-// POST /api/calculate — Erfolg, UUIDv4, SOAP-Request, Feldreihenfolge
+// POST /api/calculate — Erfolg, UUIDv4, gRPC-Request, Feldreihenfolge
 // ---------------------------------------------------------------------
 
-/// Gültiger Request → 200 (die 202-Annahme ist der SOAP-Hop, §4); das
+/// Gültiger Request → 200 (die Annahme ist der gRPC-Hop, §4); das
 /// Frontend vergibt eine frische UUIDv4 je Request, reicht sie an den
-/// SOAP-Client (mit traceparent) und danach an XREAD weiter; die Antwort
+/// Backend-Client (mit traceparent) und danach an XREAD weiter; die Antwort
 /// trägt die Stream-Werte bitidentisch in der verbindlichen Feldreihenfolge.
 #[tokio::test(flavor = "multi_thread")]
 async fn calculate_success_returns_200_with_uuid_v4_and_ordered_stream_fields() {
-    let (state, soap, reader) = calculate_state(None, "ok", "");
+    let (state, backend, reader) = calculate_state(None, "ok", "");
 
     let response = router(state)
         .oneshot(calculate_request(
@@ -536,8 +540,8 @@ async fn calculate_success_returns_200_with_uuid_v4_and_ordered_stream_fields() 
         "Content-Type muss application/json sein, war: {content_type}"
     );
 
-    let submitted = soap.submitted.lock().unwrap();
-    assert_eq!(submitted.len(), 1, "genau ein SOAP-Aufruf erwartet");
+    let submitted = backend.submitted.lock().unwrap();
+    assert_eq!(submitted.len(), 1, "genau ein Backend-Aufruf erwartet");
     let (request, traceparent) = &submitted[0];
     assert_uuid_v4(&request.calculation_id);
     assert_eq!(request.operand_a, "0.1");
@@ -546,7 +550,7 @@ async fn calculate_success_returns_200_with_uuid_v4_and_ordered_stream_fields() 
     assert_eq!(
         traceparent.as_deref(),
         Some(TRACEPARENT),
-        "traceparent muss an den SOAP-Client propagiert werden"
+        "traceparent muss an den Backend-Client propagiert werden"
     );
 
     assert_eq!(
@@ -555,9 +559,9 @@ async fn calculate_success_returns_200_with_uuid_v4_and_ordered_stream_fields() 
         "XREAD muss exakt die vergebene calculation_id lesen"
     );
     assert_eq!(
-        *soap.order.lock().unwrap(),
-        vec!["soap".to_string(), "xread".to_string()],
-        "Reihenfolge muss SOAP vor XREAD sein"
+        *backend.order.lock().unwrap(),
+        vec!["grpc".to_string(), "xread".to_string()],
+        "Reihenfolge muss Backend-Aufruf vor XREAD sein"
     );
 
     let expected = calculation_json(
@@ -579,7 +583,7 @@ async fn calculate_success_returns_200_with_uuid_v4_and_ordered_stream_fields() 
 /// als Dezimalstrings normalisiert (kein Gleitkomma-Artefakt).
 #[tokio::test(flavor = "multi_thread")]
 async fn calculate_accepts_numeric_operands_and_issues_fresh_uuid_per_request() {
-    let (state, soap, _reader) = calculate_state(None, "ok", "");
+    let (state, backend, _reader) = calculate_state(None, "ok", "");
     let app = router(state);
 
     let first = app
@@ -598,7 +602,7 @@ async fn calculate_accepts_numeric_operands_and_issues_fresh_uuid_per_request() 
         .unwrap();
     assert_eq!(second.status().as_u16(), 200);
 
-    let submitted = soap.submitted.lock().unwrap();
+    let submitted = backend.submitted.lock().unwrap();
     assert_eq!(submitted.len(), 2);
     let id_first = submitted[0].0.calculation_id.clone();
     let id_second = submitted[1].0.calculation_id.clone();
@@ -618,10 +622,10 @@ async fn calculate_accepts_numeric_operands_and_issues_fresh_uuid_per_request() 
 
 /// Division durch Null → 422 mit wörtlicher Meldung; ungültige Operanden,
 /// boolesche Operanden und fehlende Felder → 422 mit `detail`. Kein
-/// SOAP-Aufruf bei abgelehnter Eingabe (§2: kein Datenbankeintrag).
+/// Backend-Aufruf bei abgelehnter Eingabe (§2: kein Datenbankeintrag).
 #[tokio::test(flavor = "multi_thread")]
-async fn calculate_rejects_invalid_input_with_422_and_never_calls_soap() {
-    let (state, soap, reader) = calculate_state(None, "ok", "");
+async fn calculate_rejects_invalid_input_with_422_and_never_calls_backend() {
+    let (state, backend, reader) = calculate_state(None, "ok", "");
     let app = router(state);
 
     let div_zero = app
@@ -654,8 +658,8 @@ async fn calculate_rejects_invalid_input_with_422_and_never_calls_soap() {
     }
 
     assert!(
-        soap.submitted.lock().unwrap().is_empty(),
-        "abgelehnte Eingaben dürfen keinen SOAP-Aufruf auslösen"
+        backend.submitted.lock().unwrap().is_empty(),
+        "abgelehnte Eingaben dürfen keinen Backend-Aufruf auslösen"
     );
     assert!(
         reader.reads.lock().unwrap().is_empty(),
@@ -663,13 +667,14 @@ async fn calculate_rejects_invalid_input_with_422_and_never_calls_soap() {
     );
 }
 
-/// SOAP-Client-Fault → 422 mit `Das Backend hat die Berechnung abgelehnt:
-/// {Fault-Text}`; Transportfehler → 502 mit `Der SOAP-Aufruf an das Backend
-/// ist fehlgeschlagen: {Fehlertext}`. In beiden Fällen kein XREAD.
+/// Backend-Ablehnung (gRPC INVALID_ARGUMENT) → 422 mit `Das Backend hat die
+/// Berechnung abgelehnt: {Text}`; Transportfehler → 502 mit `Der SOAP-Aufruf
+/// an das Backend ist fehlgeschlagen: {Fehlertext}` (das Wort `SOAP` bleibt
+/// aus Kompatibilitätsgründen, SPECS §4). In beiden Fällen kein XREAD.
 #[tokio::test(flavor = "multi_thread")]
-async fn calculate_maps_soap_fault_to_422_and_transport_error_to_502() {
-    let (state, _soap, reader) =
-        calculate_state(Some(("fault", "Ungültige Eingabe.")), "ok", "");
+async fn calculate_maps_backend_rejection_to_422_and_transport_error_to_502() {
+    let (state, _backend, reader) =
+        calculate_state(Some(("rejected", "Ungültige Eingabe.")), "ok", "");
     let response = router(state)
         .oneshot(calculate_request(
             "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
@@ -679,11 +684,11 @@ async fn calculate_maps_soap_fault_to_422_and_transport_error_to_502() {
     assert_eq!(response.status().as_u16(), 422);
     assert_eq!(
         body_string(response).await,
-        detail_json(&format!("{SOAP_FAULT_PREFIX}Ungültige Eingabe."))
+        detail_json(&format!("{REJECTED_PREFIX}Ungültige Eingabe."))
     );
     assert!(reader.reads.lock().unwrap().is_empty());
 
-    let (state, _soap, reader) =
+    let (state, _backend, reader) =
         calculate_state(Some(("transport", "Connection refused")), "ok", "");
     let response = router(state)
         .oneshot(calculate_request(
@@ -699,18 +704,18 @@ async fn calculate_maps_soap_fault_to_422_and_transport_error_to_502() {
     assert!(reader.reads.lock().unwrap().is_empty());
 }
 
-/// Ein SOAP-Transportfehler mit über 64 KiB Text → 502 mit der
+/// Ein Backend-Transportfehler mit über 64 KiB Text → 502 mit der
 /// spezifizierten Meldung; der Fehlertext wird auf höchstens 64 KiB
 /// gekürzt, ohne Panik (mehrbytige UTF-8-Zeichen dürfen nicht mitten im
 /// Zeichen abgeschnitten werden) und ohne OOM.
 #[tokio::test(flavor = "multi_thread")]
-async fn calculate_truncates_oversized_soap_transport_text_to_64_kib() {
+async fn calculate_truncates_oversized_backend_transport_text_to_64_kib() {
     // '€' ist drei Bytes lang; 70000 Zeichen sind ~205 KiB und die Grenze
     // 65536 ist kein Zeichengrenze-Bytes-Index.
     let huge = format!("Fehler {}", "€".repeat(70_000));
     assert!(huge.len() > SOAP_ERROR_TEXT_LIMIT_BYTES);
 
-    let (state, _soap, _reader) = calculate_state(Some(("transport", &huge)), "ok", "");
+    let (state, _backend, _reader) = calculate_state(Some(("transport", &huge)), "ok", "");
     let response = router(state)
         .oneshot(calculate_request(
             "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
@@ -729,18 +734,18 @@ async fn calculate_truncates_oversized_soap_transport_text_to_64_kib() {
     );
     assert!(
         text.len() <= SOAP_ERROR_TEXT_LIMIT_BYTES,
-        "SOAP-Fehlertext muss auf höchstens 64 KiB gekürzt werden, war {} Bytes",
+        "Backend-Fehlertext muss auf höchstens 64 KiB gekürzt werden, war {} Bytes",
         text.len()
     );
 }
 
-/// Ein SOAP-Fault mit Anführungszeichen und Backslash im faultstring → 422;
-/// die HTTP-Antwort ist gültiges JSON und trägt den faultstring
-/// unverfälscht als `detail`-Wert.
+/// Eine Backend-Ablehnung mit Anführungszeichen und Backslash im Text → 422;
+/// die HTTP-Antwort ist gültiges JSON und trägt den Text unverfälscht als
+/// `detail`-Wert.
 #[tokio::test(flavor = "multi_thread")]
-async fn calculate_escapes_soap_fault_text_with_quotes_and_backslash_as_valid_json() {
-    let fault = r#"Fehler "zitat" \ pfad"#;
-    let (state, _soap, _reader) = calculate_state(Some(("fault", fault)), "ok", "");
+async fn calculate_escapes_rejected_text_with_quotes_and_backslash_as_valid_json() {
+    let rejection = r#"Fehler "zitat" \ pfad"#;
+    let (state, _backend, _reader) = calculate_state(Some(("rejected", rejection)), "ok", "");
 
     let response = router(state)
         .oneshot(calculate_request(
@@ -753,8 +758,8 @@ async fn calculate_escapes_soap_fault_text_with_quotes_and_backslash_as_valid_js
     let body = body_string(response).await;
     assert_eq!(
         detail_value(&body),
-        format!("{SOAP_FAULT_PREFIX}{fault}"),
-        "faultstring muss unverfälscht im detail stehen: {body}"
+        format!("{REJECTED_PREFIX}{rejection}"),
+        "Ablehnungstext muss unverfälscht im detail stehen: {body}"
     );
 }
 
@@ -763,7 +768,7 @@ async fn calculate_escapes_soap_fault_text_with_quotes_and_backslash_as_valid_js
 /// Frontend nicht (die Meldung ist fix, §3).
 #[tokio::test(flavor = "multi_thread")]
 async fn calculate_maps_stream_timeout_error_event_and_redis_failure() {
-    let (state, _soap, _reader) = calculate_state(None, "timeout", "");
+    let (state, _backend, _reader) = calculate_state(None, "timeout", "");
     let response = router(state)
         .oneshot(calculate_request(
             "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
@@ -773,7 +778,7 @@ async fn calculate_maps_stream_timeout_error_event_and_redis_failure() {
     assert_eq!(response.status().as_u16(), 504);
     assert_eq!(body_string(response).await, detail_json(WAIT_TIMEOUT_DETAIL));
 
-    let (state, _soap, _reader) = calculate_state(None, "error_event", "");
+    let (state, _backend, _reader) = calculate_state(None, "error_event", "");
     let response = router(state)
         .oneshot(calculate_request(
             "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
@@ -786,7 +791,7 @@ async fn calculate_maps_stream_timeout_error_event_and_redis_failure() {
         detail_json(BACKEND_ERROR_DETAIL)
     );
 
-    let (state, _soap, _reader) =
+    let (state, _backend, _reader) =
         calculate_state(None, "redis_error", "connection reset by peer");
     let response = router(state)
         .oneshot(calculate_request(
@@ -816,14 +821,14 @@ async fn calculate_unbound_services_return_503_with_named_detail() {
     assert_eq!(body_string(response).await, detail_json(SOAP_UNBOUND_DETAIL));
 
     let order = Arc::new(Mutex::new(Vec::new()));
-    let soap = Arc::new(FakeSoapClient {
+    let backend = Arc::new(FakeBackendClient {
         order,
         submitted: Arc::new(Mutex::new(Vec::new())),
         fail_kind: None,
         fail_message: String::new(),
     });
     let state = AppState {
-        soap_client: Some(soap),
+        backend_client: Some(backend),
         ..empty_state()
     };
     let response = router(state)
@@ -1260,89 +1265,20 @@ async fn otel_gateway_unbound_returns_503_with_verbatim_detail() {
         .await
         .unwrap();
     assert_eq!(response.status().as_u16(), 503);
-    assert_eq!(body_string(response).await, detail_json(OTEL_UNBOUND_DETAIL));
+    assert_eq!(
+        body_string(response).await,
+        detail_json(OTEL_UNBOUND_DETAIL)
+    );
 }
 
 // ---------------------------------------------------------------------
-// soap_client / redis_reader / db_reader — Vertrag ohne Netzwerk
+// redis_reader / db_reader — Vertrag ohne Netzwerk
 // ---------------------------------------------------------------------
-
-/// SOAPAction und Timeouts sind Spezifikationswerte (§4/§5): der
-/// reqwest-Client muss mit genau diesen Konstanten bauen.
-#[test]
-fn soap_client_pins_soap_action_and_timeouts() {
-    assert_eq!(
-        SOAP_ACTION,
-        format!("{SOAP_NS}#SubmitCalculation"),
-        "SOAPAction muss der normierte Vertrag aus §4 sein"
-    );
-    assert_eq!(CONNECT_TIMEOUT, Duration::from_secs(1));
-    assert_eq!(READ_TIMEOUT, Duration::from_secs(2));
-}
-
-/// Synthetische `ChunkSource`: liefert zuerst die vorgegebenen Chunks und
-/// danach - wie ein offener Keep-Alive-Stream - unendlich viele leere
-/// Chunks, die jeweils den Scheduler abgeben.
-struct KeepAliveChunkSource {
-    chunks: VecDeque<Bytes>,
-}
-
-#[async_trait]
-impl ChunkSource for KeepAliveChunkSource {
-    type Error = std::convert::Infallible;
-
-    async fn next_chunk(&mut self) -> Result<Option<Bytes>, Self::Error> {
-        match self.chunks.pop_front() {
-            Some(chunk) => Ok(Some(chunk)),
-            None => {
-                tokio::task::yield_now().await;
-                Ok(Some(Bytes::new()))
-            }
-        }
-    }
-}
-
-/// `read_error_body` beendet sich beim ersten leeren Chunk, statt den
-/// Stream endlos weiterzupollen: Ergebnis höchstens 64 KiB, gültiges UTF-8
-/// und ohne die Bytes, die erst nach dem leeren Chunk kämen.
-///
-/// Ohne den Abbruch bei leerem Chunk würde die Schleife die unendliche
-/// Keep-Alive-Folge leerer Chunks nie verlassen; der 2-s-Timeout macht
-/// genau das sichtbar.
-#[tokio::test(flavor = "multi_thread")]
-async fn read_error_body_stops_at_empty_chunk() {
-    // 40 KiB gültiger mehrbytiger Text, dann ein leerer Chunk, danach
-    // weitere Bytes und schließlich ein nie endender Keep-Alive-Strom.
-    let first = "ä".repeat(20 * 1024);
-    assert_eq!(first.len(), 40 * 1024);
-    let source = KeepAliveChunkSource {
-        chunks: [
-            Bytes::from(first.clone()),
-            Bytes::new(),
-            Bytes::from(vec![b'b'; 8 * 1024]),
-        ]
-        .into_iter()
-        .collect(),
-    };
-
-    let result = tokio::time::timeout(Duration::from_secs(2), read_error_body(source))
-        .await
-        .expect("read_error_body muss beim leeren Chunk terminieren, nicht endlos weiterpollern");
-
-    assert!(
-        result.len() <= SOAP_ERROR_TEXT_LIMIT_BYTES,
-        "Ergebnis muss auf höchstens 64 KiB begrenzt sein, war {} Bytes",
-        result.len()
-    );
-    assert_eq!(
-        result, first,
-        "Bytes nach dem leeren Chunk dürfen nicht mehr angehängt werden"
-    );
-    assert!(
-        !result.contains('\u{FFFD}'),
-        "Ergebnis muss UTF-8-sicher sein (kein Ersatzzeichen)"
-    );
-}
+// Die SOAP-Client-Prüfungen (SOAPAction-Pin, ChunkSource/read_error_body)
+// sind mit TASK-88 entfallen: Das Frontend spricht gRPC. Timeouts und
+// Fehlerabbildung des neuen Clients prüft frontend_grpc_client.rs; die
+// 64-KiB-Kürzung an der REST-Grenze bleibt hier geprüft
+// (calculate_truncates_oversized_backend_transport_text_to_64_kib).
 
 /// XREAD-Kommando exakt nach §5: COUNT 1, BLOCK 5000, Key
 /// `calc:result:<calculation_id>`, Start-ID 0-0.
@@ -1395,7 +1331,7 @@ fn config_from_map_defaults_and_overrides() {
         Ok(config) => config,
         Err(err) => panic!("leere Map hätte Defaults liefern müssen: {err}"),
     };
-    assert_eq!(defaults.backend_soap_url, "http://backend:8001/ws/calculator");
+    assert_eq!(defaults.backend_grpc_url, "http://backend:50051");
     assert_eq!(defaults.redis_url, "redis://mq:6379");
     assert_eq!(defaults.database_url, "postgres://db:5432/calculations");
     assert_eq!(defaults.bind_addr, "0.0.0.0:8000");
@@ -1404,7 +1340,7 @@ fn config_from_map_defaults_and_overrides() {
     assert_eq!(defaults.collector_grpc_addr, "otel-collector:4317");
 
     let mut overrides: HashMap<String, String> = HashMap::new();
-    overrides.insert("backend_soap_url".to_string(), "http://backend:9001/ws/calculator".to_string());
+    overrides.insert("backend_grpc_url".to_string(), "http://backend:50099".to_string());
     overrides.insert("redis_url".to_string(), "redis://mq:6380".to_string());
     overrides.insert("database_url".to_string(), "postgres://db:5433/calculations".to_string());
     overrides.insert("bind_addr".to_string(), "0.0.0.0:9000".to_string());
@@ -1415,7 +1351,7 @@ fn config_from_map_defaults_and_overrides() {
         Ok(config) => config,
         Err(err) => panic!("gültige Overrides hätten übernommen werden müssen: {err}"),
     };
-    assert_eq!(overridden.backend_soap_url, "http://backend:9001/ws/calculator");
+    assert_eq!(overridden.backend_grpc_url, "http://backend:50099");
     assert_eq!(overridden.redis_url, "redis://mq:6380");
     assert_eq!(overridden.database_url, "postgres://db:5433/calculations");
     assert_eq!(overridden.bind_addr, "0.0.0.0:9000");
@@ -1429,7 +1365,7 @@ fn config_from_map_defaults_and_overrides() {
 #[test]
 fn config_from_env_reads_exact_variable_names() {
     const KEYS: [&str; 7] = [
-        "backend_soap_url",
+        "backend_grpc_url",
         "redis_url",
         "database_url",
         "bind_addr",
@@ -1446,16 +1382,16 @@ fn config_from_env_reads_exact_variable_names() {
         Err(err) => panic!("from_env ohne Variablen hätte Defaults liefern müssen: {err}"),
     };
     assert_eq!(defaults.bind_addr, "0.0.0.0:8000");
-    assert_eq!(defaults.backend_soap_url, "http://backend:8001/ws/calculator");
+    assert_eq!(defaults.backend_grpc_url, "http://backend:50051");
 
     std::env::set_var("bind_addr", "0.0.0.0:9000");
-    std::env::set_var("backend_soap_url", "http://backend:9001/ws/calculator");
+    std::env::set_var("backend_grpc_url", "http://backend:50099");
     let overridden = match Config::from_env() {
         Ok(config) => config,
         Err(err) => panic!("from_env hätte die Overrides übernehmen müssen: {err}"),
     };
     assert_eq!(overridden.bind_addr, "0.0.0.0:9000");
-    assert_eq!(overridden.backend_soap_url, "http://backend:9001/ws/calculator");
+    assert_eq!(overridden.backend_grpc_url, "http://backend:50099");
 
     for key in KEYS {
         std::env::remove_var(key);
@@ -1463,7 +1399,7 @@ fn config_from_env_reads_exact_variable_names() {
 }
 
 // ---------------------------------------------------------------------
-// Nachbefund Devil-Gate: Redis-Poolgröße und SOAP-Read-Timeout (§5)
+// Nachbefund Devil-Gate: Redis-Poolgröße (§5)
 // ---------------------------------------------------------------------
 
 /// `docs/SPECS.md` §5: „Der Redis-Pool hat mindestens 32 Verbindungen."
@@ -1479,89 +1415,12 @@ fn redis_pool_size_is_at_least_32() {
     );
 }
 
-/// `docs/SPECS.md` §5: Read-Timeout Frontend → Backend 2,0 s.
-///
-/// Der lokale Fake-SOAP-Server sendet Status (202) und Header sofort,
-/// liefert den Body aber erst nach über 2 s. Der Aufruf über
-/// `/api/calculate` muss deshalb nach höchstens ~3 s mit 502
-/// (Transportfehler) enden – nicht erst nach dem Body-Senden und nicht
-/// erfolgreich (200). `tokio::time::timeout` ist die harte Obergrenze:
-/// Läuft der Aufruf länger, ist der Test rot.
-#[tokio::test(flavor = "multi_thread")]
-async fn calculate_soap_read_timeout_returns_502_within_three_seconds() {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
+// Der Read-Timeout-Verhaltenstest (TASK-17: Fake-SOAP-Server mit verzögertem
+// Body) ist mit TASK-88 auf den gRPC-Client umgezogen:
+// frontend_grpc_client.rs::calculate_transport_and_deadline_errors_return_502_not_success
+// prüft dieselbe Eigenschaft (2-s-Read-Timeout, 502 mit SOAP-Präfix, kein
+// Erfolg) gegen einen echten gRPC-Server, der erst nach 5 s antwortet.
 
-    use calc_frontend::soap_client::HttpSoapClient;
-
-    const BODY_DELAY: Duration = Duration::from_secs(5);
-    const UPPER_BOUND: Duration = Duration::from_secs(3);
-
-    let listener = TcpListener::bind("127.0.0.1:0").expect("Fake-SOAP-Server muss binden");
-    let addr = listener.local_addr().unwrap();
-    // Der Thread wird bewusst nicht gejoint: er schläft nach dem Body-Delay
-    // weiter, der Test darf darauf nicht warten.
-    let _server = std::thread::spawn(move || {
-        let (mut socket, _) = listener.accept().expect("SOAP-Verbindung annehmen");
-        // Request bis zum Ende der Header lesen; der Body ist hier egal.
-        let mut buffer = [0u8; 4096];
-        let mut received: Vec<u8> = Vec::new();
-        while !received.windows(4).any(|window| window == b"\r\n\r\n") {
-            match socket.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => received.extend_from_slice(&buffer[..n]),
-            }
-        }
-        // Status und Header sofort, Body erst nach dem Read-Timeout.
-        socket
-            .write_all(
-                b"HTTP/1.1 202 Accepted\r\nContent-Type: text/xml\r\nContent-Length: 16\r\n\r\n",
-            )
-            .expect("SOAP-Header senden");
-        socket.flush().ok();
-        std::thread::sleep(BODY_DELAY);
-        // Der Client hat die Verbindung nach dem Timeout fallengelassen;
-        // ein Schreibfehler ist hier erwartet und wird verworfen.
-        let _ = socket.write_all(b"<SOAP-Envelope/>");
-    });
-
-    let soap = Arc::new(
-        HttpSoapClient::new(format!("http://{addr}/ws/calculator"))
-            .expect("SOAP-Client muss sich bauen lassen"),
-    );
-    let reader = Arc::new(FakeResultReader {
-        order: Arc::new(Mutex::new(Vec::new())),
-        reads: Arc::new(Mutex::new(Vec::new())),
-        mode: "ok",
-        raw_error: String::new(),
-    });
-    let state = AppState {
-        soap_client: Some(soap),
-        result_reader: Some(reader),
-        ..empty_state()
-    };
-
-    let response = tokio::time::timeout(
-        UPPER_BOUND,
-        router(state).oneshot(calculate_request(
-            "{\"operand_a\":\"0.1\",\"operator\":\"+\",\"operand_b\":\"0.2\"}",
-        )),
-    )
-    .await
-    .expect("§5: Der Read-Timeout (2 s) muss den Aufruf vor 3 s beenden")
-    .unwrap();
-
-    assert_eq!(
-        response.status().as_u16(),
-        502,
-        "§5: Ein Read-Timeout muss als Transportfehler (502) enden"
-    );
-    let detail = detail_value(&body_string(response).await);
-    assert!(
-        detail.starts_with(SOAP_TRANSPORT_PREFIX),
-        "502-Detail muss die spezifizierte Transportmeldung tragen: {detail}"
-    );
-}
 // ---------------------------------------------------------------------
 // M5: Authorization auf dem Weg zum Collector
 // ---------------------------------------------------------------------

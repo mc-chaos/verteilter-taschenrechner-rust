@@ -22,8 +22,8 @@ use calc_core::{CalcError, Decimal, Operand, DIVISION_BY_ZERO_MESSAGE};
 use crate::auth::{require_session, validate_backend_token, AuthState, Authenticated};
 use crate::otel::OtelGateway;
 use crate::ports::{
-    HealthChecker, HistoryEntry, HistoryOwner, HistoryReader, ResultReader, Signal, SoapClient,
-    SoapError, StreamOutcome,
+    BackendClient, BackendError, HealthChecker, HistoryEntry, HistoryOwner, HistoryReader,
+    ResultReader, Signal, StreamOutcome,
 };
 use crate::telemetry::{self, RequestOutcome};
 
@@ -56,8 +56,8 @@ const SOAP_ERROR_TEXT_LIMIT_BYTES: usize = 65536;
 /// Geteilter Anwendungszustand des Frontends.
 #[derive(Clone)]
 pub struct AppState {
-    /// SOAP-Client; `None`, solange nicht gebunden.
-    pub soap_client: Option<Arc<dyn SoapClient>>,
+    /// Backend-Client (gRPC); `None`, solange nicht gebunden.
+    pub backend_client: Option<Arc<dyn BackendClient>>,
     /// Redis-XREAD-Reader; `None`, solange nicht gebunden.
     pub result_reader: Option<Arc<dyn ResultReader>>,
     /// PostgreSQL-Verlaufs-Reader; `None`, solange nicht gebunden.
@@ -520,7 +520,7 @@ async fn calculate_inner(
         return detail_response(StatusCode::UNPROCESSABLE_ENTITY, DIVISION_BY_ZERO_MESSAGE);
     }
 
-    let Some(soap_client) = &state.soap_client else {
+    let Some(backend_client) = &state.backend_client else {
         request_metrics.set_outcome(RequestOutcome::Error);
         return detail_response(StatusCode::SERVICE_UNAVAILABLE, SOAP_UNBOUND_DETAIL);
     };
@@ -579,22 +579,26 @@ async fn calculate_inner(
 
     let submit_result = match backend_token.as_deref() {
         Some(token) => {
-            soap_client
+            backend_client
                 .submit_authenticated(&request, traceparent.as_deref(), token)
                 .await
         }
-        None => soap_client.submit(&request, traceparent.as_deref()).await,
+        None => {
+            backend_client
+                .submit(&request, traceparent.as_deref())
+                .await
+        }
     };
 
     match submit_result {
         Ok(()) => {}
-        Err(SoapError::Fault(text)) => {
+        Err(BackendError::Rejected(text)) => {
             return detail_response(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 &format!("{SOAP_FAULT_PREFIX}{}", capped_soap_text(&text)),
             );
         }
-        Err(SoapError::Transport(text)) => {
+        Err(BackendError::Transport(text)) => {
             request_metrics.set_outcome(RequestOutcome::Error);
             return detail_response(
                 StatusCode::BAD_GATEWAY,

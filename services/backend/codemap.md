@@ -2,12 +2,14 @@
 
 ## Responsibility
 
-- Backend-Dienst der verteilten Taschenrechner-Anwendung: SOAP-1.1-
-  Server, asynchroner Berechnungs-Worker und Anbindung an PostgreSQL
+- Backend-Dienst der verteilten Taschenrechner-Anwendung: gRPC- und
+  SOAP-1.1-Server, asynchroner Berechnungs-Worker und Anbindung an PostgreSQL
   und Redis.
 - Crate `calc-backend` mit der Bibliothek `calc_backend` und dem
-  Binär `calc-backend`; Port 8001 für SOAP (`/ws/calculator`), WSDL
-  (`/ws/calculator.wsdl`) und Health (`/healthz`).
+  Binär `calc-backend`; gRPC (h2c) auf Port 50051
+  (`calculator.v1.CalculatorService`, kein Host-Port) sowie Port 8001 für
+  SOAP (`/ws/calculator`), WSDL (`/ws/calculator.wsdl`) und Health
+  (`/healthz`).
 - Die Fachlogik für XML, Dezimalarithmetik und Operatorauswertung
   liegt nicht hier, sondern im Kern `calc_core`.
 
@@ -24,6 +26,10 @@
   angenommenen Tasks per `AtomicUsize`/`WorkerPermit`.
 - `server` trennt einen synchronen, testbaren Kern von den dünnen
   axum-Handlern.
+- `grpc` implementiert den gRPC-Dienst aus `proto/calculator.proto`
+  (tonic/prost, 64-KiB-Nachrichtenlimit, Bearer-Auth, Fehlerabbildung);
+  `serve_grpc_with_shutdown` beendet ihn graceful, `serve_grpc` bleibt als
+  Einstieg ohne Shutdown erhalten.
 - `adapters` implementiert die Ports mit `PostgresStore`
   (deadpool-postgres) und `RedisPublisher`
   (MultiplexedConnection).
@@ -52,8 +58,9 @@ Weg einer SOAP-Anfrage:
   `Decimal`, `Operator` und OTLP-Aufzeichnung.
 - PostgreSQL (`db`) für die Tabelle `calculations`; Redis (`mq`) für
   die Streams `calc:result:<calculation_id>`, gelesen vom Frontend.
-- Verdrahtet in `podman-compose.yml` (Port 8001, Healthcheck auf
-  `/healthz`); gestartet über `services/backend/Containerfile`.
+- Verdrahtet in `podman-compose.yml` (gRPC 50051 ohne Host-Port, Port
+  8001, Healthcheck auf `/healthz`); gestartet über
+  `services/backend/Containerfile`.
 - Weitere Dienste: `services/frontend`, `services/webui`,
   `services/db`, `services/otel`.
 - Unterseiten: [src/codemap.md](src/codemap.md) und
