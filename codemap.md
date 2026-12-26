@@ -24,8 +24,8 @@ startet den Stack lokal; es gibt kein Remote und keinen laufenden CI.
 ## Flow
 
 - Browser → `services/webui` (Nginx, Host-Port) → `services/frontend`
-  (REST) → `services/backend` (gRPC, h2c Port 50051) → `crates/calc-core` (Rechnen) →
-  PostgreSQL (`services/db`) und Redis (`mq`).
+  (REST) → `services/backend` (gRPC, h2c Port 50051) →
+  `crates/calc-core` (Rechnen) → PostgreSQL (`services/db`) und Redis (`mq`).
 - Telemetrie: alle Dienste → `services/otel` (OTLP) → `oteltui`.
 - Prozess: Task in `backlog/` → Worktree/Branch → Gates →
   `git merge --no-ff` nach `main`.
