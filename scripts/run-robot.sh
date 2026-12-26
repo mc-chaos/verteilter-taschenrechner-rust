@@ -76,8 +76,9 @@ USAGE
 }
 
 # Laedt die gemeinsame lokale Konfiguration des Haupt-Checkouts und exportiert
-# nur die fuer die Auth-Suite relevanten, nicht-leeren RAUTHY-Werte. Alle
-# uebrigen Schluessel werden nicht exportiert; Werte werden nie geloggt.
+# nur die fuer die Auth-Suite relevanten, nicht-leeren RAUTHY-Werte (user1/
+# user2; admin wird von der Suite nicht genutzt). Alle uebrigen Schluessel
+# werden nicht exportiert; Werte werden nie geloggt.
 load_robot_secrets() {
   local key
   if [[ ! -f "${SECRETS_FILE}" ]]; then
@@ -87,7 +88,6 @@ load_robot_secrets() {
   # shellcheck source=/dev/null
   source "${SECRETS_FILE}"
   for key in \
-    RAUTHY_ADMIN_EMAIL RAUTHY_ADMIN_PASSWORD \
     RAUTHY_USER1_EMAIL RAUTHY_USER1_PASSWORD \
     RAUTHY_USER2_EMAIL RAUTHY_USER2_PASSWORD; do
     [[ -n "${!key:-}" ]] && export "${key?}"
@@ -95,14 +95,12 @@ load_robot_secrets() {
 }
 
 # Im Abnahme-Modus ist ein stiller Skip ein falsches Gruen: fehlt ein Wert fuer
-# die Anmeldung, bricht der Lauf ab. Backend-Client-Tokens werden hier nicht
-# gebraucht (die Suite prueft nur den Auth-Fluss ueber die WebUI).
+# die Anmeldung, bricht der Lauf ab. Die Suite prueft nur den Auth-Fluss von
+# user1/user2; Backend-Client-Tokens und Admin-Zugang werden nicht gebraucht.
 require_robot_secrets() {
   local key
   local -a missing=()
   local -a required=(
-    RAUTHY_ADMIN_EMAIL
-    RAUTHY_ADMIN_PASSWORD
     RAUTHY_USER1_EMAIL
     RAUTHY_USER1_PASSWORD
     RAUTHY_USER2_EMAIL
@@ -288,8 +286,8 @@ if ! command -v python3 >/dev/null 2>&1; then
   printf 'FEHLER: python3 fehlt auf dem Host.\n' >&2
   exit 1
 fi
-if ! python3 -m venv --help >/dev/null 2>&1; then
-  printf 'FEHLER: python3-venv fehlt; das Modul venv ist nicht verfuegbar.\n' >&2
+if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
+  printf 'FEHLER: python3-venv fehlt (Modul ensurepip nicht importierbar); python3 -m venv schlaegt fehl.\n' >&2
   exit 1
 fi
 if [[ ! -x "${ROBOT_VENV}/bin/robot" ]] || [[ ! -x "${ROBOT_VENV}/bin/rfbrowser" ]]; then

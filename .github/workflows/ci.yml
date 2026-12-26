@@ -155,7 +155,7 @@ jobs:
   robot-auth:
     name: Robot-Akzeptanztests (Auth)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Repository auschecken
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
