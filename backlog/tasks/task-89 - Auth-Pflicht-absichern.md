@@ -4,10 +4,10 @@ title: Auth-Pflicht absichern
 status: Done
 assignee: []
 created_date: '2026-12-21T20:28:00Z'
-updated_date: '2026-12-26T08:08:41Z'
+updated_date: '2026-12-26T08:13:46Z'
 field_updated_at:
-  content: '2026-12-26T08:00:50.966Z'
   status: '2026-12-26T08:08:41.043Z'
+  content: '2026-12-26T08:13:46.650Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -225,6 +225,23 @@ Der nach meinem PASS auf f63117c hinzugekommene Commit 188b879 (prover, Trailer 
 Mein PASS gilt weiterhin; ACs #1–#9 bleiben unveraendert belegt und abgehakt. Die Validator-Delta-Revalidierung #2 (f63117c..188b879) ist PASS (Venv-Install + pip check ok, OSV-API 0 Vulns, Robot-End-to-End 5/5 mit neuem Pin, Fill Secret 15x, kein Klartext-Passwort). Der finale CI-Nachweis auf 188b879 (bzw. dem Task-Done-Commit, insbesondere OSV-Scan gruen) wird vom Orchestrator nachgefuehrt.
 
 Status bleibt To Do; nichts gestaged/committet/gepusht.
+
+---
+
+author: validator
+created: 2026-12-26T08:13:46Z
+
+---
+
+Delta-Revalidierung #3 Test-Gate PASS (validator, Branch M13/task-89-auth-robot-tests, 188b879..f43c0ff).
+
+1. Commit-Umfang: 9115bdf (Role backlog) aendert nur backlog/tasks/task-89 - Auth-Pflicht-absichern.md (Status Done, ACs und Voten erhalten); f43c0ff (Role prover) aendert nur tests/robot/requirements.txt (zusaetzlich certifi==2026.11.20 und idna==3.22). Trailer ok, keine Manifeste/unerwarteten Dateien, keine Secrets im Diff.
+2. Frische Venv /tmp/opencode/validator-req-check3: pip install Exit 0, pip check Exit 0 (No broken requirements found); Versionen requests 2.34.2, certifi 2026.11.20, idna 3.22, robotframework-requests 0.9.7 (robotframework 7.5.1, robotframework-browser 21.1.1 unveraendert).
+3. Lokaler OSV-Scan (/tmp/opencode/osv-scanner scan source -r . --no-ignore --include-git-root --x-exclude .agents/skills/rf-setup/assets/examples --x-exclude tmp --format table): Exit 0, 'No issues found', 0 Befunde; requirements.txt mit 6 Paketen und beide Cargo.lock mit je 289 Paketen gescannt.
+4. E2E-Wiederverwendung: tmp/robot-venv enthaelt exakt requests 2.34.2, certifi 2026.11.20, idna 3.22 und robotframework-requests 0.9.7 (dist-info 07:33, also vor dem Lauf 08:59); der Lauf aus Delta #2 (/tmp/opencode/run-robot-e2e-reqfix.log: Exit 0, 5/5 PASS, 0 failed, 0 skipped, Bootstrap und Stack-Abbau) deckt diese Versionen ab. Kein erneuter Lauf noetig; f43c0ff aendert nur requirements.txt. Boolean-Scan aus Delta #2: keine Klartext-Passwoerter in Reports/Log.
+Offener Hinweis (nicht blockierend): scripts/run-robot.sh:293-297 installiert requirements.txt nur bei fehlender robot/rfbrowser und aktualisiert bestehende Venvs nicht; frische CI-Venvs installieren neu, Host-Venvs brauchen bei Pin-Aenderungen manuelle Aktualisierung.
+
+Votum: PASS.
 
 ---
 <!-- COMMENTS:END -->
