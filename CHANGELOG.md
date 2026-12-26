@@ -204,6 +204,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Granted the `smith` role write access to `proto/` for the gRPC Protobuf
+  contract (`TASK-96`).
 - Changed the WebUI TLS endpoint and published port from
   `8443` to `8140` (`TASK-91`), within the confirmed
   `8140`–`8149` port block; TLS remains required.

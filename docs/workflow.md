@@ -122,7 +122,7 @@ Pflicht, die Pfadprüfung entfällt.
 |---|---|---|
 | `orchestrator` | `AGENTS.md`, Codemap-Dateien (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`), `backlog/**` über die freigegebenen Backlog-Werkzeuge | `orchestrator` |
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
-| `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`; Manifeste: `Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`, `uv.lock`, `tsconfig.json`, `tests/Cargo.toml` | `smith` |
+| `smith` | `src/`, `crates/`, `proto/`, `services/backend/`, `services/frontend/`, `services/webui/`; Manifeste: `Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`, `uv.lock`, `tsconfig.json`, `tests/Cargo.toml` | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
 | `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.opencode/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.markdownlint.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, Beispiel-Umgebungsdatei | `warden` |
 | `backlog` | `backlog/` | `fast-generic` |
