@@ -43,7 +43,7 @@ const JWKS_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Konfiguration der Token-Validierung.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
-    /// Erwarteter Issuer, zum Beispiel `https://localhost:8443/auth/v1/`.
+    /// Erwarteter Issuer, zum Beispiel `https://localhost:8140/auth/v1/`.
     pub issuer: String,
     /// JWKS-Endpunkt des IdP.
     pub jwks_url: String,
@@ -540,8 +540,8 @@ mod tests {
 
     fn config() -> AuthConfig {
         AuthConfig::new(
-            "https://localhost:8443/auth/v1/",
-            "https://localhost:8443/auth/v1/.well-known/jwks.json",
+            "https://localhost:8140/auth/v1/",
+            "https://localhost:8140/auth/v1/.well-known/jwks.json",
             "backend",
         )
     }
