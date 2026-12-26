@@ -509,12 +509,16 @@ async fn raw_submit(addr: SocketAddr, message: &[u8], bearer: Option<&str>) -> u
     frame.put_u32(message.len() as u32);
     frame.put_slice(message);
     let mut payload = frame.freeze();
+    // h2 vergibt Kapazität nur an Streams, die sie reserviert haben;
+    // die Reservierung wird beim Senden automatisch abgebaut.
+    send_stream.reserve_capacity(payload.len());
     while !payload.is_empty() {
         let mut capacity = send_stream.capacity();
         while capacity == 0 {
             capacity = std::future::poll_fn(|cx| send_stream.poll_capacity(cx))
                 .await
-                .expect("HTTP/2-Kapazität");
+                .expect("HTTP/2-Sendestrom vorzeitig geschlossen")
+                .expect("HTTP/2-Kapazitätspolling fehlgeschlagen");
         }
         let take = capacity.min(payload.len());
         let chunk = payload.split_to(take);
