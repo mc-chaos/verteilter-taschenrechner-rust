@@ -217,8 +217,18 @@ HEALTH_URL="${ROBOT_BASE_URL}/api/health"
 # blinder Fleck und bleibt bewusst ungenutzt.
 compose_args=(-f "${COMPOSE_FILE}" -p "${PROJECT_NAME}")
 rm -f "${ca_file}"
-podman-compose "${compose_args[@]}" exec -T step-ca \
-  cat /home/step/certs/root_ca.crt >"${ca_file}" 2>/dev/null || true
+# podman-compose interpoliert die gesamte Compose-Datei bei jedem Aufruf
+# strikt (auch `exec`): ENC_KEYS, RP_* usw. muessen in der Umgebung stehen.
+# Der fetch laeuft deshalb in einer Subshell mit `set -a`, damit die uebrigen
+# Secrets nicht dauerhaft exportiert (und so an die Robot-Suite vererbt) werden.
+(
+  set -a
+  # shellcheck source=/dev/null
+  source "${SECRETS_FILE}"
+  set +a
+  podman-compose "${compose_args[@]}" exec -T step-ca \
+    cat /home/step/certs/root_ca.crt
+) >"${ca_file}" 2>/dev/null || true
 if [[ ! -s "${ca_file}" ]]; then
   printf 'FEHLER: step-ca-Root konnte nicht gelesen werden (%s).\n' "${ca_file}" >&2
   exit 1
