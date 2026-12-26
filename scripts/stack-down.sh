@@ -18,7 +18,11 @@ esac
 MAIN_ROOT="$(cd "${COMMON_DIR}/.." && pwd -P)"
 readonly SCRIPT_DIR GIT_ROOT MAIN_ROOT
 readonly COMPOSE_FILE="${GIT_ROOT}/podman-compose.yml"
-readonly SECRETS_FILE="${GIT_ROOT}/config/local-secrets.conf"
+# Die lokalen Secrets gehoeren zum Projekt, nicht zum Worktree: Ein Worktree
+# hat keine eigene config/local-secrets.conf. MAIN_ROOT ist die Git-Wurzel des
+# gemeinsamen Repositories (im Haupt-Checkout identisch mit GIT_ROOT), wie in
+# stack-up.sh/run-e2e.sh/run-robot.sh.
+readonly SECRETS_FILE="${MAIN_ROOT}/config/local-secrets.conf"
 readonly PROJECT_NAME="verteilter-taschenrechner"
 
 # 100 % projektlokal und kurz genug fuer AF_UNIX-Sockets (Haupt-Checkout/tmp).
@@ -96,6 +100,16 @@ set -a
 : "${DB_FRONTEND_PASSWORD:=stack-down}"
 : "${DB_BACKEND_USER:=stack-down}"
 : "${DB_BACKEND_PASSWORD:=stack-down}"
+# Rauthy 0.38: Verschluesselungsschluessel, Hiqlite-Cluster und WebAuthn-Origin.
+# Nur zur Interpolation beim Abbau. ENC_KEYS traegt ein gueltiges Format
+# (<id>/<32-Byte-Base64>) wie in config/env-template und Rauthy erwartet.
+: "${ENC_KEYS:=stackdown/YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=}"
+: "${ENC_KEY_ACTIVE:=stackdown}"
+: "${HQL_SECRET_RAFT:=stack-down}"
+: "${HQL_SECRET_API:=stack-down}"
+: "${HQL_NODE_ID:=1}"
+: "${RP_ID:=localhost}"
+: "${RP_ORIGIN:=https://localhost:8140}"
 # Rauthy-Bootstrap: stack-down leitet die Werte nicht ab, sondern belegt sie
 # nur fuer die Interpolation der Compose-Datei.
 : "${BOOTSTRAP_API_KEY:=stack-down}"

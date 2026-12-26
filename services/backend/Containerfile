@@ -11,6 +11,12 @@ FROM docker.io/library/rust:1.100.1@sha256:df62ac7989cb1de3fe91497ed50fdb5148534
 
 WORKDIR /build
 
+# protoc (protobuf-compiler) ist fuer den tonic/prost-Codegen in build.rs
+# noetig (analog .tools/rust-toolchain.Containerfile).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/*
+
 # Alle Workspace-Mitglieder muessen vorliegen, damit cargo das Wurzelmanifest
 # aufloest. .containerignore haelt Caches, Worktrees, Doku, Tests und lokale
 # Secrets aus dem Kontext.

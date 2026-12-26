@@ -5,8 +5,14 @@
 # Request.
 #
 # Nicht abgebildet: die Playwright-E2E-Suite (scripts/run-e2e.sh). Sie
-# braucht den vollständigen Podman-Compose-Stack und lokale Zugangsdaten,
-# die nicht in den Workflow gehören.
+# braucht lokale Zugangsdaten aus config/local-secrets.conf, die nicht in
+# den Workflow gehören.
+#
+# Abgebildet sind dagegen die Robot-Akzeptanztests (Auth,
+# scripts/run-robot.sh): Der Job `robot-auth` baut den vollständigen
+# Podman-Compose-Stack auf und erzeugt die Zugangsdaten dabei als
+# Wegwerf-Secrets auf dem Runner (scripts/stack-up.sh --init-local-secrets);
+# es gelangen keine Secrets in den Workflow.
 #
 # Secret-Scan: Der Workflow umfasst nun einen gitleaks-Secret-Scan, der den lokalen pre-commit-Hook nachahmt.
 # Images. Actions sind per Commit-SHA und das Toolchain-Image per Tag
@@ -19,12 +25,12 @@
 #
 # Runner-Ausnahme statt apt-Pinning (F-29): Die per apt-get installierten
 # Pakete (shellcheck, yamllint, bats, python3-yaml, podman, uidmap,
-# slirp4netns, fuse-overlayfs) tragen bewusst keinen Versions-Pin. Ihre
-# Versionen stammen aus dem festen Runner-Image ubuntu-24.04, dessen
-# Paketstand sich mit jedem Image-Update ändert. Ein Pin auf eine konkrete
-# apt-Version wäre hier nicht prüfbar und würde bei der nächsten
-# Runner-Aktualisierung brechen. Der Pin ist deshalb das Runner-Image
-# selbst, das über runs-on: ubuntu-24.04 festgelegt ist.
+# slirp4netns, fuse-overlayfs, python3-venv) tragen bewusst keinen
+# Versions-Pin. Ihre Versionen stammen aus dem festen Runner-Image
+# ubuntu-24.04, dessen Paketstand sich mit jedem Image-Update ändert. Ein
+# Pin auf eine konkrete apt-Version wäre hier nicht prüfbar und würde bei
+# der nächsten Runner-Aktualisierung brechen. Der Pin ist deshalb das
+# Runner-Image selbst, das über runs-on: ubuntu-24.04 festgelegt ist.
 name: CI
 
 on:
@@ -146,6 +152,34 @@ jobs:
         run: bash .githooks/autohook.sh install
       - name: doctor.sh
         run: scripts/doctor.sh
+  robot-auth:
+    name: Robot-Akzeptanztests (Auth)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rootless Podman und Python-Venv bereitstellen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            podman uidmap slirp4netns fuse-overlayfs python3-venv
+      # podman-compose wird nicht ueber apt installiert: Das ubuntu-24.04-
+      # Paket (1.0.6) ist fuer die Stack-Skripte zu alt (sie benoetigen
+      # 1.6.x, vgl. scripts/stack-up.sh). Deshalb projektlokal per pip in
+      # ein Venv (kein globales pip). Die Version ist auf den im Repo
+      # dokumentierten Stand 1.6.0 gepinnt.
+      - name: podman-compose projektlokal installieren
+        # zizmor: ignore[adhoc-packages]
+        run: |
+          python3 -m venv "${GITHUB_WORKSPACE}/tmp/podman-compose-venv"
+          "${GITHUB_WORKSPACE}/tmp/podman-compose-venv/bin/pip" \
+            install --disable-pip-version-check "podman-compose==1.6.0"
+          echo "${GITHUB_WORKSPACE}/tmp/podman-compose-venv/bin" >> "${GITHUB_PATH}"
+      - name: Robot-Akzeptanztests (Auth)
+        run: bash scripts/run-robot.sh
   secret-scan:
     name: Secret Scan (gitleaks)
     runs-on: ubuntu-24.04

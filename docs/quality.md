@@ -66,15 +66,20 @@ Runner-Image selbst. Begründung: Header-Kommentar in
 | `lint` | `shellcheck scripts/*.sh .githooks/autohook.sh .githooks/hooks/*/*`; `yamllint .`; `scripts/check-markdownlint.sh` mit der im Workflow gepinnten `markdownlint-cli`-Version aus npm; `python3 scripts/check-relative-links.py` |
 | `unit` | `bats tests/unit` (der Job installiert dafür `bats` und `python3-yaml`) |
 | `rust` | Toolchain-Image mit Podman bauen; `scripts/cargo.sh fmt --all -- --check`; `scripts/cargo.sh clippy --workspace --all-targets -- -D warnings`; `scripts/cargo.sh test --workspace`; `scripts/cargo.sh test --manifest-path tests/Cargo.toml`; `bash .githooks/autohook.sh install`; `scripts/doctor.sh` |
+| `robot-auth` | `scripts/run-robot.sh`; Timeout: 60 Minuten |
 
-### Bewusst nicht abgebildet: Playwright-E2E
+### Robot-Auth in CI, Playwright-E2E nicht
 
-Die Playwright-E2E-Suite (`scripts/run-e2e.sh`) ist
-im Workflow bewusst nicht enthalten. Sie braucht den
-vollständigen Podman-Compose-Stack und die lokalen
-Zugangsdaten aus `config/local-secrets.conf`; beides
-gehört nicht in einen Workflow und wird nicht durch
-Platzhalter oder Secrets im Repository ersetzt.
+Die Auth-Akzeptanzsuite aus `tests/robot/` läuft im separaten
+`robot-auth`-Job. Dieser startet den vollständigen Stack und erzeugt
+Wegwerf-Secrets auf dem Runner; lokale Zugangsdaten werden nicht in den
+Workflow übernommen. Der Job installiert `podman-compose==1.6.0` in einem
+virtuellen Environment.
+
+Die Playwright-E2E-Suite (`scripts/run-e2e.sh`) bleibt bewusst
+außerhalb des Workflows. Sie verwendet die lokalen Zugangsdaten aus
+`config/local-secrets.conf`; diese werden nicht als Workflow-Secrets
+hinterlegt.
 
 ### Markdownlint-Baseline (0 im Skript, Ist: 0)
 

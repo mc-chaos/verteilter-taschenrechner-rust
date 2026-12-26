@@ -33,8 +33,9 @@
 - `adapters` implementiert die Ports mit `PostgresStore`
   (deadpool-postgres) und `RedisPublisher`
   (MultiplexedConnection).
-- Das Containerfile baut mehrstufig (Rust-Builder, Debian-Laufzeit)
-  und startet das Binär als Non-root-Benutzer `10001:10001`.
+- Das Containerfile baut mehrstufig (Rust-Builder mit
+  `protobuf-compiler` für `build.rs`, Debian-Laufzeit) und startet das
+  Binär als Non-root-Benutzer `10001:10001`.
 
 ## Flow
 

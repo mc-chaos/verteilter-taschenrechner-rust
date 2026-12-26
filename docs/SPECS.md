@@ -689,11 +689,17 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; c
   fehlende lokale Werte mit `--init-local-secrets`; startet den Stack mit
   `podman-compose up -d --build` und wartet standardmäßig bis zu 90 Sekunden
   auf `/api/health`. `--timeout` setzt die positive ganzzahlige Wartezeit.
+  `--bootstrap` führt nach der Rauthy-Bereitschaft
+  `scripts/rauthy-bootstrap.sh --via-compose` aus; ohne die Option bleibt
+  der Bootstrap ein separater Schritt.
 - `scripts/stack-down.sh`: stoppt Stack und verwaiste Container. `--volumes`
   löscht zusätzlich `calc_pgdata`.
 - `scripts/run-e2e.sh`: räumt den Stack mit Volumes ab, startet ihn mit
   lokalen Secrets, führt Playwright-E2E aus und baut den Stack per EXIT-Trap
   ab. `--keep-up` lässt ihn nach dem Test stehen.
+- `scripts/run-robot.sh`: räumt den Stack mit Volumes ab, startet ihn mit
+  `stack-up.sh --bootstrap`, führt die Robot-Auth-Akzeptanzsuite aus und baut
+  den Stack per EXIT-Trap ab. `--keep-up` lässt ihn nach dem Test stehen.
 - `scripts/reload-otel-collector.sh`: validiert die eingebundene
   Collector-Konfiguration im laufenden Container und sendet erst bei
   erfolgreicher Validierung `SIGHUP`, ohne Container-Neustart.
