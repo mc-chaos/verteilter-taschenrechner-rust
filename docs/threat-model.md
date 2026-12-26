@@ -8,6 +8,10 @@ Alle Bestandteile aus `podman-compose.yml` und
 Mechanismen im Detail: [security-architecture.md](security-architecture.md)
 und [security.md](security.md).
 
+Der gRPC-Backend-Vertrag ist beschlossen, aber noch nicht implementiert. Die
+gRPC-Risiken unten beschreiben den Zielvertrag; der aktuelle Quellstand
+verwendet bis `TASK-88` weiterhin SOAP.
+
 ## Annahmen und Grenzen
 
 Maßgeblich ist seit [PDR-002](pdr-0002-auth-rollen-und-per-user-historie.md):
@@ -81,7 +85,7 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   Access-Token nur im Speicher (nie `localStorage`);
   Token-Prüfung mit `iss`, `exp`, eigener `aud`, `typ`
   `at+jwt` zuzüglich Introspektion beim Callback;
-  Validierung in `calc-core`, Limits, SOAP-Timeouts.
+  Validierung in `calc-core`, Limits, gRPC-Timeouts.
   Rest: Sessions liegen nur im Speicher des Frontends;
   ein opaker Backend-Token ist lokal nicht prüfbar und
   wird erst vom Backend autoritativ geprüft.
@@ -92,18 +96,17 @@ Je Bestandteil: Bedrohung, Gegenmaßnahme (Ist), Restgrenze.
   `client_credentials`-Token (`otlp-collector`).
   Rest: ohne (gültige) Session verworfene Browser-
   Telemetrie; die Berechnung läuft weiter.
-- **`backend` SOAP:** XXE/DTD, Riesen-XML und Spoofing.
-  `DOCTYPE`-Ablehnung, 64 KiB, strikte Struktur; das
-  Backend prüft das Bearer-Token selbst gegen das
+- **`backend` gRPC:** übergroße Nachrichten und Spoofing.
+  64-KiB-Nachrichtengrenze; das Backend prüft das Bearer-Token selbst gegen das
   Rauthy-JWKS (`iss`, `exp`, eigene `aud`, `typ` `at+jwt`,
   Signatur); der User-Token kommt per Token-Exchange
-  (`sub` bleibt, Audience `backend`); `owner=sub` wird
-  serverseitig gesetzt, ein Client-Eigentümer ignoriert.
-  Rest: Parser hängt an der `quick-xml`-Konfiguration;
-  interne Strecke Frontend→Backend bleibt Klartext-HTTP
-  im `core_net`.
+  (`sub` bleibt, Audience `backend`); fehlender oder
+  ungültiger Token ergibt `UNAUTHENTICATED`; `owner=sub`
+  wird serverseitig gesetzt. Der Transport ist h2c im
+  isolierten `core_net`. Rest: interne Strecke bleibt
+  unverschlüsselt; TLS ist offen.
 - **`backend` Worker:** Überlast-Angriff. 16 parallel,
-  128 pending, sonst `503`; Retention (nur Rolle `user`:
+  128 pending, sonst `RESOURCE_EXHAUSTED`; Retention (nur Rolle `user`:
   neueste 10) im selben Insert mit Advisory-Lock je
   `owner_sub`. Rest: keine Fairness je Nutzer – auch
   authentifizierte Nutzer teilen dieselbe Grenze.

@@ -246,3 +246,62 @@ NODE
   grep -qF 'id="record-detail"' "$WEBUI/index.html" \
     || fail "Kein Detailbereich fuer die Meldung im HTML" || return 1
 }
+
+# TASK-90: Der Kopf der WebUI nennt immer das Projekt (Rust).
+# Geprueft wird nur der sichtbare Text des <header>-Blocks, nicht die
+# gesamte Datei: Tags werden entfernt, Whitespace eingeebnet, damit der
+# Name auch bei Aufteilung auf Tags oder Zeilen gefunden wird.
+
+# Sichtbarer Text des ersten <header>-Blocks einer HTML-Datei.
+webui_header_text() {
+  local file="$1"
+  required_file "$file" || return 1
+  sed -n '/<header[ >]/,/<\/header>/p' "$file" \
+    | tr '\n' ' ' \
+    | sed -e 's/<[^>]*>//g' \
+    | tr -s '[:space:]' ' '
+}
+
+# Erfolg nur, wenn der Kopf einen nichtleeren Text hat und darin das
+# Wort Rust als eigenstaendiges Wort vorkommt.
+header_shows_project_name() {
+  local text
+  text="$(webui_header_text "$1")" || return 1
+  [ -n "${text// /}" ] || return 1
+  grep -qwF -- 'Rust' <<<"$text"
+}
+
+@test "TASK-90: Kopf der WebUI zeigt den Projektnamen Rust" {
+  required_file "$WEBUI/index.html" || return 1
+  if ! header_shows_project_name "$WEBUI/index.html"; then
+    fail "Projektname Rust fehlt im Kopf (header) der WebUI. Kopftext: $(webui_header_text "$WEBUI/index.html")"
+    return 1
+  fi
+}
+
+@test "TASK-90: Kopf-Pruefung scheitert ohne Rust und besteht mit Rust" {
+  local ohne mit
+  ohne="$(mktemp "${BATS_TEST_TMPDIR:-/tmp/opencode}/kopf-ohne-rust.XXXXXX.html")"
+  mit="$(mktemp "${BATS_TEST_TMPDIR:-/tmp/opencode}/kopf-mit-rust.XXXXXX.html")"
+  printf '%s\n' \
+    '<header class="masthead">' \
+    '  <p class="eyebrow">Dezimalpräzision · verteilt</p>' \
+    '  <h1>Verteilter <span>Taschenrechner</span></h1>' \
+    '</header>' > "$ohne"
+  printf '%s\n' \
+    '<header class="masthead">' \
+    '  <p class="eyebrow">Dezimalpräzision · verteilt · <span>Rust</span></p>' \
+    '  <h1>Verteilter <span>Taschenrechner</span></h1>' \
+    '</header>' > "$mit"
+
+  run header_shows_project_name "$ohne"
+  local ohne_status="$status"
+  run header_shows_project_name "$mit"
+  local mit_status="$status"
+  rm -f "$ohne" "$mit"
+
+  [ "$ohne_status" -ne 0 ] \
+    || fail "Kopf-Pruefung muss ohne Rust fehlschlagen" || return 1
+  [ "$mit_status" -eq 0 ] \
+    || fail "Kopf-Pruefung muss Rust im Kopf erkennen (auch in Tags aufgeteilt)" || return 1
+}

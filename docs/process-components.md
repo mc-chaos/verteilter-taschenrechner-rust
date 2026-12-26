@@ -28,18 +28,22 @@ Redis per authentifiziertem `PING`).
 
 ## Komponenten
 
+Die Protokollangaben in der Übersicht beschreiben den beschlossenen
+Zielvertrag. Der aktuelle Quellstand verwendet bis zur Umsetzung von
+`TASK-88` weiterhin SOAP.
+
 | Komponente | Pfad | Verantwortung |
 |---|---|---|
-| `calc-core` | `crates/calc-core` | Dezimal, Validierung, SOAP |
-| Backend | `services/backend` | SOAP-Server, Worker, DB, Stream |
-| Frontend | `services/frontend` | REST, SOAP-Client, Verlauf, OTLP |
+| `calc-core` | `crates/calc-core` | Dezimal, Validierung |
+| Backend | `services/backend` | gRPC-Service, Worker, DB, Stream |
+| Frontend | `services/frontend` | REST, gRPC-Client, Verlauf, OTLP |
 | WebUI | `services/webui` | Statische Seite, Nginx-Proxy |
 | DB-Init | `services/db/01-init.sh` | Schema, `pg_otel`, Monitor-Rolle |
 | Collector | `services/otel` | OTLP-Empfang, Filter, Export |
 | Redis-Stream | `mq` (`calc:result:<id>`) | Ergebnis- und Fehler-Events |
 | `oteltui` | Image `otel-tui:v0.7.6` | Terminal-Ansicht der Signale |
 
-Im Frontend liegen API (`api.rs`), SOAP-Client
+Im aktuellen Quellstand liegen im Frontend API (`api.rs`), SOAP-Client
 (`soap_client.rs`), Redis-Reader (`redis_reader.rs`),
 DB-Reader (`db_reader.rs`) und OTLP-Gateway (`otel.rs`,
 `telemetry.rs`) getrennt. Im Backend liegen Server

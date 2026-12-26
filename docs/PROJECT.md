@@ -11,7 +11,7 @@ für anonyme Nutzer, dessen Komponenten in getrennten Containern laufen.
 
 ## Ziele und Scope
 
-- REST/JSON nach außen und SOAP 1.1 zwischen Frontend und Backend.
+- REST/JSON nach außen und gRPC zwischen Frontend und Backend.
 - Asynchrone Berechnung mit PostgreSQL-Persistenz vor Redis-Stream-Publikation.
 - Dezimalgenaue Berechnung, Null-Divisionsschutz und letzte zehn Einträge.
 - WebUI mit Eingabe und Ergebnis oben sowie Verlauf unten.
@@ -21,6 +21,9 @@ für anonyme Nutzer, dessen Komponenten in getrennten Containern laufen.
 
 Nicht-Ziele: Benutzerkonten, mandantenfähige Verläufe, freie Formelausdrücke,
 Cloud- oder Kubernetes-Deployment.
+
+Der gRPC-Backend-Vertrag ist beschlossen, aber noch nicht implementiert; der
+aktuelle Quellstand verwendet bis `TASK-88` weiterhin SOAP.
 
 Der GitHub-Actions-Workflow in `.github/workflows/ci.yml`
 spiegelt die verbindlichen lokalen Prüfungen auf GitHub
@@ -32,14 +35,14 @@ stehen in [quality.md](quality.md#github-ci).
 ## Erfolgskriterien
 
 - Ein Integrationstest weist den vollständigen Rechenweg nach: `0.1 + 0.2`
-  über WebUI, Nginx und REST, SOAP-Annahme mit `202`, DB-Commit vor
-  Redis-Publikation und Rückgabe des Ergebnisses `0.3` an die API. Der
-  E2E-Test bestätigt den Ablauf durch die nutzerseitige Oberfläche.
+  über WebUI, Nginx und REST, gRPC-Annahme mit `status="accepted"`,
+  DB-Commit vor Redis-Publikation und Rückgabe des Ergebnisses `0.3` an die
+  API. Der E2E-Test bestätigt den Ablauf durch die nutzerseitige Oberfläche.
 - Für dieselbe `calculation_id` stimmen `operand_a`, `operator`, `operand_b`,
   `result` und `created_at` in der Berechnungsantwort und im Verlauf
   zeichengetreu überein.
-- Der verteilte Trace verbindet Browser, Nginx, Frontend, SOAP, Backend und
-  PostgreSQL; der Ergebnis-Consume ist über den gespeicherten
+- Der verteilte Trace verbindet Browser, Nginx, Frontend, gRPC-Aufruf,
+  Backend und PostgreSQL; der Ergebnis-Consume ist über den gespeicherten
   `traceparent`-Span-Link zugeordnet. Die Health-Antwort weist
   `accepted_spans > 0` und `failed_spans == 0` aus.
 - Alle Pflichtbefehle aus [quality.md](quality.md) und
@@ -106,9 +109,9 @@ nachgeliefert werden – und Lockdateien von Anfang an mitcommitten.
 
 | Komponente | Aufgabe | Technologie |
 |---|---|---|
-| `crates/calc-core` | Dezimaldomäne, Validierung, SOAP-Protokoll, OTel-Helfer | Rust, `num-bigint`, `quick-xml` |
-| `services/backend` | SOAP-Server, Worker, Datenbankzugriff und Stream-Publisher | Rust, `axum`, `tokio`, `tokio-postgres`, `deadpool-postgres` |
-| `services/frontend` | REST, SOAP-Client, Verlauf, Redis-Reader und OTel-Gateway | Rust, `axum`, `tokio`, `reqwest` |
+| `crates/calc-core` | Dezimaldomäne, Validierung, OTel-Helfer | Rust, `num-bigint` |
+| `services/backend` | gRPC-Service, Worker, Datenbankzugriff und Stream-Publisher | Rust, `tokio-postgres`, `deadpool-postgres` |
+| `services/frontend` | REST, gRPC-Client, Verlauf, Redis-Reader und OTel-Gateway | Rust, `axum`, `tokio`, `reqwest` |
 | `services/webui` | Statische Oberfläche und Nginx-Proxy | HTML, CSS, JavaScript, Nginx |
 | `db` | Persistenz | PostgreSQL |
 | `mq` | Ergebnisstream | Redis Streams |

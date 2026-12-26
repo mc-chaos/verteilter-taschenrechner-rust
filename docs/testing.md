@@ -6,6 +6,8 @@ Tests prüfen den fachlichen Vertrag aus [SPECS.md](SPECS.md). Neue nicht-trivia
 Logik erhält zuerst einen reproduzierbaren roten Test, dann die minimale
 Implementierung, danach Refactoring. Testdateien unter `tests/` gehören der
 Rolle `prover`; das Workspace-Manifest `tests/Cargo.toml` gehört dem Smith.
+Der gRPC-Vertrag ist beschlossen, aber noch nicht implementiert; die
+vorhandenen Tests spiegeln bis zur Umsetzung von `TASK-88` den SOAP-Quellstand.
 
 ## Ebenen
 
@@ -17,8 +19,7 @@ Prüfen isolierte Logik und Fehlerfälle:
   Festkommaformat.
 - Operandenvalidierung, Operatoren, Zahlenbereich, Nachkommastellen und
   Null-Regel.
-- SOAP-Envelope, Namespace, Feldreihenfolge, Faults, WSDL-Struktur,
-  `DOCTYPE`-/externe-Entitäten-Abwehr und 64-KiB-Grenze.
+- Protobuf-Schema, Feldnummern, gRPC-Statuscodes und 64-KiB-Nachrichtengrenze.
 - OTel-Kontext, Traceparent und Span-Link-Helfer.
 - Worker-Semaphore und Pending-Limit; Fehlerpfade für DB und Redis.
 - Formatierung von UTC-Zeitstempeln.
@@ -27,13 +28,14 @@ Prüfen isolierte Logik und Fehlerfälle:
 
 Prüfen die Verträge zwischen Komponenten und kontrollierten externen Grenzen:
 
-- REST-Request → SOAP-Client → SOAP-Server/Worker → DB-Commit vor Stream-
+- REST-Request → gRPC-Client → gRPC-Service/Worker → DB-Commit vor Stream-
   Publikation → `XREAD` → REST-Antwort.
-- SOAP `202`-Annahme, Client-Fault, Server-Fault, Größenlimit und WSDL.
+- gRPC-Annahme mit `status="accepted"`, `INVALID_ARGUMENT`,
+  `UNAUTHENTICATED`, `UNAVAILABLE`, `RESOURCE_EXHAUSTED` und Größenlimit.
 - DB-Ausfall nach Annahme als Stream-Fehler und HTTP `502`.
 - Stream-Timeout als HTTP `504`, Redis-Ausfall als HTTP `502`.
 - Verlauf mit zehn neuesten Einträgen und Zeitstempel-/Ergebnisidentität.
-- Trace-Kontext über SOAP und Stream-Link, Metriken, Logs und OTLP-Gateway.
+- Trace-Kontext über gRPC und Stream-Link, Metriken, Logs und OTLP-Gateway.
 - Health-/Readiness-Antworten und Probe-Filter.
 
 Externe Dienste dürfen durch deterministische Fakes oder kontrollierte

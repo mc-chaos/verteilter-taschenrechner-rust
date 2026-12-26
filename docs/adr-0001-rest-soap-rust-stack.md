@@ -8,10 +8,15 @@ hält die Entscheidung fest und beschreibt den im Repository
 bestätigten Ist-Zustand; die tragende Spezifikation ist
 [SPECS.md](SPECS.md).
 
-- **Status:** akzeptiert (Ist-Zustand)
+- **Status:** superseded durch [ADR-0003](adr-0003-grpc-backend.md)
 - **Datum:** 2026-12-13
 - **Autor:** `governance`, Task `TASK-11.4.1`
 - **Auslösender Task:** `TASK-11.4.1`
+
+> Diese ADR dokumentiert die frühere SOAP-Entscheidung. Die Direktive vom
+> 2026-12-21 ersetzt den SOAP-Aufruf durch gRPC; maßgeblich ist
+> [ADR-0003](adr-0003-grpc-backend.md). Der übrige Inhalt bleibt als
+> Entscheidungsverlauf unverändert.
 
 ## Kontext
 
@@ -21,10 +26,11 @@ PostgreSQL, Redis und Collector laufen in getrennten Containern
 [architecture-diagrams.md](architecture-diagrams.md)).
 Zu entscheiden waren die Protokollaufteilung außen/innen, die
 Sprach- und Workspace-Struktur sowie die Reihenfolge von
-Persistenz und Ergebnis-Publikation. Verbindlich festgelegt sind
-diese Punkte in [SPECS.md](SPECS.md#3-http-verträge),
-[SPECS.md](SPECS.md#4-soap-11-vertrag) und
-[SPECS.md](SPECS.md#11-rust-stack).
+Persistenz und Ergebnis-Publikation. Die damaligen Verträge stehen in
+[SPECS.md](SPECS.md#3-http-verträge) und
+[SPECS.md](SPECS.md#11-rust-stack); Abschnitt 4 wurde durch
+[ADR-0003](adr-0003-grpc-backend.md) abgelöst. Der aktuelle
+Backend-Vertrag steht in [SPECS.md](SPECS.md#4-grpc-vertrag).
 
 ## Optionen
 

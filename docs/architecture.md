@@ -4,11 +4,15 @@
 
 ## Komponenten
 
+Der normative Vertrag sieht gRPC zwischen Frontend und Backend vor. Der
+Quellstand verwendet derzeit noch SOAP; die Umstellung ist Gegenstand von
+`TASK-88`.
+
 | Dienst | Verantwortung | Ports | Netz |
 |---|---|---|---|
 | `webui` | Statische WebUI mit Nginx; einziger Host-Port, TLS-Terminator | `8443` (TLS), intern `8080` nur Scrape | `edge_net`, `metrics_net`, `auth_net` |
-| `frontend` | REST-API, BFF-Login, SOAP-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
-| `backend` | SOAP-1.1-Server, Token-Prüfung, Worker, Redis-Publisher | `8001` | `core_net`, `auth_net` |
+| `frontend` | REST-API, BFF-Login, gRPC-Client, Redis-`XREAD`, Verlauf, OTLP-Gateway | `8000`, TCP-Relay `4317` | `edge_net`, `core_net`, `auth_net` |
+| `backend` | gRPC-Service, Token-Prüfung, Worker, Redis-Publisher | gRPC `50051`, HTTP-Liveness `8001` | `core_net`, `auth_net` |
 | `db` | PostgreSQL-Speicher der Berechnungen und Monitoring-Zugriff | `5432` | `core_net` |
 | `mq` | Redis Streams für Ergebnisse und Fehler | `6379` | `core_net` |
 | `otel-collector` | OTLP-Receiver mit OIDC-Auth, Metriken, Filter und Export | `4317`, `4318`, `13133`, `8888` | teilt die Netze des `issuer-proxy` (`network_mode`) |
@@ -32,9 +36,9 @@ Backend erzwingt `owner=sub` serverseitig.
 
 1. WebUI sendet `POST /api/calculate` als JSON an das Frontend.
 2. Frontend validiert Operanden, vergibt eine UUIDv4 und sendet den Auftrag
-    synchron über SOAP 1.1 an das Backend.
-3. Backend validiert den SOAP-Auftrag, stellt einen Worker-Task ein und
-    antwortet mit HTTP `202 Accepted`.
+    synchron per gRPC `SubmitCalculation` an das Backend.
+3. Backend validiert den Auftrag, stellt einen Worker-Task ein und antwortet
+    mit `status="accepted"`.
 4. Worker berechnet das Ergebnis, committet den Datensatz zuerst in PostgreSQL
     und veröffentlicht ihn danach im Redis-Stream.
 5. Frontend wartet mit `XREAD` auf das Stream-Ergebnis und antwortet der WebUI.
@@ -46,9 +50,9 @@ Ein Wartefenster ohne Stream-Ergebnis wird mit Status
 `timeout` persistiert (`504` zur WebUI).
 
 Der Worker erlaubt standardmäßig 16 gleichzeitige Ausführungen und höchstens
-128 angenommene, noch laufende Tasks. Ein volles Pending-Limit führt zu HTTP
-`503` und SOAP-Server-Fault. Schlägt die Datenbank nach SOAP-Annahme fehl, wird
-ein Fehler-Event publiziert und das Frontend antwortet `502`.
+128 angenommene, noch laufende Tasks. Ein volles Pending-Limit führt zum
+gRPC-Status `RESOURCE_EXHAUSTED`. Schlägt die Datenbank nach gRPC-Annahme fehl,
+wird ein Fehler-Event publiziert und das Frontend antwortet `502`.
 
 The limits are configurable with `WORKER_MAX_CONCURRENCY` and
 `WORKER_MAX_PENDING`. Result and error events use the Redis key
@@ -58,10 +62,9 @@ and waits for active worker tasks to finish.
 
 ## Schnittstellen
 
-Die öffentlichen HTTP-Verträge, Reihenfolgen, Statuscodes und Fehlertexte sowie
-der vollständige SOAP-/WSDL-Vertrag sind in
-[SPECS.md](SPECS.md#3-http-verträge) und
-[SPECS.md](SPECS.md#4-soap-11-vertrag) verbindlich beschrieben.
+Die öffentlichen HTTP-Verträge, Reihenfolgen, Statuscodes und Fehlertexte
+sowie der gRPC-Vertrag sind in [SPECS.md](SPECS.md#3-http-verträge) und
+[SPECS.md](SPECS.md#4-grpc-vertrag) verbindlich beschrieben.
 
 - REST: `POST /api/calculate`, `GET /api/history`,
   `GET /api/results/{id}` (Fehlschläge einheitlich `404`),
@@ -71,7 +74,9 @@ der vollständige SOAP-/WSDL-Vertrag sind in
 - Auth über Nginx: `/auth/v1/` an Rauthy (Admin-Pfade
   `403`), `/auth/login`, `/auth/logout`, `/auth/callback`
   und `/login/oauth2/code/rauthy` an den BFF.
-- Intern SOAP: `POST /ws/calculator`, `GET /ws/calculator.wsdl`.
+- Intern gRPC: `calculator.v1.CalculatorService/SubmitCalculation` gemäß
+  `proto/calculator.proto`; h2c im isolierten `core_net`, Backend-Port
+  `50051` ohne Host-Bindung.
 - Browser-OTLP: POST-Routen `/otel/v1/traces`, `/otel/v1/metrics`,
   `/otel/v1/logs`. Nginx prüft das OTLP-Token nicht selbst, sondern reicht
   den `Authorization`-Header an das Frontend-Gateway durch. Die Pfade sind
@@ -80,8 +85,10 @@ der vollständige SOAP-/WSDL-Vertrag sind in
   Produzenten-Tokens per OIDC (Audience `otlp-collector`); ungültige
   Telemetrie wird verworfen, während die Berechnung weiterläuft.
 
-SOAP nutzt Namespace `urn:verteilter-taschenrechner:soap:v1`. XML wird nur
-mit parserseitiger Ablehnung von `DOCTYPE` und externen Entitäten verarbeitet.
+Der Frontend-Aufruf authentifiziert sich mit dem Bearer-Token aus dem
+Token-Exchange (`typ=at+jwt`, `aud=backend`); ein fehlender oder ungültiger
+Token ergibt `UNAUTHENTICATED`. Die gRPC-Nachrichtengröße ist auf 64 KiB
+begrenzt. TLS für interne Strecken ist separat offen.
 
 ## Datenmodell
 
@@ -131,14 +138,14 @@ festgelegte OTLP-Pfade weiter; übrige `/otel/`-Pfade erhalten `404`.
 ## Observability
 
 OpenTelemetry exportiert Traces, Metriken und Logs über den Collector zu
-`oteltui`. Der Trace umfasst Browser, Nginx, Frontend, SOAP, Backend,
+`oteltui`. Der Trace umfasst Browser, Nginx, Frontend, gRPC-Aufruf, Backend,
 PostgreSQL und Stream-Consume. Service-Namen, Spans, Instrumente, Attribute und
 Pipeline stehen in [observability.md](observability.md).
 
 ## Entscheidungen
 
 - Redis Streams bilden den asynchronen Ergebnisweg.
-- REST außen und SOAP 1.1 zwischen Frontend und Backend.
+- REST außen und gRPC zwischen Frontend und Backend.
 - DB-Commit vor Stream-Publikation ist verbindlich.
 - Der Collector wird ausschließlich intern exponiert; WebUI und Frontend
   bilden das kontrollierte Gateway.

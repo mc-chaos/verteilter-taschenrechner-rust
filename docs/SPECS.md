@@ -33,10 +33,10 @@ die Abläufe bis in die Infrastruktur beobachtbar.
 - Die WebUI zeigt Eingabe und aktuelles Ergebnis oben sowie je nach Rolle
   die neuesten eigenen respective — für `admin` — die neuesten
   Einträge je Nutzer mit Zeitstempel unten (Abschnitt 15).
-- Der Rechenpfad ist asynchron: REST/JSON zum Frontend, SOAP 1.1 zum Backend,
+- Der Rechenpfad ist asynchron: REST/JSON zum Frontend, gRPC zum Backend,
   PostgreSQL-Commit vor Redis-Stream und Ergebnisabholung durch das Frontend.
-- Ein korrelierter Trace verknüpft Browser, Nginx, Frontend, SOAP, Backend,
-  Datenbank und Redis-Verarbeitung.
+- Ein korrelierter Trace verknüpft Browser, Nginx, Frontend, gRPC-Aufruf,
+  Backend, Datenbank und Redis-Verarbeitung.
 - Dokumentation, Hooks, Tests, lokale Umgebung und Aufgabenverwaltung bleiben
   reproduzierbar und im lokalen Repository-Workflow prüfbar.
 
@@ -60,9 +60,9 @@ die Abläufe bis in die Infrastruktur beobachtbar.
 - `NaN`, `Inf`/`Infinity`, boolesche Werte, nicht numerische Werte,
   ungültige Operatoren, Bereichsüberschreitungen und mehr als zehn
   Nachkommastellen werden abgelehnt.
-- REST und SOAP akzeptieren Dezimalwerte als numerische Strings; die WebUI
-  normalisiert ein Komma zu einem Punkt. Andere Formate werden nicht
-  angenommen.
+- REST akzeptiert Dezimalwerte als Zahl oder numerischen String; der
+  gRPC-Vertrag überträgt Operanden als Strings. Die WebUI normalisiert ein
+  Komma zu einem Punkt. Andere Formate werden nicht angenommen.
 - Division durch positive oder negative Null wird abgelehnt. `0` ist als
   Operand sonst erlaubt, auch als erster Divisionsoperand.
 - Abgewiesene Eingaben erzeugen keinen Datenbankeintrag.
@@ -138,8 +138,8 @@ Fehlerstatus und verifizierte Antworttexte:
 | Status | Bedingung | `detail` |
 |---|---|---|
 | `422` | Eingabevalidierung, einschließlich Division durch Null | Validierungsdetails; Division durch Null: `Null ist als Divisor nicht erlaubt.` |
-| `422` | SOAP-Client-Fault | `Das Backend hat die Berechnung abgelehnt: {Fault-Text}` |
-| `502` | SOAP-Transport- oder SOAP-Envelope-Fehler | `Der SOAP-Aufruf an das Backend ist fehlgeschlagen: {Fehlertext}` |
+| `422` | gRPC `INVALID_ARGUMENT` (Validierungs- oder Strukturfehler) | `Das Backend hat die Berechnung abgelehnt: {Text}` |
+| `502` | Backend gRPC `UNAVAILABLE` oder `RESOURCE_EXHAUSTED`, gRPC-Transport- oder Deadline-Fehler | `Der SOAP-Aufruf an das Backend ist fehlgeschlagen: {Fehlertext}` |
 | `502` | Backend publiziert `status=error` | `Die Backend-Berechnung ist fehlgeschlagen: Berechnung fehlgeschlagen` |
 | `502` | Redis-Stream nicht lesbar | `Der Redis-Stream ist nicht erreichbar: Der Redis-Stream konnte nicht gelesen werden.` |
 | `504` | Kein Stream-Ergebnis innerhalb des Wartefensters | `Beim Warten auf das Berechnungsergebnis ist eine Zeitüberschreitung aufgetreten.` |
@@ -227,119 +227,80 @@ TASK-57.2.1).
 | `502` | Collector nicht erreichbar | `Der OTel-Collector ist nicht erreichbar: {Fehlertext}` |
 | `503` | Gateway nicht gebunden | `OTel-Gateway ist noch nicht bereit.` |
 
-## 4. SOAP 1.1-Vertrag
+## 4. gRPC-Vertrag
 
-### Endpunkt, Namespaces und SOAPAction
+Der normative Backend-Vertrag verwendet Protocol Buffers in proto3. Die
+Implementierung im Repository ist noch nicht auf diesen Beschluss umgestellt;
+der derzeitige Quellstand verwendet SOAP. Die Umsetzung ist Gegenstand von
+`TASK-88`. Bis dahin beschreibt dieser Abschnitt den beschlossenen Zielvertrag,
+nicht den bereits verifizierten Laufzeitstand.
 
-- SOAP-Endpunkt: `POST /ws/calculator` auf Backend-Port `8001`.
-- WSDL: `GET /ws/calculator.wsdl`, Status `200 OK`.
-- Envelope-Namespace: `http://schemas.xmlsoap.org/soap/envelope/`.
-- Rechner-Namespace und WSDL-`targetNamespace`:
-  `urn:verteilter-taschenrechner:soap:v1`.
-- SOAPAction: `urn:verteilter-taschenrechner:soap:v1#SubmitCalculation`.
-- Request-Content-Type: `text/xml; charset=utf-8`; Antworten: `text/xml`.
-- Das Frontend sendet die SOAPAction in Anführungszeichen. Ein
-  `traceparent`-HTTP-Header wird durch W3C-OTel-Instrumentierung propagiert.
-- Die Backend-Route prüft keine abweichende SOAPAction ausdrücklich; der
-  normierte SOAPAction-Vertrag ist oben festgehalten.
+### Transport und Protobuf-Schema
 
-### Request und Response
+- Schema-Datei: `proto/calculator.proto`; Paket: `calculator.v1`.
+- Dienst: `CalculatorService`.
+- Transport: gRPC über HTTP/2 mit h2c (Klartext) im isolierten `core_net`.
+  Der Backend-gRPC-Port ist intern `50051` und wird nicht an den Host gebunden.
+- `GET /healthz` bleibt ein HTTP-Endpunkt auf Port `8001`.
+- TLS für interne Strecken ist eine separate offene Entscheidung.
+- Die maximale Größe einer gRPC-Nachricht beträgt 64 KiB.
 
-Der `soapenv:Envelope` enthält `soapenv:Body`. Darin steht genau ein
-`calc:SubmitCalculationRequest` mit diesen verpflichtenden, qualifizierten
-Kindern in dieser Reihenfolge:
+```proto
+syntax = "proto3";
 
-1. `calc:calculation_id` — UUID.
-2. `calc:operand_a` — Dezimalstring.
-3. `calc:operator` — `+`, `-`, `*` oder `/`.
-4. `calc:operand_b` — Dezimalstring.
+package calculator.v1;
 
-Eine erfolgreiche synchrone Annahme antwortet mit HTTP `202 Accepted` und
-`calc:SubmitCalculationResponse` in `soapenv:Body`, mit:
+service CalculatorService {
+  rpc SubmitCalculation(SubmitCalculationRequest)
+      returns (SubmitCalculationResponse);
+}
 
-1. `calc:calculation_id` — die angenommene UUID.
-2. `calc:status` — `accepted`.
+message SubmitCalculationRequest {
+  string calculation_id = 1;
+  string operand_a = 2;
+  string operator = 3;
+  string operand_b = 4;
+}
 
-Die Antwort bestätigt nur die Annahme, nicht den Abschluss. Das Ergebnis kommt
-ausschließlich über Redis zum Frontend.
+message SubmitCalculationResponse {
+  string calculation_id = 1;
+  string status = 2;
+}
+```
 
-### WSDL-1.1-Aufbau
+`SubmitCalculation` ist ein unärer RPC-Aufruf. Die Anfrage enthält die
+Berechnungs-ID, beide Operanden als Dezimalstrings und den Operator. Die
+erfolgreiche Antwort enthält dieselbe `calculation_id` und `status` mit dem
+Wert `"accepted"`. Sie bestätigt nur die Annahme, nicht den Abschluss. Das
+Ergebnis kommt ausschließlich über Redis zum Frontend.
 
-`GET /ws/calculator.wsdl` liefert XML in `text/xml` mit:
+### Authentifizierung und Fehler
 
-- `wsdl:definitions`, `targetNamespace` gleich Rechner-Namespace und Name
-  `CalculatorSoapService`.
-- `wsdl:types` mit `xsd:schema`, `elementFormDefault="qualified"` und
-  zwei Sequenzen: Request (`calculation_id`, `operand_a`, `operator`,
-  `operand_b`, jeweils `xsd:string`) und Response (`calculation_id`,
-  `status`, jeweils `xsd:string`).
-- Messages `SubmitCalculationRequestMessage` und
-  `SubmitCalculationResponseMessage`, je mit `wsdl:part` `parameters` und
-  dem zugehörigen Element.
-- `CalculatorSoapPortType` mit Operation `SubmitCalculation`, Input und
-  Output.
-- `CalculatorSoapBinding` im Document/Literal-Stil über
-  `http://schemas.xmlsoap.org/soap/http`, SOAPAction wie oben.
-- Service `CalculatorSoapService`, Port `CalculatorSoapPort` und Binding
-  `CalculatorSoapBinding`; `soap:address` ist der konfigurierte SOAP-Endpunkt.
+Der Backend-Aufruf verwendet wie bisher einen Bearer-Token aus dem
+Token-Exchange mit `typ=at+jwt` und `aud=backend`. Ein fehlender oder
+ungültiger Token ergibt den gRPC-Status `UNAUTHENTICATED`. Eine gesonderte
+REST-Abbildung dieses Authentifizierungsfehlers ist nicht festgelegt.
 
-### Faults und Statuscodes
-
-SOAP-Faults enthalten `soapenv:Fault` mit unqualifizierten Kindern `faultcode`
-und `faultstring`.
-
-| HTTP | Fault-Code | Bedingung und Text |
+| Backend-Bedingung | gRPC-Status | Meldung beziehungsweise REST-Abbildung |
 |---|---|---|
-| `400` | `soapenv:Client` | Eingabe oder Envelope ungültig; fachliche Validierungsnachricht wird als `faultstring` verwendet. |
-| `400` | `soapenv:Client` | Request-Body größer als 64 KiB: `Der SOAP-Request überschreitet das erlaubte Größenlimit von 64 KiB.` |
-| `503` | `soapenv:Server` | Worker nicht initialisiert: `Der Berechnungsdienst ist nicht initialisiert.` |
-| `503` | `soapenv:Server` | Pending-Limit erreicht: `Der Berechnungsdienst ist ausgelastet; bitte später erneut versuchen.` |
+| Validierungs- oder Strukturfehler | `INVALID_ARGUMENT` | Deutscher Validierungstext; REST `422` mit `Das Backend hat die Berechnung abgelehnt: {Text}` |
+| Worker nicht initialisiert | `UNAVAILABLE` | `Der Berechnungsdienst ist nicht initialisiert.`; REST `502` mit dem unveränderten SOAP-Fehlerpräfix |
+| Pending-Limit erreicht | `RESOURCE_EXHAUSTED` | `Der Berechnungsdienst ist ausgelastet; bitte später erneut versuchen.`; REST `502` mit dem unveränderten SOAP-Fehlerpräfix |
+| Transport- oder Deadline-Fehler | — | REST `502` mit `Der SOAP-Aufruf an das Backend ist fehlgeschlagen: {Fehlertext}` |
 
-### Parsing und Sicherheit
-
-- XML wird auf Frontend und Backend ausschließlich mit einem Parser
-  verarbeitet, der `DOCTYPE` und externe Entitäten abweist. Der Referenzcode
-  verwendet `defusedxml.ElementTree`; der Rust-Vertrag fordert dieselbe
-  Abwehr mit `quick-xml`.
-- Keine DTD, `DOCTYPE`, externen Entitäten oder Entity-Expansion. Unsicheres
-  oder nicht wohlgeformtes XML wird abgelehnt.
-- Root muss ein SOAP-1.1-Envelope im korrekten Namespace sein; SOAP-Body,
-  Rechner-Request und alle Pflichtfelder müssen in den spezifizierten
-  Namespaces vorhanden und nicht leer sein.
-- UUID-Parsing und fachliche Validierung erfolgen nach strukturellem Parsing.
-  Eingaben werden getrimmt; Dezimalwerte werden aus Text geparst.
-- Das Größenlimit für SOAP-Request-Bodys von 64 KiB wird im Domänenkern
-  `calc_core::soap` beim Parsen durchgesetzt. Requests über dem Limit erhalten
-  den beschriebenen Client-Fault. Das Backend darf sich auf diese
-  Durchsetzung verlassen oder den Request-Body zusätzlich auf 64 KiB
-  begrenzen.
-- Verifizierte Parser-/Strukturtexte für Client-Faults:
-  diese Strukturfehler geben den folgenden Fault-Text zurück:
-
-  ```text
-  SOAP-Envelope ist nicht wohlgeformt oder wurde aus Sicherheitsgründen abgewiesen.
-  Das Wurzelelement ist kein SOAP-1.1-Envelope.
-  Der SOAP-Envelope enthält keinen Body.
-  SOAP-Body enthält keinen SubmitCalculationRequest.
-  Pflichtfeld '<FELD>' fehlt im SOAP-Request.
-  calculation_id ist keine gültige UUID.
-  ```
-
-  Eingabefehler führen die fachlichen Validierungstexte aus Abschnitt 2 als
-  Fault-Text.
-- Eine SOAP-Client-Fault-Antwort oder HTTP-Fehlerstatus ab `400` ist kein
-  erfolgreicher SOAP-Aufruf. Server-Faults und HTTP-Status ab `500` werden als
-  Infrastruktur-/Envelope-Fehler behandelt. Die SOAP-Antwort muss die
-  gesendete `calculation_id` bestätigen und genau HTTP `202` liefern.
+Die nach außen sichtbaren REST-Statuscodes und Meldungstexte bleiben
+unverändert. Insbesondere bleibt das Wort `SOAP` im Präfix für Transport- und
+Deadline-Fehler aus Kompatibilitätsgründen erhalten.
 
 ## 5. Asynchroner Ablauf und Datenhaltung
 
 ### Ablauf und Worker
 
 1. Frontend validiert den REST-Request, erzeugt eine UUIDv4 und sendet
-    `SubmitCalculation` per SOAP.
-2. Backend parst und validiert synchron. Bei gültiger Eingabe wird ein
-    Hintergrund-Worker eingeplant und sofort `202 Accepted` zurückgegeben.
+    `SubmitCalculation` per gRPC.
+2. Backend validiert synchron. Bei gültiger Eingabe wird ein
+    Hintergrund-Worker eingeplant und sofort eine gRPC-Antwort mit
+    `status="accepted"` zurückgegeben.
 3. Worker berechnet im Span `calculator.compute`, persistiert zuerst in
     PostgreSQL und wartet den Commit ab.
 4. Erst nach erfolgreichem DB-Commit publiziert der Worker den Stream-Eintrag.
@@ -347,9 +308,10 @@ und `faultstring`.
     hat.
 
 Worker-Parallelität ist durch Semaphore begrenzt: Standard `16`, konfigurierbar
-über `WORKER_MAX_CONCURRENCY`. Angenommen, noch laufende Tasks sind auf
+über `WORKER_MAX_CONCURRENCY`. Angenommene, noch laufende Tasks sind auf
 `WORKER_MAX_PENDING` begrenzt, Standard `128`. Bei voller Warteschlange wird
-nicht angenommen, sondern HTTP `503` mit `soapenv:Server`-Fault zurückgegeben.
+nicht angenommen, sondern der gRPC-Status `RESOURCE_EXHAUSTED` mit der in
+Abschnitt 4 festgelegten Meldung zurückgegeben.
 Beim Shutdown wartet der Worker seine Tasks ab.
 
 ### PostgreSQL-Schema und Retention
@@ -429,7 +391,7 @@ werden dem Nutzer `admin` zugeordnet; gelöscht oder verborgen wird nichts.
 - Frontend wartet maximal 5000 ms auf das Stream-Ergebnis. Kein Eintrag führt
   zu HTTP `504`; ein Fehler-Event zu HTTP `502`; Redis-Ausfall beim Lesen zu
   HTTP `502`.
-- SOAP-HTTP-Timeout Frontend zu Backend: Connect 1,0 s und Read 2,0 s.
+- gRPC-Timeout Frontend zu Backend: Connect 1,0 s und Read 2,0 s.
 - Der Stream überträgt den Backend-`traceparent`; das Frontend daraus
   einen Span-Link für den Consume-Span.
 
@@ -459,7 +421,7 @@ haben keine Host-Port-Bindung.
 |---|---|---|---|---|
 | `webui` | unprivilegiertes Nginx `1.27.5-alpine-otel` | `8080` | `edge_net`, `metrics_net` | `/healthz`; kein Compose-Healthcheck; wartet auf gesundes Frontend |
 | `frontend` | Compose-Build (`services/frontend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8000`, TCP-Relay `4317` | beide Netze | `curl -fsS --max-time 2 http://localhost:8000/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB, Redis und Backend gesund sowie Collector gestartet |
-| `backend` | Compose-Build (`services/backend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | `8001` | `core_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
+| `backend` | Compose-Build (`services/backend/Containerfile`): Builder `rust:1.100.1`, Runtime `debian:13.8-slim` | gRPC `50051`, HTTP-Liveness `8001` | `core_net` | `curl -fsS --max-time 2 http://localhost:8001/healthz`, 2-s-Request-Timeout; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 20 s; wartet auf DB und Redis gesund sowie Collector gestartet |
 | `db` | Compose-Build aus `services/db`; PostgreSQL `16.6-bookworm` mit `pg_otel` | `5432` | `core_net` | `pg_isready`; Intervall 10 s, Timeout 5 s, 12 Versuche, Startfrist 10 s; Named Volume `calc_pgdata` |
 | `mq` | Redis `7.4.1-alpine` | `6379` | `core_net` | authentifiziertes `PING`; Intervall 10 s, Timeout 3 s, 12 Versuche, Startfrist 5 s |
 | `otel-collector` | Collector Contrib `0.114.0` | `4317`, `4318`, `13133`, `8888` | `core_net`, `metrics_net` | Healthcheck-Erweiterung auf `13133`, kein Compose-Healthcheck; wartet auf DB und Redis gesund, `oteltui` gestartet |
@@ -545,7 +507,7 @@ Collector-Konfiguration:
 | `records.load` | Browser-Request zum Verlauf | dieselben HTTP-Attribute |
 | `calculator.compute` | Backend-Berechnung | `calculation.id`, `calculation.operator` |
 | `frontend.result.consume` | Stream-Ergebnisabholung | `calculation.id`, `calculation.result`; Link aus gespeichertem `traceparent` |
-| HTTP-Server-/Client-Spans | Browser, Nginx, REST, SOAP | HTTP-Methode, URL/Pfad, Status; HTTP-`traceparent`-Propagation |
+| HTTP-Server-/Client-Spans | Browser, Nginx, REST; gRPC-Client und -Server nach der Umstellung | HTTP-Methode, URL/Pfad, Status; Trace-Kontext |
 | PostgreSQL-Spans | DB-Abfragen über `pg_otel` | SQLCommenter-`traceparent`-Kommentar |
 
 Die Rust-Dienste (axum) erzeugen keine Spans für `/otel/**` und
@@ -584,7 +546,9 @@ Diagnosekontexte wie Operator und `calculation_id`; Secrets oder unnötige
 personenbezogene Daten dürfen nicht protokolliert werden. PostgreSQL-Logs
 kommen über `pg_otel`.
 
-W3C-`traceparent` verbindet HTTP- und SOAP-Aufrufe. Redis speichert den
+Der Trace-Kontext verbindet HTTP-Aufrufe. Die bisherige Propagation über SOAP
+ist verifiziert; gRPC-Propagation und Client-/Server-Spans müssen bei der
+Umsetzung von `TASK-88` verifiziert werden. Redis speichert den
 Backend-`traceparent`; der Consume-Span wird über Span-Link verknüpft.
 SQLCommenter fügt bei aktivem Trace den Kommentar
 `/*traceparent='…'*/` an Datenbankabfragen an. Trace-IDs werden nicht als
@@ -596,7 +560,8 @@ hoch-kardinale Metrikdimension verwendet.
 
 Die Oberfläche ist horizontal geteilt:
 
-- Kopf mit Projekttitel und Hinweis auf zehn Nachkommastellen.
+- Kopf mit Projekttitel, dem Projekthinweis `Rust` und Hinweis auf zehn
+  Nachkommastellen.
 - Oberes Panel "Neue Berechnung" mit Eingaben für ersten und zweiten Wert,
   Operatorauswahl `+`, `−`, `×`, `÷`, Button "Berechnen" und
   Ergebnisanzeige "Aktuelles Ergebnis".
@@ -743,10 +708,10 @@ Qualität, Hook-Hygiene und Secrets wie dort beschrieben.
 ## 10. Teststrategie
 
 - **Unit:** Dezimalpräzision, Validierung und Null-Regel; Festkomma und
-  Zeitstempel; SOAP-Serialisierung, Faults, WSDL, Parsergrenzen und
-  XXE-Abwehr; OTel-Helfer; Workergrenzen, Hooks und Doctor.
-- **Integration:** REST → SOAP `202`/Fault → Worker → DB vor Stream;
-  WSDL-Vertrag; Erfolg und DB-Fehlerpfad; Stream-Lesen und 60-s-TTL;
+  Zeitstempel; Protobuf-Nachrichten, gRPC-Status und Nachrichtengröße;
+  OTel-Helfer; Workergrenzen, Hooks und Doctor.
+- **Integration:** REST → gRPC-Annahme/Fehler → Worker → DB vor Stream;
+  Protobuf-Vertrag; Erfolg und DB-Fehlerpfad; Stream-Lesen und 60-s-TTL;
   per-User-Top-10-Sortierung; Trace-Korrelation und OTLP-Gateway. Externe
   Systeme dürfen kontrolliert durch Fakes/Testdouble ersetzt werden,
   während echte Verträge zwischen Frontend und Backend laufen.
@@ -776,14 +741,14 @@ Verbindliche Entscheidungen:
 - `crates/calc-core` ist der Domänenkern: eigener Dezimaltyp auf Basis von
   `num-bigint` mit Mantisse und Skala, Präzision 60 signifikante Stellen,
   Rundung `ROUND_HALF_UP`, Quantisierung auf zehn Nachkommastellen,
-  Festkomma-Formatierung ohne wissenschaftliche Notation; Validierung;
-  SOAP-1.1-Protokoll mit `quick-xml` und Ablehnung von `DOCTYPE` und externen
-  Entitäten; OTel-Helfer.
-- `services/backend` ist Bibliothek `calc_backend` plus Binär: `axum` und
-  `tokio`, SOAP-Server auf Port 8001, Worker mit Semaphore und Pending-Limit,
+  Festkomma-Formatierung ohne wissenschaftliche Notation; Validierung und
+  OTel-Helfer.
+- `services/backend` ist Bibliothek `calc_backend` plus Binär: gRPC-Server auf
+  internem Port 50051 sowie HTTP-Liveness auf Port 8001, Worker mit Semaphore
+  und Pending-Limit,
   `tokio-postgres` mit `deadpool-postgres`, Redis-Publisher.
 - `services/frontend` ist Bibliothek `calc_frontend` plus Binär: `axum` und
-  `tokio`, REST auf Port 8000, `reqwest` als SOAP-Client und für das
+  `tokio`, REST auf Port 8000, gRPC-Client zum Backend, `reqwest` für das
   OTLP-Gateway, Redis-`XREAD`, Verlauf aus PostgreSQL, TCP-Relay von Port
   4317 zum Collector.
 - `services/webui` bleibt statisch: HTML, CSS, JavaScript und Nginx,
@@ -823,7 +788,7 @@ Verbindliche Entscheidungen:
 - Ein eigener Redis-Service-Name ist nicht festgelegt.
 - Zusätzlicher Retry- oder Wiederherstellungsvertrag nach fehlgeschlagener
   Stream-Publikation ist nicht festgelegt.
-- Ein gesondertes SOAP-Antwortgrößenlimit ist nicht festgelegt.
+- Ein gesondertes gRPC-Antwortgrößenlimit ist nicht festgelegt.
 - Eine Coverage-Mindestschwelle ist nicht festgelegt.
 - Das Fehlerformat für Datenbankfehler im Verlauf ist in Abschnitt 3
   festgelegt (Präzisiert gemäß Befund B-002 aus TASK-57.2.1).
@@ -885,7 +850,10 @@ vom Client übermittelten Eigentümer wird nicht vertraut.
 - **FR-03 – Rollen und Eigentum:** Es gibt die Rollen `admin` und
   `user`; sie kommen aus dem Token. `owner=sub` wird serverseitig
   erzwungen. Service-zu-Service-Aufrufe nutzen `client_credentials`
-  mit je eigenem Client und eigener Audience.
+  mit je eigenem Client und eigener Audience. Der Frontend-gRPC-Aufruf
+  verwendet den per Token-Exchange erhaltenen Bearer-Token mit
+  `typ=at+jwt` und `aud=backend`; ein fehlender oder ungültiger Token ergibt
+  `UNAUTHENTICATED`.
 - **FR-04 – OTLP-Endpunkt:** Die Gateway-Pfade verlangen eine
   Session (anonym `401` mit Bearer-Challenge vor dem Handler);
   das Frontend reicht den Authorization-Header an den Collector
