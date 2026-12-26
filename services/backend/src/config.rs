@@ -24,6 +24,8 @@ const DEFAULT_REDIS_URL: &str = "redis://mq:6379";
 const DEFAULT_SOAP_ENDPOINT: &str = "http://backend:8001/ws/calculator";
 /// Standard-Bind-Adresse des SOAP-Servers.
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8001";
+/// Standard-Bind-Adresse des gRPC-Servers (SPECS §4).
+const DEFAULT_GRPC_BIND_ADDR: &str = "0.0.0.0:50051";
 /// Standard-Issuer des IdP (ADR-002).
 const DEFAULT_OIDC_ISSUER: &str = "https://localhost:8140/auth/v1/";
 /// Standard-JWKS-Endpunkt (Rauthy 0.38: `/auth/v1/oidc/certs`).
@@ -51,6 +53,8 @@ pub struct Config {
     pub soap_endpoint: String,
     /// Bind-Adresse des HTTP-Servers.
     pub bind_addr: String,
+    /// Bind-Adresse des gRPC-Servers.
+    pub grpc_bind_addr: String,
     /// Erwarteter Issuer des IdP.
     pub oidc_issuer: String,
     /// JWKS-Endpunkt des IdP.
@@ -139,6 +143,10 @@ impl Config {
                 .get("bind_addr")
                 .cloned()
                 .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string()),
+            grpc_bind_addr: map
+                .get("grpc_bind_addr")
+                .cloned()
+                .unwrap_or_else(|| DEFAULT_GRPC_BIND_ADDR.to_string()),
             oidc_issuer: map
                 .get("OIDC_ISSUER")
                 .cloned()
@@ -183,6 +191,7 @@ impl Config {
             "RESULT_WAIT_TIMEOUT_MS",
             "database_url",
             "redis_url",
+            "grpc_bind_addr",
             "OIDC_ISSUER",
             "OIDC_JWKS_URL",
             "OIDC_AUDIENCE_BACKEND",

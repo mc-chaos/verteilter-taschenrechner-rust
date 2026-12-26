@@ -19,6 +19,7 @@ use tokio::net::TcpListener;
 use calc_backend::adapters::{PostgresStore, RedisPublisher};
 use calc_backend::auth::{AuthConfig, TokenValidator};
 use calc_backend::config::Config;
+use calc_backend::grpc::{serve_grpc, GrpcState};
 use calc_backend::migrate::{self, DEFAULT_MIGRATIONS_DIR};
 use calc_backend::server::{router_with_auth, AppState};
 use calc_backend::worker::{Worker, WorkerLimits};
@@ -151,6 +152,11 @@ async fn run_server() {
         soap_endpoint: config.soap_endpoint,
     };
 
+    let grpc_state = GrpcState {
+        worker: Some(Arc::clone(&worker)),
+        validator: Arc::clone(&validator),
+    };
+
     let listener = match TcpListener::bind(&config.bind_addr).await {
         Ok(listener) => listener,
         Err(err) => {
@@ -159,10 +165,30 @@ async fn run_server() {
         }
     };
 
-    axum::serve(listener, router_with_auth(state, validator))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .expect("Server konnte nicht gestartet werden");
+    let grpc_listener = match TcpListener::bind(&config.grpc_bind_addr).await {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!("Bind an {} fehlgeschlagen: {err}", config.grpc_bind_addr);
+            std::process::exit(1);
+        }
+    };
+
+    let http_server = axum::serve(listener, router_with_auth(state, validator))
+        .with_graceful_shutdown(shutdown_signal());
+    let grpc_server = serve_grpc(grpc_listener, grpc_state);
+
+    tokio::select! {
+        result = http_server => {
+            if let Err(err) = result {
+                eprintln!("HTTP-Server ist fehlgeschlagen: {err}");
+            }
+        }
+        result = grpc_server => {
+            if let Err(err) = result {
+                eprintln!("gRPC-Server ist fehlgeschlagen: {err}");
+            }
+        }
+    }
 
     worker.shutdown().await;
 
