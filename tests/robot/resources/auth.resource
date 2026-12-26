@@ -3,13 +3,16 @@ Documentation     Wiederverwendbare Keywords der Auth-Abnahme (TASK-89,
 ...               docs/SPECS.md Abschnitt 15). Login/Logout laufen ausschliesslich
 ...               ueber die Rauthy-IdP-Seite; API-Aufrufe ohne Session nutzen
 ...               RequestsLibrary. Zugangsdaten kommen nur aus der Umgebung
-...               (config/local-secrets.conf, vom Runner exportiert).
+...               (config/local-secrets.conf, vom Runner exportiert). Rollen,
+...               Testnutzer und OIDC-Clients richtet der Runner vor dem
+...               Suite-Lauf ein (scripts/stack-up.sh --bootstrap); die Suite
+...               prueft nur Login/401/Logout/Userwechsel/History-Trennung und
+...               startet keine Infrastruktur.
 Library           Browser
 Library           RequestsLibrary
 Library           OperatingSystem
 Library           Collections
 Library           String
-Library           Process
 
 *** Variables ***
 # Env-Vertrag des Runners (scripts/run-robot.sh): ROBOT_BASE_URL, ROBOT_CA_CERT
@@ -33,30 +36,16 @@ ${RECORDS_ROWS}       css=#records-body li.record-row
 
 *** Keywords ***
 Prepare Auth Suite
-    [Documentation]    Pflichtwerte pruefen, Zugangsdaten laden, IdP-Fixtures
-    ...                sicherstellen, TLS-Verifikation aufloesen, Browser und
-    ...                anonyme API-Session bereitstellen.
+    [Documentation]    Pflichtwerte pruefen, Zugangsdaten laden,
+    ...                TLS-Verifikation aufloesen, Browser und anonyme
+    ...                API-Session bereitstellen. Den IdP (Rollen, Nutzer,
+    ...                Clients) hat der Runner bereits gebootstrappt.
     Validate Required Environment
     Load Credentials From Environment
-    Seed Idp Fixtures
     Resolve Tls Verification
     Normalize Base Url
     Open Auth Browser
     Create Anonymous Api Session
-
-Seed Idp Fixtures
-    [Documentation]    Rollen, Testnutzer und OIDC-Clients idempotent ueber das
-    ...                projekteilte Skript scripts/rauthy-bootstrap.sh anlegen
-    ...                (README: separates Bootstrap nach stack-up). Der Runner
-    ...                raeumt die Volumes ab; ohne diesen Schritt antwortet der
-    ...                IdP mit "Client 'bff' does not exist" statt der Login-
-    ...                Seite. Ein Fehlschlag bricht die Suite rot ab.
-    ${root}=    Normalize Path    ${CURDIR}/../../../
-    ${result}=    Run Process    bash    scripts/rauthy-bootstrap.sh    --via-compose
-    ...    cwd=${root}    timeout=180 s
-    IF    ${result.rc} != 0
-        Fail    IdP-Bootstrap fehlgeschlagen (Exit ${result.rc}): ${result.stderr}
-    END
 
 Clean Up Auth Suite
     [Documentation]    API-Sessions und Browser schliessen.
