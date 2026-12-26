@@ -17,10 +17,12 @@
 #      Muster "*git *" ist entfernt und "*codemap.mjs*" bleibt erhalten.
 #   4. Die Plugin-Config .opencode/oh-my-opencode-slim.json setzt dieselbe
 #      Schranke: agents.orchestrator.permission erlaubt in bash und shell
-#      "*backlog *", "*backlog.sh*" und "*git log*", "*" bleibt deny,
-#      "*git *" fehlt und "*codemap.mjs*" bleibt erhalten;
-#      edit/write/apply_patch erlauben kein backlog (Gegenprobe).
-#      Die Datei ist reines JSON und wird mit python3/json gelesen.
+#      die verankerten Muster "backlog *", "*backlog.sh*" und "git log*"
+#      (wie opencode.jsonc/AGENTS.md), "*" bleibt deny, "*git *" sowie die
+#      unverankerten "*backlog *"/"*git log*" fehlen und "*codemap.mjs*"
+#      bleibt erhalten; edit/write/apply_patch erlauben kein backlog
+#      (Gegenprobe). Die Datei ist reines JSON und wird mit python3/json
+#      gelesen.
 # Jeder Wrapper-Fall laeuft in einem eigenen Fixture-Repository unter tmp/.
 
 setup() {
@@ -270,22 +272,28 @@ PY
   assert_no_pattern "$block" '"\*git \*"[[:space:]]*:'
 }
 
-@test "TASK-95: Plugin-Config bash erlaubt *backlog *, *backlog.sh* und *git log*; * bleibt deny" {
+@test "TASK-95: Plugin-Config bash erlaubt backlog *, *backlog.sh* und git log* verankert; * bleibt deny" {
   assert_plugin_pattern bash "*" "deny"
-  assert_plugin_pattern bash "*backlog *" "allow"
+  assert_plugin_pattern bash "backlog *" "allow"
   assert_plugin_pattern bash "*backlog.sh*" "allow"
-  assert_plugin_pattern bash "*git log*" "allow"
+  assert_plugin_pattern bash "git log*" "allow"
   assert_plugin_pattern bash "*codemap.mjs*" "allow"
   assert_plugin_absent bash "*git *"
+  # Regressionsschutz: keine unverankerten Muster mit fuehrendem '*'
+  # (opencode.jsonc/AGENTS.md geben die verankerte Form vor).
+  assert_plugin_absent bash "*backlog *"
+  assert_plugin_absent bash "*git log*"
 }
 
-@test "TASK-95: Plugin-Config shell erlaubt *backlog *, *backlog.sh* und *git log*; * bleibt deny" {
+@test "TASK-95: Plugin-Config shell erlaubt backlog *, *backlog.sh* und git log* verankert; * bleibt deny" {
   assert_plugin_pattern shell "*" "deny"
-  assert_plugin_pattern shell "*backlog *" "allow"
+  assert_plugin_pattern shell "backlog *" "allow"
   assert_plugin_pattern shell "*backlog.sh*" "allow"
-  assert_plugin_pattern shell "*git log*" "allow"
+  assert_plugin_pattern shell "git log*" "allow"
   assert_plugin_pattern shell "*codemap.mjs*" "allow"
   assert_plugin_absent shell "*git *"
+  assert_plugin_absent shell "*backlog *"
+  assert_plugin_absent shell "*git log*"
 }
 
 @test "TASK-95: Plugin-Config edit/write/apply_patch erlauben kein backlog" {
