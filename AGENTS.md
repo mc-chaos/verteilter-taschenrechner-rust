@@ -77,10 +77,11 @@ nachgereicht und als verspätet gekennzeichnet.
 ### Der Orchestrator führt nur freigegebene Befehle aus
 
 Der Orchestrator hat **keine allgemeine Shell**. Er führt ausschließlich
-`backlog`, `scripts/backlog.sh` und `git log` selbst aus; diese Freigabe
-hat der Mensch am 2026-12-26 erteilt (`TASK-95`). Jede andere
-Befehlsausführung geht an `fast-generic`. Dieser Agent hat `bash`, aber
-kein `edit` und kein `write`.
+`backlog`, `scripts/backlog.sh` und `git log` selbst aus; zusätzlich ist
+der Codemap-Befehl (`*codemap.mjs*`) erlaubt. Die Freigabe für `backlog`,
+`scripts/backlog.sh` und `git log` hat der Mensch am 2026-12-26 erteilt
+(`TASK-95`). Jede andere Befehlsausführung geht an `fast-generic`. Dieser
+Agent hat `bash`, aber kein `edit` und kein `write`.
 
 Das ist **keine** Schreibschranke: Eine Shell kann mit `echo >`, `sed -i`
 oder `tee` jede Datei schreiben. Die Schranke für `fast-generic` ist deshalb
@@ -118,8 +119,9 @@ Rolle.
 erlauben, mit `echo > datei` oder `sed -i` Dateien zu schreiben und die
 `edit`/`write`-Schranke zu umgehen. Die Schranke ist nur dicht, wenn der
 Orchestrator keine allgemeine Shell hat. Die Freigabe erlaubt deshalb
-ausschließlich `backlog`, `scripts/backlog.sh` und `git log`; sie öffnet
-keine Schreibwege an Quellen, Tests, Dokumentation oder Konfiguration.
+ausschließlich `backlog`, `scripts/backlog.sh`, `git log` und
+`*codemap.mjs*`; sie öffnet keine Schreibwege an Quellen, Tests,
+Dokumentation oder Konfiguration.
 
 ### Der Orchestrator verwaltet keine Worktrees
 
