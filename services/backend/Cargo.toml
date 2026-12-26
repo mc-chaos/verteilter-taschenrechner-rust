@@ -24,6 +24,7 @@ tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread", "signal"
 tokio-postgres = "=0.7.19"
 tonic = { version = "=0.14.10", features = ["transport", "codegen"] }
 tonic-prost = "=0.14.10"
+uuid = "=1.29.3"
 
 [build-dependencies]
 tonic-prost-build = "=0.14.10"
