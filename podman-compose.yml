@@ -128,7 +128,8 @@ services:
     environment:
       OTEL_SERVICE_NAME: calculator-frontend
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
-      BACKEND_SOAP_URL: "http://backend:8001/ws/calculator"
+      # Interner gRPC-Port des Backends (kein Host-Port).
+      BACKEND_GRPC_URL: "http://backend:50051"
       # Zugangsdaten nur zur Laufzeit aus der beim Start geladenen Umgebung
       # (config/local-secrets.conf); keine Klartext-Datei im Repo.
       # Die Anwendung verbindet mit der lesenden Rolle (M2), nicht mit dem
