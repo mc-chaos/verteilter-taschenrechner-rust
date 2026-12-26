@@ -79,6 +79,40 @@ dem `step-ca`-Container. Die M11-Abnahme (`TASK-33.9`) umfasst
 - Ohne Session antworten API und OTLP-Pfade mit `401`; nur
   `/healthz` und `/api/health` bleiben offen.
 
+### Robot-Framework-Akzeptanztests
+
+Die Suite unter `tests/robot/` prüft die Authentifizierung gegen den
+vollständigen Compose-Stack. Sie umfasst fünf Browser-Tests: Login über die
+Rauthy-Seite, Zugriff ohne Anmeldung, Logout, Anmeldung als anderer Nutzer
+und getrennte Historien. Der Test für anonyme Zugriffe prüft außerdem
+`401` mit Bearer-Challenge für `/api/history`, `/api/calculate` und
+`/otel/v1/traces`, `/otel/v1/metrics` sowie `/otel/v1/logs`; `/healthz`
+und `/api/health` müssen ohne Session offen bleiben.
+
+Der Runner baut den Stack für einen frischen Lauf auf und ab:
+
+```bash
+bash scripts/run-robot.sh
+```
+
+Er verwendet `stack-up.sh --bootstrap`, installiert die gepinnten
+Robot-Abhängigkeiten in `tmp/robot-venv` und den Browser in
+`tmp/robot-browsers`. `--keep-up` lässt Stack und Volumes nach dem Lauf
+stehen. Die Zugangsdaten für `user1` und `user2` werden aus der gemeinsamen
+`config/local-secrets.conf` gelesen. Fehlen sie, bricht der Lauf ab; Tests
+werden nicht still übersprungen. Der Runner setzt die HTTPS-Basis-URL aus
+`WEBUI_PORT` (Standard `8140`) und holt die Root-CA von `step-ca`.
+RequestsLibrary prüft damit die API-TLS-Verbindung; der Browserkontext
+ignoriert TLS-Fehler wie die Playwright-E2E-Konfiguration.
+
+Lokal benötigt der Lauf Rootless Podman, `podman-compose`, Python mit
+`venv` und Node.js ab Version 18. In GitHub Actions läuft er im separaten
+Job `robot-auth` mit 60 Minuten Timeout; dieser installiert
+`podman-compose==1.6.0` in einem virtuellen Environment und startet
+`scripts/run-robot.sh`. Die Suite ergänzt die Rust-Tests und die
+Playwright-E2E-Tests, ersetzt sie aber nicht. Playwright-E2E läuft
+bewusst nicht in CI.
+
 ### Shell-Tests
 
 Bats-Tests decken Doctor- und Hook-Verhalten ab. Der konkrete Rust-Testdateiname

@@ -116,10 +116,11 @@ beziehungsweise — als `admin` — fremden Einträge.
   `webui`-Entrypoint stellt das TLS-Leaf-Zertifikat (SANs
   `localhost` und `webui`) aus der `step-ca`
   aus und erneuert es laufend (CA-Root liegt im `nginx_certs`-Volume,
-  der CA-Schlüssel nie im Repository). Rollen, Nutzer und
-  OIDC-Clients legt danach getrennt
-  `scripts/rauthy-bootstrap.sh` idempotent an; es muss dort laufen,
-  wo die interne Rauthy-URL auflösbar ist. Details:
+  der CA-Schlüssel nie im Repository). Mit `--bootstrap` führt
+  `stack-up.sh` nach der Rauthy-Bereitschaft `rauthy-bootstrap.sh`
+  über Compose aus und legt Rollen, Nutzer und OIDC-Clients idempotent
+  an. Ohne diese Option bleibt der Bootstrap ein separater Schritt;
+  Details:
   [docs/adr-0002-auth-idp-tls.md](docs/adr-0002-auth-idp-tls.md) und
   [docs/fine-concept-auth.md](docs/fine-concept-auth.md).
 
@@ -135,13 +136,13 @@ scripts/cargo.sh test --workspace
 | Pfad | Inhalt |
 |---|---|
 | `crates/calc-core/` | Dezimaldomäne, Validierung, SOAP-Protokoll und OTel-Helfer |
-| `services/backend/` | SOAP- und gRPC-Server, Worker, Datenbank- und Redis-Zugriff (Containerfile) |
+| `services/backend/` | SOAP/gRPC, Worker, Datenbank/Redis; Builder mit `protoc` |
 | `services/frontend/` | REST, gRPC-Client, Verlauf und OTLP-Gateway (Containerfile mit `protoc` im Builder) |
 | `proto/calculator.proto` | Protobuf-Vertrag des Backend-gRPC-Dienstes |
 | `services/webui/` | Statische WebUI mit Nginx, TLS auf `8140` |
 | `services/db/` | PostgreSQL 16.6, `pg_otel`, Init, Rollen, Migrationen |
 | `services/otel/` | OpenTelemetry-Collector-Konfiguration mit versioniertem Runtime-Overlay (`${env:…}`-Platzhalter) |
-| `tests/` | Eigenständiges Test-Workspace; Testdateien gehören dem Prover |
+| `tests/` | Rust-Integrationstests, Playwright-E2E, Robot-Auth und Bats |
 | `docs/` | Spezifikation, Architektur, Tests, Governance und weitere Themen |
 | `worktrees/` | Lokale Task-Worktrees, nicht versioniert |
 | `AGENTS.md` | Verbindliche Regeln für Agenten und Mitwirkende |
@@ -149,6 +150,28 @@ scripts/cargo.sh test --workspace
 
 Die Details zur Workspace-Aufteilung stehen in
 [docs/SPECS.md](docs/SPECS.md#11-rust-stack).
+
+## Tests
+
+Die Testebenen und ihre Zuständigkeiten sind in
+[docs/testing.md](docs/testing.md) beschrieben. Die Robot-Framework-
+Akzeptanzsuite prüft den Authentifizierungsablauf gegen den Compose-Stack.
+Lokal startet sie mit:
+
+```bash
+bash scripts/run-robot.sh
+```
+
+Der Runner räumt den Stack samt Volumes auf, startet ihn mit
+`stack-up.sh --bootstrap`, führt `tests/robot/` aus und baut ihn danach
+wieder ab. `--keep-up` lässt Stack und Volumes für die Fehlersuche stehen.
+Benötigt werden Rootless Podman, `podman-compose`, Python mit `venv` und
+Node.js ab Version 18. Die vier Zugangsdaten für `user1` und `user2` kommen
+aus `config/local-secrets.conf`; fehlende Werte führen zum Fehlschlag statt
+zu einem übersprungenen Test.
+
+GitHub CI führt diese Auth-Suite im separaten Job `robot-auth` aus.
+Die Playwright-E2E-Suite bleibt davon getrennt und läuft nicht in CI.
 
 ## Dokumentation
 
@@ -191,7 +214,7 @@ die betroffenen `docs/*.md` auf den Stand. Verbindliche Einzelheiten stehen
 in [AGENTS.md](AGENTS.md) und [docs/workflow.md](docs/workflow.md).
 
 Der GitHub-Workflow spiegelt die Pflichtprüfungen
-vor dem Merge. Zusätzlich enthält nur sein `lint`-Job
+vor dem Merge. Zusätzlich enthält sein `lint`-Job
 Markdown-Lint (gegen die im Skript gesetzte
 Baseline von 0 Befunden; Ist-Befund 0) und die Prüfung
 relativer Links. Diese beiden Zusatzprüfungen stehen
@@ -201,6 +224,8 @@ ausführbar. Details stehen in
 [docs/quality.md](docs/quality.md#github-ci); der
 Workflow läuft auf GitHub bei Push und Pull Request
 (Remote `upstream`) und ersetzt die lokalen Gates nicht.
+Zusätzlich läuft dort die Robot-Auth-Abnahme; Playwright-E2E
+ist bewusst nicht Teil des Workflows.
 
 ## Versionierung
 

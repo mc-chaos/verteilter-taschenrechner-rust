@@ -327,22 +327,21 @@ verifizieren.
 
 ### 4.4 Idempotentes Bootstrap ueber die Admin-API
 
-- Das reproduzierbare Seeding legt Nutzer, Rollen und
-  Clients ueber die Rauthy-Admin-API an (Risiko in
-  ADR-002; `design-auth.md` Abschnitt 12).
-- **Vorschlag:** ein Bootstrap-Schritt (Skript oder
-  einmaliger Dienst, Name **offen**) prueft je Objekt,
-  ob es existiert, und legt nur Fehlendes an; vorhandene
-  Objekte werden nicht doppelt angelegt und nicht
-  stillschweigend mit geaenderten Werten ueberschrieben.
+- `scripts/rauthy-bootstrap.sh` implementiert das idempotente
+  Seeding ueber Rauthys Admin-API. Es legt die Rollen `admin` und
+  `user`, die Nutzer `admin`, `user1` und `user2` sowie die OIDC-Clients
+  Browser/BFF, Backend, Operator und Collector an.
+- Rollen und Nutzer werden vor dem Anlegen per GET erkannt. OIDC-Clients
+  werden per PUT auf die konfigurierte Form gebracht; Passwoerter werden
+  idempotent gesetzt.
+- `scripts/stack-up.sh --bootstrap` fuehrt das Skript nach der
+  Rauthy-Bereitschaft ueber Compose aus. Ohne diese Option bleibt der
+  Bootstrap ein separater Schritt; der normale Stack-Start aendert sich
+  dadurch nicht.
 - Zugangsdaten des Bootstrap-Admins und die
   Client-Secrets kommen ausschliesslich aus
   `config/local-secrets.conf` (Abschnitt 3.2); im
   Repository stehen nur Platzhalter.
-- Die exakten Admin-API-Endpunkte, das Format der
-  Antworten und die Behandlung bereits vorhandener
-  Objekte sind gegen Rauthy `0.38.3` zu pruefen
-  (**offen**, Abschnitt 13).
 
 ## 5. `step-ca`
 

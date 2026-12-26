@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the Robot Framework auth acceptance suite in `tests/robot/`, its
+  `scripts/run-robot.sh` runner, and the independent `robot-auth` CI job.
+  The suite checks IdP login and logout, user separation, unauthenticated
+  API/OTLP responses, and the open health endpoints. `stack-up.sh
+  --bootstrap` prepares Rauthy roles, users, and OIDC clients for a fresh
+  database; the default startup behavior is unchanged.
 - Replaced the frontend's SOAP backend client with the gRPC client for
   `calculator.v1.CalculatorService`. The frontend builder image now installs
   `protobuf-compiler` (`protoc`) for tonic/prost code generation. The client
@@ -319,6 +325,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Added `protobuf-compiler` to the backend builder image for `protoc` during
+  tonic/prost code generation. Made `stack-down.sh` read shared secrets from
+  the main checkout and provide neutral Compose placeholders, so teardown
+  works from a worktree without its own secrets file.
 - Acht CodeQL-Alerts behoben (`TASK-33.17`): Der
   Berechnungs-Body von `POST /api/calculate` wird
   typisiert deserialisiert, wobei die Semantik
