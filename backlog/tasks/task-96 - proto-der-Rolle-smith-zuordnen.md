@@ -4,9 +4,9 @@ title: proto/ der Rolle smith zuordnen
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:26:27Z'
-updated_date: '2026-12-26T03:34:58Z'
+updated_date: '2026-12-26T03:35:50Z'
 field_updated_at:
-  content: '2026-12-26T03:34:58.032Z'
+  content: '2026-12-26T03:35:50.537Z'
 labels: []
 dependencies: []
 priority: high
@@ -77,6 +77,21 @@ Kosmetischer Hinweis (kein Fix nötig)
 `docs/plan.md` Zeile 70 ist als „Kurzform“ deklariert und lässt `src/` aus — vorbestehend, keine TASK-96-Regression, keine Sicherheitsrelevanz.
 
 Kein Sicherheitsrisiko erkennbar: Die Freigabe ist exakt auf das Verzeichnis `proto/` (nicht `proto.md`/`protobuf/`) begrenzt, andere Rollen bleiben gesperrt, und der Hook setzt die Grenze dicht durch.
+
+---
+
+author: chronicler
+created: 2026-12-26T03:35:50Z
+
+---
+
+Doku-Votum: PASS — Die Schreibhoheit fuer `proto/` ist in den Rollentabellen konsistent dokumentiert. TASK-96 ist im Changelog angemessen erfasst; keine Doku-Aenderungen noetig.
+
+- Technische Angaben mit Quellen abgeglichen: AGENTS.md, docs/workflow.md, docs/plan.md, Hook und Plugin-Konfiguration stimmen ueberein.
+- Markdown-Struktur und Formatierung manuell geprueft.
+- Interne Links und Referenzen teilweise geprueft (relevante Links/Anker manuell); weitere Doku mit eigener Rollen-/Verzeichnisliste, die proto/ braucht, nicht gefunden.
+- Changelog-Eintrag vorhanden; keine Widersprueche zu Hook oder Plugin-Konfiguration.
+- Kein Shell-/Backlog-CLI verfuegbar; daher kein Kommentar direkt hinterlegt.
 
 ---
 <!-- COMMENTS:END -->
