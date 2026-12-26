@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Linting: shellcheck tests/unit/orchestrator_permissions.bats
 # Testing: bats tests/unit/orchestrator_permissions.bats
-# Frameworks: bats, git, bash, awk, grep
+# Frameworks: bats, git, bash, awk, grep, python3
 #
 # TASK-95: Der Orchestrator darf backlog, scripts/backlog.sh und git log
 # nutzen. Geprueft wird das Verhalten an der Schnittstelle:
@@ -13,7 +13,14 @@
 #      (backlog, npx und node protokollieren cwd und Argumente); es laeuft
 #      keine echte Backlog-CLI.
 #   3. opencode.jsonc erlaubt dem Orchestrator in bash und shell die Muster
-#      fuer backlog, backlog.sh und git log; "*" bleibt deny.
+#      fuer backlog, backlog.sh und git log; "*" bleibt deny, das breite
+#      Muster "*git *" ist entfernt und "*codemap.mjs*" bleibt erhalten.
+#   4. Die Plugin-Config .opencode/oh-my-opencode-slim.json setzt dieselbe
+#      Schranke: agents.orchestrator.permission erlaubt in bash und shell
+#      "*backlog *", "*backlog.sh*" und "*git log*", "*" bleibt deny,
+#      "*git *" fehlt und "*codemap.mjs*" bleibt erhalten;
+#      edit/write/apply_patch erlauben kein backlog (Gegenprobe).
+#      Die Datei ist reines JSON und wird mit python3/json gelesen.
 # Jeder Wrapper-Fall laeuft in einem eigenen Fixture-Repository unter tmp/.
 
 setup() {
@@ -121,6 +128,77 @@ assert_pattern() {
     || { echo "FEHLGESCHLAGEN: Muster '$2' fehlt im Block:" >&3; printf '%s\n' "$1" >&3; return 1; }
 }
 
+# assert_no_pattern <block> <muster-regex>: Muster darf NICHT im Block stehen
+# (kein Rueckfall auf breite Git-Muster). Der Block muss vorher auf
+# Nicht-Leere geprueft sein, sonst waere die Assertion vacuous.
+assert_no_pattern() {
+  if printf '%s\n' "$1" | grep -Eq -- "$2"; then
+    echo "FEHLGESCHLAGEN: Muster '$2' darf nicht im Block stehen:" >&3
+    printf '%s\n' "$1" >&3
+    return 1
+  fi
+}
+
+# plugin_value <block> <muster>: gibt den Wert eines Musters aus
+# agents.orchestrator.permission.<block> der Plugin-Config aus. Reines JSON,
+# daher python3/json statt Textmustern. Exit 4: Muster fehlt; Exit 3: Block
+# ist keine Muster-Map; fehlende Datei/JSON-Fehler scheitern laut.
+plugin_value() {
+  python3 - "$ROOT/.opencode/oh-my-opencode-slim.json" "$1" "$2" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    cfg = json.load(fh)
+block = cfg["agents"]["orchestrator"]["permission"][sys.argv[2]]
+if not isinstance(block, dict):
+    sys.exit(3)
+if sys.argv[3] not in block:
+    sys.exit(4)
+print(block[sys.argv[3]])
+PY
+}
+
+# assert_plugin_pattern <block> <muster> <wert>: Muster muss mit diesem Wert
+# in der Plugin-Config stehen.
+assert_plugin_pattern() {
+  run plugin_value "$1" "$2"
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: Muster '$2' fehlt in agents.orchestrator.permission.$1 der Plugin-Config (exit $status)." >&3; return 1; }
+  [ "$output" = "$3" ] \
+    || { echo "FEHLER: '$2' in $1 ist '$output' statt '$3'." >&3; return 1; }
+}
+
+# assert_plugin_absent <block> <muster>: Muster darf in der Plugin-Config
+# NICHT stehen. plugin_value meldet fehlendes Muster mit Exit 4; jeder andere
+# Status (Muster vorhanden, Block kaputt, Datei fehlt) scheitert laut.
+assert_plugin_absent() {
+  run plugin_value "$1" "$2"
+  [ "$status" -eq 4 ] \
+    || { echo "FEHLER: Muster '$2' darf nicht in agents.orchestrator.permission.$1 stehen (exit $status, Wert: '$output')." >&3; return 1; }
+}
+
+# plugin_backlog_locked <block>: edit/write/apply_patch duerfen backlog nicht
+# erlauben. "*" muss deny bleiben (sonst erlaubt der Default auch backlog),
+# und kein allow-Muster darf backlog abdecken ("backlog" im Muster oder
+# ein pauschales "**"). Ein skalares "deny" ist ebenfalls gesperrt.
+plugin_backlog_locked() {
+  python3 - "$ROOT/.opencode/oh-my-opencode-slim.json" "$1" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    cfg = json.load(fh)
+block = cfg["agents"]["orchestrator"]["permission"][sys.argv[2]]
+if isinstance(block, str):
+    sys.exit(0 if block == "deny" else 1)
+if block.get("*") != "deny":
+    print("Wildcard '*' ist nicht deny")
+    sys.exit(1)
+bad = [k for k, v in block.items()
+       if v == "allow" and ("backlog" in k or k == "**")]
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+PY
+}
+
 @test "TASK-95: scripts/backlog.sh existiert und ist ausfuehrbar" {
   [ -f "$SCRIPT" ] || { echo "FEHLER: scripts/backlog.sh fehlt." >&3; return 1; }
   [ -x "$SCRIPT" ] || { echo "FEHLER: scripts/backlog.sh ist nicht ausfuehrbar." >&3; return 1; }
@@ -176,6 +254,8 @@ assert_pattern() {
   assert_pattern "$block" '"backlog \*"[[:space:]]*:[[:space:]]*"allow"'
   assert_pattern "$block" '"\*backlog\.sh\*"[[:space:]]*:[[:space:]]*"allow"'
   assert_pattern "$block" '"git log\*"[[:space:]]*:[[:space:]]*"allow"'
+  assert_pattern "$block" '"\*codemap\.mjs\*"[[:space:]]*:[[:space:]]*"allow"'
+  assert_no_pattern "$block" '"\*git \*"[[:space:]]*:'
 }
 
 @test "TASK-95: opencode.jsonc shell-Block erlaubt backlog, backlog.sh und git log; * bleibt deny" {
@@ -186,4 +266,33 @@ assert_pattern() {
   assert_pattern "$block" '"backlog \*"[[:space:]]*:[[:space:]]*"allow"'
   assert_pattern "$block" '"\*backlog\.sh\*"[[:space:]]*:[[:space:]]*"allow"'
   assert_pattern "$block" '"git log\*"[[:space:]]*:[[:space:]]*"allow"'
+  assert_pattern "$block" '"\*codemap\.mjs\*"[[:space:]]*:[[:space:]]*"allow"'
+  assert_no_pattern "$block" '"\*git \*"[[:space:]]*:'
+}
+
+@test "TASK-95: Plugin-Config bash erlaubt *backlog *, *backlog.sh* und *git log*; * bleibt deny" {
+  assert_plugin_pattern bash "*" "deny"
+  assert_plugin_pattern bash "*backlog *" "allow"
+  assert_plugin_pattern bash "*backlog.sh*" "allow"
+  assert_plugin_pattern bash "*git log*" "allow"
+  assert_plugin_pattern bash "*codemap.mjs*" "allow"
+  assert_plugin_absent bash "*git *"
+}
+
+@test "TASK-95: Plugin-Config shell erlaubt *backlog *, *backlog.sh* und *git log*; * bleibt deny" {
+  assert_plugin_pattern shell "*" "deny"
+  assert_plugin_pattern shell "*backlog *" "allow"
+  assert_plugin_pattern shell "*backlog.sh*" "allow"
+  assert_plugin_pattern shell "*git log*" "allow"
+  assert_plugin_pattern shell "*codemap.mjs*" "allow"
+  assert_plugin_absent shell "*git *"
+}
+
+@test "TASK-95: Plugin-Config edit/write/apply_patch erlauben kein backlog" {
+  local tool
+  for tool in edit write apply_patch; do
+    run plugin_backlog_locked "$tool"
+    [ "$status" -eq 0 ] \
+      || { echo "FEHLER: $tool erlaubt backlog in der Plugin-Config: $output" >&3; return 1; }
+  done
 }
