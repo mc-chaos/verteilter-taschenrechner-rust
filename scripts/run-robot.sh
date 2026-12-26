@@ -20,6 +20,10 @@
 # nach dem Lauf wird er inklusive Volumes abgeraeumt (EXIT-Trap). Mit
 # --keep-up bleibt er nach dem Lauf stehen (z. B. zur Fehlersuche).
 #
+# Der Stack-Aufbau laeuft mit stack-up.sh --bootstrap: Auf einer frischen
+# Datenbank (CI) legt erst der Rauthy-Bootstrap Rollen, Nutzer und OIDC-Clients
+# an; die Robot-Suite seedet nicht mehr selbst.
+#
 # Parallele Laeufe aus mehreren Worktrees teilen sich Projektname und das
 # Volume calc_pgdata; ein flock auf derselben Sperrdatei wie run-e2e.sh
 # (tmp/run-e2e.lock) serialisiert sie. Python-Venv und Browser liegen
@@ -185,16 +189,17 @@ printf 'Raeume alten Stack ab (Projekt %s) ...\n' "${PROJECT_NAME}"
 
 # Stack aufbauen: lokale Konfiguration nur erzeugen, wenn sie fehlt. Ohne
 # Port kann stack-up.sh keine Konfiguration erzeugen; der dokumentierte
-# Stack-Standard ist 8140. stack-up.sh fuehrt Rauthy-Bootstrap, Nutzer und
-# Clients selbst aus und wartet auf /api/health.
+# Stack-Standard ist 8140. --bootstrap laesst stack-up.sh nach dem Rauthy-Start
+# scripts/rauthy-bootstrap.sh --via-compose ausfuehren (Rollen, Nutzer,
+# OIDC-Clients), damit auch eine frische Datenbank ohne ADMIN_SUB funktioniert.
 if [[ -f "${SECRETS_FILE}" ]]; then
-  "${GIT_ROOT}/scripts/stack-up.sh"
+  "${GIT_ROOT}/scripts/stack-up.sh" --bootstrap
 else
   if [[ -z "${WEBUI_PORT:-}" ]]; then
     WEBUI_PORT=8140
     export WEBUI_PORT
   fi
-  "${GIT_ROOT}/scripts/stack-up.sh" --init-local-secrets
+  "${GIT_ROOT}/scripts/stack-up.sh" --init-local-secrets --bootstrap
 fi
 
 # Nach stack-up: Es kann fehlende Werte (z. B. Testnutzer-Passwoerter)

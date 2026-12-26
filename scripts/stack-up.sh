@@ -8,6 +8,12 @@
 # zufaellige lokale Passwoerter unter config/local-secrets.conf (chmod 600)
 # erzeugt. Anschliessend wird bis zu 90 Sekunden auf /api/health ueber HTTPS
 # (mit der step-ca-Root) gewartet.
+#
+# Mit --bootstrap wird nach dem Rauthy-Start zusaetzlich
+# scripts/rauthy-bootstrap.sh --via-compose ausgefuehrt (Rollen, Nutzer,
+# OIDC-Clients). Eine frische Datenbank (CI mit --init-local-secrets, ohne
+# ADMIN_SUB in der Secrets-Datei) hat diese Objekte noch nicht; der Bootstrap
+# muss deshalb vor der Admin-Sub-Ermittlung und vor den Migrationen laufen.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -57,13 +63,16 @@ else
 fi
 
 init_secrets=false
+bootstrap=false
 health_timeout="${HEALTH_TIMEOUT_DEFAULT}"
 
 usage() {
   cat <<'USAGE'
-Verwendung: scripts/stack-up.sh [--init-local-secrets] [--timeout SEKUNDEN]
+Verwendung: scripts/stack-up.sh [--init-local-secrets] [--bootstrap] [--timeout SEKUNDEN]
 
   --init-local-secrets  Erzeugt fehlende lokale Secrets mit Zufallswerten.
+  --bootstrap           Fuehrt nach dem Rauthy-Start scripts/rauthy-bootstrap.sh
+                        --via-compose aus (Rollen, Nutzer, OIDC-Clients).
   --timeout SEKUNDEN    Wartezeit auf /api/health (Standard: 90).
 USAGE
 }
@@ -72,6 +81,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --init-local-secrets)
       init_secrets=true
+      ;;
+    --bootstrap)
+      bootstrap=true
       ;;
     --timeout)
       if [[ $# -lt 2 ]]; then
@@ -963,6 +975,23 @@ if [[ "${rauthy_ready}" != true ]]; then
     "${DB_READY_TIMEOUT}" >&2
   podman-compose "${compose_args[@]}" logs --tail=60 rauthy >&2 || true
   exit 1
+fi
+
+# Optionaler Rauthy-Bootstrap (--bootstrap): Eine frische Datenbank (CI mit
+# --init-local-secrets) hat noch keine Rollen, Nutzer und OIDC-Clients. Der
+# Bootstrap muss vor der Admin-Sub-Ermittlung laufen, weil app.admin_sub aus
+# dem Admin-Nutzer gelesen wird, und vor migrate, damit Clients/Nutzer vor den
+# Migrationen existieren. `--via-compose` laeuft im auth_net, weil
+# RAUTHY_INTERNAL_URL vom Host aus nicht aufloesbar ist.
+if [[ "${bootstrap}" == true ]]; then
+  printf 'Fuehre Rauthy-Bootstrap aus (Rollen, Nutzer, OIDC-Clients) ...\n'
+  bootstrap_rc=0
+  "${GIT_ROOT}/scripts/rauthy-bootstrap.sh" --via-compose || bootstrap_rc=$?
+  if ((bootstrap_rc != 0)); then
+    printf 'FEHLER: Rauthy-Bootstrap ist fehlgeschlagen (Exit %s).\n' \
+      "${bootstrap_rc}" >&2
+    exit 1
+  fi
 fi
 
 # Phase 2c: Admin-Sub fuer V2. Liegt ein Admin-API-Key vor, wird der Sub des
