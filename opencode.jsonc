@@ -66,8 +66,9 @@
   // }
 
   // Der Orchestrator darf laut Mensch-Direktive (2026-12-26, TASK-95)
-  // `backlog`, `scripts/backlog.sh` und `git log` ausführen; `*` bleibt
-  // deny. Schreibhoheit hat er nur auf `AGENTS.md`, die Codemap-Dateien und
+  // `backlog`, `scripts/backlog.sh` und `git log` ausführen; zusätzlich
+  // bleibt der Codemap-Befehl (`*codemap.mjs*`) erlaubt. `*` bleibt deny.
+  // Schreibhoheit hat er nur auf `AGENTS.md`, die Codemap-Dateien und
   // zusätzlich `backlog/**`. Die Schreibhoheit der Rollen setzt der
   // Rollen-Hook durch, nicht diese Schranke. Ohne diesen Block fällt das
   // Projekt auf die Grundregel des Plugins zurück, die jede nicht
