@@ -225,7 +225,13 @@ rm -f "${ca_file}"
   set -a
   # shellcheck source=/dev/null
   source "${SECRETS_FILE}"
-  set +a
+  # BOOTSTRAP_API_KEY/_SECRET leitet stack-up.sh zur Laufzeit aus
+  # RAUTHY_BOOTSTRAP_API_KEY ab und stehen nicht in der Secrets-Datei. Der
+  # `exec`-Aufruf braucht sie nicht; neutrale Platzhalter genuegen, damit
+  # podman-compose die Compose-Datei strikt interpolieren kann (wie die
+  # Platzhalter in stack-down.sh).
+  export BOOTSTRAP_API_KEY=exec-placeholder
+  export BOOTSTRAP_API_KEY_SECRET=exec-placeholder
   podman-compose "${compose_args[@]}" exec -T step-ca \
     cat /home/step/certs/root_ca.crt
 ) >"${ca_file}" 2>/dev/null || true
