@@ -204,6 +204,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Added the project label `Rust` to the WebUI masthead (`TASK-90`).
 - Documented the decision to replace the internal SOAP contract with gRPC in
   [ADR-0003](docs/adr-0003-grpc-backend.md) (`TASK-86`); implementation
   follows in `TASK-87` and `TASK-88`.
