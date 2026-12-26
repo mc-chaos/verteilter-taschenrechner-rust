@@ -1,12 +1,13 @@
 ---
 id: TASK-96
 title: proto/ der Rolle smith zuordnen
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-26T03:26:27Z'
-updated_date: '2026-12-26T03:35:50Z'
+updated_date: '2026-12-26T03:37:24Z'
 field_updated_at:
-  content: '2026-12-26T03:35:50.537Z'
+  content: '2026-12-26T03:36:53.728Z'
+  status: '2026-12-26T03:37:24.078Z'
 labels: []
 dependencies: []
 priority: high
@@ -15,6 +16,11 @@ ordinal: 217000
 workflow_history:
   - at: '2026-12-26T03:26:27Z'
     status: To Do
+  - at: '2026-12-26T03:36:53Z'
+    checked: {ac: [1, 2, 3, 4, 5]}
+  - at: '2026-12-26T03:37:24Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description
@@ -25,11 +31,11 @@ Der gRPC-Protobuf-Vertrag liegt laut docs/SPECS.md Abschnitt 4 und docs/adr-0003
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Rollen-Hook 060-role-write-scope erlaubt der Rolle smith Pfade unter proto/ (nur mit Slash); andere Rollen unveraendert
-- [ ] #2 Host-Permissions (.opencode/oh-my-opencode-slim.json) erlauben smith edit und write unter proto/** und worktrees/**/proto/**; uebrige Pfade unveraendert
-- [ ] #3 AGENTS.md und docs/workflow.md Abschnitt 7 fuehren proto/ bei der Rolle smith
-- [ ] #4 Tests (bats) decken die neuen Rechte und Gegenproben ab
-- [ ] #5 Alle verbindlichen lokalen Pruefungen sind gruen
+- [x] #1 Rollen-Hook 060-role-write-scope erlaubt der Rolle smith Pfade unter proto/ (nur mit Slash); andere Rollen unveraendert
+- [x] #2 Host-Permissions (.opencode/oh-my-opencode-slim.json) erlauben smith edit und write unter proto/** und worktrees/**/proto/**; uebrige Pfade unveraendert
+- [x] #3 AGENTS.md und docs/workflow.md Abschnitt 7 fuehren proto/ bei der Rolle smith
+- [x] #4 Tests (bats) decken die neuen Rechte und Gegenproben ab
+- [x] #5 Alle verbindlichen lokalen Pruefungen sind gruen
 <!-- AC:END -->
 
 ## Comments
@@ -92,6 +98,28 @@ Doku-Votum: PASS — Die Schreibhoheit fuer `proto/` ist in den Rollentabellen k
 - Interne Links und Referenzen teilweise geprueft (relevante Links/Anker manuell); weitere Doku mit eigener Rollen-/Verzeichnisliste, die proto/ braucht, nicht gefunden.
 - Changelog-Eintrag vorhanden; keine Widersprueche zu Hook oder Plugin-Konfiguration.
 - Kein Shell-/Backlog-CLI verfuegbar; daher kein Kommentar direkt hinterlegt.
+
+---
+
+author: judge
+created: 2026-12-26T03:36:53Z
+
+---
+
+Votum: pass
+
+Judge-Gate (Skill judge) fuer TASK-96, Worktree M13/task-96-proto-smith-scope, HEAD 1778a3b.
+
+Pruefung je Abnahmekriterium:
+- AC #1 (Hook): PASS — .githooks/hooks/commit-msg/060-role-write-scope:93 role_paths=(src/ crates/ proto/ services/backend/ services/frontend/ services/webui/) fuehrt proto/ mit Slash nur bei smith; andere Rollen unveraendert (Zeilen 86, 90, 96, 99, 102). Praefix-Logik (Zeilen 150-155) trifft via case "$file" in "$prefix"* nur das Verzeichnis proto/, nicht proto.md oder protobuf/.
+- AC #2 (Host-Permissions): PASS — .opencode/oh-my-opencode-slim.json edit: proto/** (951), worktrees/**/proto/** (967); write: proto/** (986), worktrees/**/proto/** (1002); '*' bleibt deny (948 edit / 983 write, Block-Level 940). Kein proto ohne Slash. Uebrige Pfade unveraendert.
+- AC #3 (Regeln/Doku): PASS — AGENTS.md:149 (smith: src/, crates/, proto/, ...) und docs/workflow.md:125 fuehren proto/ bei smith. docs/plan.md:70 und CHANGELOG.md ebenfalls konsistent (Paladin-Zeile 74).
+- AC #4 (Tests): PASS — tests/unit/smith_proto_scope.bats deckt positive proto/-Faelle (120-136), Gegenproben andere Rollen (138-156), Praefix-Grenzen proto.md/protobuf/ (158-179) und Plugin-Config-Erlaubnis/Gegenproben (181-240) ab.
+- AC #5 (Pflichtchecks gruen): PASS — Validator-Votum im Task (HEAD 381adf7): 177/177 bats ok, 52 Workspace-Tests, fmt/clippy/shellcheck/yamllint/markdownlint/doctor gruen; Rollen-Schreibhoheit fuer alle 5 Commits seit Basis 6c676fe ohne Verstoesse.
+
+Offene Auflagen aus frueheren Gates: keine (Paladin PASS ohne Must-Fix, Chronicler PASS). Keine neuen TODO-Kommentare ohne Task erkennbar. Arbeitsbaum sauber (git status --porcelain leer).
+
+Keine blockierenden Befunde.
 
 ---
 <!-- COMMENTS:END -->
