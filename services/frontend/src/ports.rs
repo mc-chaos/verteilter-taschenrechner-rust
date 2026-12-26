@@ -1,8 +1,8 @@
 //! Port-Abstraktionen des Frontends (`calc_frontend::ports`).
 //!
 //! Definiert die Datenverträge und asynchronen Schnittstellen, über die die
-//! REST-Handler mit SOAP-Client, Redis-XREAD, PostgreSQL-Verlauf, Health und
-//! OTLP-Gateway kommunizieren.
+//! REST-Handler mit Backend-Client (gRPC), Redis-XREAD, PostgreSQL-Verlauf,
+//! Health und OTLP-Gateway kommunizieren.
 
 use std::fmt;
 
@@ -10,20 +10,22 @@ use async_trait::async_trait;
 use calc_core::otel::TraceParent;
 use calc_core::soap::SubmitCalculationRequest;
 
-/// SOAP-Client-Fehler: `Fault` (Client-Fault) oder `Transport`
-/// (Transport-/Envelope-/Server-Fehler).
+/// Backend-Client-Fehler: `Rejected` (Backend lehnt ab) oder `Transport`
+/// (Transport-/Server-/Deadline-Fehler).
 #[derive(Debug)]
-pub enum SoapError {
-    /// Client-Fault (vom Backend abgelehnt).
-    Fault(String),
-    /// Transport-, Envelope- oder Server-Fehler.
+pub enum BackendError {
+    /// Backend lehnt den Auftrag ab (gRPC `INVALID_ARGUMENT`).
+    Rejected(String),
+    /// Transport-, Server- oder Deadline-Fehler.
     Transport(String),
 }
 
-impl fmt::Display for SoapError {
+impl fmt::Display for BackendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SoapError::Fault(message) | SoapError::Transport(message) => f.write_str(message),
+            BackendError::Rejected(message) | BackendError::Transport(message) => {
+                f.write_str(message)
+            }
         }
     }
 }
@@ -137,15 +139,15 @@ impl HistoryOwner {
     }
 }
 
-/// Sendet Berechnungsauftraege per SOAP an das Backend.
+/// Sendet Berechnungsauftraege per gRPC an das Backend.
 #[async_trait]
-pub trait SoapClient: Send + Sync {
+pub trait BackendClient: Send + Sync {
     /// Sendet einen Auftrag; das Ergebnis kommt ausschliesslich ueber den Stream.
     async fn submit(
         &self,
         request: &SubmitCalculationRequest,
         traceparent: Option<&str>,
-    ) -> Result<(), SoapError>;
+    ) -> Result<(), BackendError>;
 
     /// Sendet einen Auftrag mit Bearer-Token an das Backend.
     ///
@@ -155,11 +157,11 @@ pub trait SoapClient: Send + Sync {
         &self,
         request: &SubmitCalculationRequest,
         traceparent: Option<&str>,
-        bearer_token: &str,
-    ) -> Result<(), SoapError> {
-        let _ = (request, traceparent, bearer_token);
-        Err(SoapError::Transport(
-            "Der SOAP-Client unterstützt keine authentifizierten Aufrufe.".to_string(),
+        bearer: &str,
+    ) -> Result<(), BackendError> {
+        let _ = (request, traceparent, bearer);
+        Err(BackendError::Transport(
+            "Der Backend-Client unterstützt keine authentifizierten Aufrufe.".to_string(),
         ))
     }
 }

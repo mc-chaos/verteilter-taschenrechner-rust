@@ -7,6 +7,7 @@
 //! Redis-Publish). Fehler werden auf die gRPC-Statuscodes aus SPECS §4
 //! abgebildet.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -110,6 +111,19 @@ pub async fn serve_grpc(
     listener: tokio::net::TcpListener,
     state: GrpcState,
 ) -> Result<(), tonic::transport::Error> {
+    serve_grpc_with_shutdown(listener, state, std::future::pending()).await
+}
+
+/// Startet den gRPC-Server (h2c, ohne TLS) und fährt graceful herunter, sobald
+/// sich das `shutdown`-Future auflöst; laufende Requests dürfen fertig werden.
+pub async fn serve_grpc_with_shutdown<F>(
+    listener: tokio::net::TcpListener,
+    state: GrpcState,
+    shutdown: F,
+) -> Result<(), tonic::transport::Error>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     let service = CalculatorServiceServer::new(CalculatorServiceInner {
         state: Arc::new(state),
     })
@@ -118,7 +132,7 @@ pub async fn serve_grpc(
 
     Server::builder()
         .add_service(service)
-        .serve_with_incoming(TcpIncoming::from(listener))
+        .serve_with_incoming_shutdown(TcpIncoming::from(listener), shutdown)
         .await
 }
 

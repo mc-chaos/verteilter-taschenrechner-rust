@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fmt;
 
-const DEFAULT_BACKEND_SOAP_URL: &str = "http://backend:8001/ws/calculator";
+const DEFAULT_BACKEND_GRPC_URL: &str = "http://backend:50051";
 const DEFAULT_REDIS_URL: &str = "redis://mq:6379";
 const DEFAULT_DATABASE_URL: &str = "postgres://db:5432/calculations";
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8000";
@@ -18,8 +18,8 @@ const DEFAULT_COLLECTOR_GRPC_ADDR: &str = "otel-collector:4317";
 
 /// Konfiguration des Frontends.
 pub struct Config {
-    /// SOAP-Endpunkt des Backends.
-    pub backend_soap_url: String,
+    /// gRPC-Endpunkt des Backends.
+    pub backend_grpc_url: String,
     /// Redis-Verbindungs-URL (Service `mq`).
     pub redis_url: String,
     /// PostgreSQL-Verbindungs-URL (Service `db`).
@@ -51,15 +51,15 @@ impl std::error::Error for ConfigError {}
 impl Config {
     /// Baut eine `Config` aus einer Schlüssel-Wert-Map.
     ///
-    /// Die Schlüssel sind die Feldnamen (`backend_soap_url`, `redis_url`,
+    /// Die Schlüssel sind die Feldnamen (`backend_grpc_url`, `redis_url`,
     /// `database_url`, `bind_addr`, `otlp_http_addr`, `otlp_grpc_addr`,
     /// `collector_grpc_addr`).
     pub fn from_map(map: &HashMap<String, String>) -> Result<Self, ConfigError> {
         Ok(Self {
-            backend_soap_url: map
-                .get("backend_soap_url")
+            backend_grpc_url: map
+                .get("backend_grpc_url")
                 .cloned()
-                .unwrap_or_else(|| DEFAULT_BACKEND_SOAP_URL.to_string()),
+                .unwrap_or_else(|| DEFAULT_BACKEND_GRPC_URL.to_string()),
             redis_url: map
                 .get("redis_url")
                 .cloned()
@@ -94,7 +94,7 @@ impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         let mut map = HashMap::new();
         for key in [
-            "backend_soap_url",
+            "backend_grpc_url",
             "redis_url",
             "database_url",
             "bind_addr",

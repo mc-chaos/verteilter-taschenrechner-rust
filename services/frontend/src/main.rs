@@ -1,6 +1,6 @@
 //! Binär des Frontends `calc-frontend`.
 //!
-//! Baut die Konfiguration, die echten Adapter (`HttpSoapClient`,
+//! Baut die Konfiguration, die echten Adapter (`GrpcBackendClient`,
 //! `RedisStreamReader`, `PostgresHistoryReader`, `HttpOtelForwarder`) und den
 //! Readiness-Prüfer auf, startet das OTLP-TCP-Relay (Port 4317), bindet den
 //! axum-Router an die konfigurierte Adresse und fährt bei
@@ -15,10 +15,10 @@ use calc_frontend::api::{router_with_auth, AppState};
 use calc_frontend::auth::{AuthConfig, AuthState, HttpOidcClient};
 use calc_frontend::config::Config;
 use calc_frontend::db_reader::PostgresHistoryReader;
+use calc_frontend::grpc_client::GrpcBackendClient;
 use calc_frontend::otel::{run_grpc_relay_with_restart, HttpOtelForwarder, OtelGateway};
 use calc_frontend::ports::HealthChecker;
 use calc_frontend::redis_reader::RedisStreamReader;
-use calc_frontend::soap_client::HttpSoapClient;
 
 #[tokio::main]
 async fn main() {
@@ -79,10 +79,10 @@ async fn main() {
         run_grpc_relay_with_restart(&relay_bind, &relay_target).await;
     });
 
-    let soap_client = match HttpSoapClient::new(config.backend_soap_url.clone()) {
+    let backend_client = match GrpcBackendClient::new(config.backend_grpc_url.clone()) {
         Ok(client) => client,
         Err(err) => {
-            eprintln!("SOAP-Client konnte nicht erstellt werden: {err}");
+            eprintln!("Backend-Client konnte nicht erstellt werden: {err}");
             std::process::exit(1);
         }
     };
@@ -125,7 +125,7 @@ async fn main() {
     };
 
     let state = AppState {
-        soap_client: Some(Arc::new(soap_client)),
+        backend_client: Some(Arc::new(backend_client)),
         result_reader: Some(Arc::new(result_reader)),
         history_reader: Some(Arc::new(history_reader)),
         health: Some(health),
