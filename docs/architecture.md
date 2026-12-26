@@ -95,7 +95,7 @@ M11 kommen `owner_sub` (autoritative Identität aus dem Token),
 Migrationen (`services/db/migrations/`), herrenlose Alt-Einträge
 wurden `admin` zugeordnet. Für die Historie gilt der Index
 `(owner_sub, created_at DESC, id DESC)`.
-Das vollständige Schema steht unter [SPECS.md](SPECS.md#postgresql-schema).
+Das vollständige Schema steht unter [SPECS.md](SPECS.md#postgresql-schema-und-retention).
 
 ## Container und Betrieb
 
