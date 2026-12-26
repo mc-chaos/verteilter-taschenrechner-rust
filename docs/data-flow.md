@@ -6,6 +6,8 @@
 Der Fluss folgt [SPECS.md](SPECS.md#5-asynchroner-ablauf-und-datenhaltung)
 und [architecture.md](architecture.md#datenfluss). Zeichnung der
 Containergrenzen: [architecture-diagrams.md](architecture-diagrams.md).
+Der gRPC-Vertrag ist beschlossen, aber noch nicht implementiert; der aktuelle
+Quellstand verwendet SOAP bis zur Umsetzung von `TASK-88`.
 
 ## Hauptfluss einer Berechnung
 
@@ -22,9 +24,9 @@ sequenceDiagram
     U->>N: POST /api/calculate (JSON)
     N->>F: Proxy /api/ mit Rate-Limit
     F->>F: Validieren, UUIDv4 vergeben
-    F->>B: SOAP SubmitCalculation
-    B->>B: Parsen, validieren, Worker einreihen
-    B-->>F: 202 Accepted
+    F->>B: gRPC SubmitCalculation
+    B->>B: Validieren, Worker einreihen
+    B-->>F: status="accepted"
     W->>W: Dezimal rechnen (calc-core)
     W->>DB: INSERT calculations
     DB-->>W: Commit bestaetigt
@@ -43,15 +45,15 @@ Ergebnis lesen, und der Verlauf ist dann bereits lesbar.
 
 ## Fehler- und Grenzfälle
 
-| Fall | Ergebnis im Ist-Zustand |
+| Fall | Ergebnis im Zielvertrag |
 |---|---|
-| Ungültige Eingabe (REST/SOAP) | Ablehnung, kein DB-Eintrag |
-| Worker-Pending voll (128) | SOAP-Server-Fault, HTTP `503` |
+| Ungültige Eingabe (REST/gRPC) | gRPC `INVALID_ARGUMENT`, Ablehnung ohne DB-Eintrag |
+| Worker-Pending voll (128) | gRPC `RESOURCE_EXHAUSTED` |
 | DB-Fehler nach Annahme | Fehler-Event im Stream, HTTP `502` |
 | Stream-Publikation schlägt fehl | Kein bestätigter Ergebnisweg |
 | Kein Stream-Eintrag in 5000 ms | HTTP `504` |
 | Redis-Lesefehler | HTTP `502` |
-| SOAP-Timeout (Connect 1 s, Read 2 s) | Fehler am Frontend |
+| gRPC-Timeout (Connect 1 s, Read 2 s) | REST `502`; SOAP-Präfix bleibt aus Kompatibilitätsgründen erhalten |
 
 Der Stream-Key ist `calc:result:<calculation_id>` mit
 `MAXLEN 1` und `EXPIRE 60`; Erfolg, DB-Fehler und
