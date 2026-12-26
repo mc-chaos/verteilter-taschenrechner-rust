@@ -9,6 +9,7 @@ Library           RequestsLibrary
 Library           OperatingSystem
 Library           Collections
 Library           String
+Library           Process
 
 *** Variables ***
 # Env-Vertrag des Runners (scripts/run-robot.sh): ROBOT_BASE_URL, ROBOT_CA_CERT
@@ -32,15 +33,30 @@ ${RECORDS_ROWS}       css=#records-body li.record-row
 
 *** Keywords ***
 Prepare Auth Suite
-    [Documentation]    Pflichtwerte pruefen, Zugangsdaten laden,
-    ...                TLS-Verifikation aufloesen, Browser und anonyme
-    ...                API-Session bereitstellen.
+    [Documentation]    Pflichtwerte pruefen, Zugangsdaten laden, IdP-Fixtures
+    ...                sicherstellen, TLS-Verifikation aufloesen, Browser und
+    ...                anonyme API-Session bereitstellen.
     Validate Required Environment
     Load Credentials From Environment
+    Seed Idp Fixtures
     Resolve Tls Verification
     Normalize Base Url
     Open Auth Browser
     Create Anonymous Api Session
+
+Seed Idp Fixtures
+    [Documentation]    Rollen, Testnutzer und OIDC-Clients idempotent ueber das
+    ...                projekteilte Skript scripts/rauthy-bootstrap.sh anlegen
+    ...                (README: separates Bootstrap nach stack-up). Der Runner
+    ...                raeumt die Volumes ab; ohne diesen Schritt antwortet der
+    ...                IdP mit "Client 'bff' does not exist" statt der Login-
+    ...                Seite. Ein Fehlschlag bricht die Suite rot ab.
+    ${root}=    Normalize Path    ${CURDIR}/../../../
+    ${result}=    Run Process    bash    scripts/rauthy-bootstrap.sh    --via-compose
+    ...    cwd=${root}    timeout=180 s
+    IF    ${result.rc} != 0
+        Fail    IdP-Bootstrap fehlgeschlagen (Exit ${result.rc}): ${result.stderr}
+    END
 
 Clean Up Auth Suite
     [Documentation]    API-Sessions und Browser schliessen.
@@ -118,8 +134,16 @@ Create Anonymous Api Session
 Idp Login Page Should Be Open
     [Documentation]    Belegt die IdP-Login-Seite ueber Authorize-URL und
     ...                sichtbares E-Mail-Feld (nicht ueber das Passwortfeld).
+    ...                Ohne E-Mail-Feld wird der Seiteninhalt genannt, damit
+    ...                eine IdP-Fehlerseite (z. B. fehlender Client) nicht als
+    ...                blosser Timeout erscheint.
     Get Url    contains    ${AUTHORIZE_PATH}
-    Wait For Elements State    ${EMAIL_INPUT}    visible    timeout=30 s
+    ${field_visible}=    Run Keyword And Return Status
+    ...    Wait For Elements State    ${EMAIL_INPUT}    visible    timeout=30 s
+    IF    not ${field_visible}
+        ${page_text}=    Get Text    body
+        Fail    Die IdP-Login-Seite zeigt kein E-Mail-Feld. Seiteninhalt: ${page_text}
+    END
 
 Login Through Idp
     [Documentation]    Meldet den Browser ueber die Rauthy-Login-Seite an und
@@ -130,7 +154,19 @@ Login Through Idp
     # Die Rauthy-Seite ist eine Svelte-App: der Login-Button wird erst nach
     # der Hydration durch ein input-Ereignis aktiv. Erneut fuellen, bis der
     # Button aktiv ist (analog expect.toPass in tests/e2e/auth-support.ts).
-    Wait Until Keyword Succeeds    20 s    1 s    Email Input Enables Login Button    ${email}
+    # Rauthy begrenzt die Anfragen pro IP; unter Last antworten die App-Chunks
+    # mit 429 und die Hydration bleibt aus. Dann hilft nur Neuladen nach einer
+    # Pause, in der das Limit-Fenster abklingt (kein stiller Skip: ohne aktiven
+    # Button scheitert der Login hart).
+    ${hydrated}=    Run Keyword And Return Status
+    ...    Wait Until Keyword Succeeds    120 s    30 s    Hydrated Login Form    ${email}
+    IF    not ${hydrated}
+        ${source}=    Get Page Source
+        Create File    ${OUTPUT_DIR}/login-stall-source.html    ${source}
+        ${console}=    Get Console Log
+        ${errors}=    Get Page Errors
+        Fail    Der Login-Button blieb dauerhaft deaktiviert (Hydration oder Rauthy-Rate-Limit). Konsole: ${console} Seitenfehler: ${errors} HTML: ${OUTPUT_DIR}/login-stall-source.html
+    END
     Click    ${LOGIN_BUTTON}
     Wait For Elements State    ${PASSWORD_INPUT}    visible    timeout=30 s
     Fill Text    ${PASSWORD_INPUT}    ${password}
@@ -143,6 +179,21 @@ Login Through Idp
     Wait For Elements State    ${CALCULATOR_FORM}    visible    timeout=30 s
     Get Url    not contains    /auth/
     Get Attribute    ${RECORDS_BODY}    aria-busy    ==    false
+
+Hydrated Login Form
+    [Documentation]    Ein Versuch, die Login-Seite hydrated zu bekommen:
+    ...                E-Mail fuellen und auf den aktiven Button warten.
+    ...                Bleibt der Button deaktiviert (z. B. weil Rauthy die
+    ...                App-Chunks mit 429 abgewiesen hat), wird die Seite neu
+    ...                geladen und erneut versucht. Der aeussere Retry laesst
+    ...                zwischen den Versuchen 30 s ohne Anfragen verstreichen.
+    [Arguments]    ${email}
+    ${ready}=    Run Keyword And Return Status
+    ...    Wait Until Keyword Succeeds    8 s    1 s    Email Input Enables Login Button    ${email}
+    IF    ${ready}    RETURN
+    Reload
+    Idp Login Page Should Be Open
+    Wait Until Keyword Succeeds    8 s    1 s    Email Input Enables Login Button    ${email}
 
 Email Input Enables Login Button
     [Documentation]    Ein Versuch der Hydration-Schleife: E-Mail fuellen und
