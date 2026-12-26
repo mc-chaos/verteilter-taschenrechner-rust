@@ -13,8 +13,9 @@ Regeln nicht.
 **Diese Regel steht vor allen anderen. Sie hat Vorrang.**
 
 Der Orchestrator — auch Projekt-Leiter genannt — schreibt **ausschließlich
-`AGENTS.md`**. Keine Quelldatei, keinen Test, kein Dokument, keine
-Konfiguration, keinen Hook, keinen Task-Inhalt, kein Votum.
+`AGENTS.md`, die Codemap-Dateien und den Backlog** (`backlog/` über die
+Backlog-CLI `backlog` oder `scripts/backlog.sh`). Keine Quelldatei, keinen
+Test, kein Dokument, keine Konfiguration, keinen Hook, kein Votum.
 
 Für jede andere Änderung gibt es einen Subagenten. Der Orchestrator
 verteilt, routet, prüft den Status und integriert. Er implementiert nicht,
@@ -58,6 +59,8 @@ Vorlagen und Werkzeuge der Umgebung liegen können.
 | Befunde zurückgeben | `subagent` mit `sessionID` an **dieselbe** Rolle |
 | `AGENTS.md` pflegen | `edit`, `write` |
 | Codemap-Dateien pflegen | `edit`, `write`, `apply_patch` auf `.slim/codemap.json`, `codemap.md`, `*/codemap.md` |
+| Backlog lesen und pflegen (Task anlegen, bearbeiten, Status setzen) | `backlog`, `scripts/backlog.sh` |
+| Historie lesen | `git log` |
 | Den Menschen fragen | — |
 
 Das ist die vollständige Liste.
@@ -71,11 +74,14 @@ Projekts und sendet es als Nachricht an das anfragende Projekt (kein
 Rundruf). Ein abgelaufener Termin hindert das Votum nicht: Es wird
 nachgereicht und als verspätet gekennzeichnet.
 
-### Der Orchestrator führt keine Befehle aus
+### Der Orchestrator führt nur freigegebene Befehle aus
 
-Der Orchestrator hat **keine Shell**. Er führt weder `git` noch `backlog`
-noch ein Prüfwerkzeug selbst aus. Jede Befehlsausführung geht an
-`fast-generic`. Dieser Agent hat `bash`, aber kein `edit` und kein `write`.
+Der Orchestrator hat **keine allgemeine Shell**. Er führt ausschließlich
+`backlog`, `scripts/backlog.sh` und `git log` selbst aus; zusätzlich ist
+der Codemap-Befehl (`*codemap.mjs*`) erlaubt. Die Freigabe für `backlog`,
+`scripts/backlog.sh` und `git log` hat der Mensch am 2026-12-26 erteilt
+(`TASK-95`). Jede andere Befehlsausführung geht an `fast-generic`. Dieser
+Agent hat `bash`, aber kein `edit` und kein `write`.
 
 Das ist **keine** Schreibschranke: Eine Shell kann mit `echo >`, `sed -i`
 oder `tee` jede Datei schreiben. Die Schranke für `fast-generic` ist deshalb
@@ -96,30 +102,33 @@ die zuständige Fachrolle verantwortlich.
 
 | Tätigkeit | Wer |
 | --- | --- |
-| Status abfragen (`backlog task list --plain`) | `fast-generic` |
+| Status abfragen (`backlog task list --plain`) | Orchestrator (`backlog`, `scripts/backlog.sh`) |
+| Tasks anlegen, bearbeiten und Status setzen | Orchestrator (`backlog`, `scripts/backlog.sh`) |
 | Branches und Worktrees anlegen und abräumen | `fast-generic` |
 | Mergen nach grünen Gates | `fast-generic` |
 | Prüfläufe (`cargo`, `bats`, Linter) | `fast-generic`, `validator` |
 | Datei schreiben | die zuständige Rolle, nie der Orchestrator |
 
-Der Orchestrator ist auf die Rückmeldung angewiesen. Er fragt nicht selbst
-nach, sondern beauftragt `fast-generic` mit einer Statusabfrage und liest
-deren Antwort. Das ist kein Mangel, sondern die Rolle: Der Orchestrator
-verteilt und routet, die Ausführung ist eine eigene Rolle.
+Für alles außerhalb der freigegebenen Befehle ist der Orchestrator auf die
+Rückmeldung angewiesen. Er beauftragt `fast-generic` mit Git-, Worktree-
+und Prüfaufgaben und liest deren Antwort. Das ist kein Mangel, sondern die
+Rolle: Der Orchestrator verteilt und routet, die Ausführung ist eine eigene
+Rolle.
 
-**Warum nicht die Shell freigeben:** Eine pauschale Freigabe würde dem
-Orchestrator erlauben, mit `echo > datei` oder `sed -i` Dateien zu
-schreiben und die `edit`/`write`-Schranke zu umgehen. Die Schranke ist nur
-dicht, wenn der Orchestrator gar keine Shell hat. Eine im Host eventuell
-freigegebene, eng begrenzte Liste lesender `git`- und `backlog`-Abfragen
-erweitert diese Regel nicht: Der Orchestrator führt trotzdem keinen Befehl
-aus, der den Projektzustand verändert.
+**Warum nur enge Freigabe:** Eine pauschale Freigabe würde dem Orchestrator
+erlauben, mit `echo > datei` oder `sed -i` Dateien zu schreiben und die
+`edit`/`write`-Schranke zu umgehen. Die Schranke ist nur dicht, wenn der
+Orchestrator keine allgemeine Shell hat. Die Freigabe erlaubt deshalb
+ausschließlich `backlog`, `scripts/backlog.sh`, `git log` und
+`*codemap.mjs*`; sie öffnet keine Schreibwege an Quellen, Tests,
+Dokumentation oder Konfiguration.
 
 ### Der Orchestrator verwaltet keine Worktrees
 
-Der Orchestrator darf nur `AGENTS.md` und die Codemap-Dateien ändern
-(`.slim/codemap.json`, `codemap.md`, `*/codemap.md`). Dafür braucht er
-keinen eigenen Worktree, und er legt auch keinen an — er kann es nicht.
+Der Orchestrator darf `AGENTS.md`, die Codemap-Dateien
+(`.slim/codemap.json`, `codemap.md`, `*/codemap.md`) und über die Backlog-CLI
+`backlog/` ändern. Für die Arbeit an `AGENTS.md` braucht er keinen eigenen
+Worktree, und er legt auch keinen an — er kann es nicht.
 
 Die Reihenfolge für eine Änderung an `AGENTS.md` ist:
 
@@ -127,14 +136,15 @@ Die Reihenfolge für eine Änderung an `AGENTS.md` ist:
 2. Der Orchestrator schreibt `AGENTS.md` **in diesem Worktree**.
 3. `fast-generic` prüft den Diff, committet und mergt mit `--no-ff`.
 
-Der Orchestrator fasst dabei kein Git an. Für jede andere Datei gilt
-unverändert: Worktree und Branch gehören zur Rolle, die die Datei schreibt.
+Der Orchestrator fasst dabei kein Git an (ausgenommen `git log`). Für jede
+andere Datei gilt unverändert: Worktree und Branch gehören zur Rolle, die
+die Datei schreibt.
 
 ### Die Rollen
 
 | Rolle | Schreibrecht | Agent |
 | --- | --- | --- |
-| `orchestrator` | `AGENTS.md`, Codemap-Dateien | `orchestrator` |
+| `orchestrator` | `AGENTS.md`, Codemap-Dateien, `backlog/` (über `backlog`/`scripts/backlog.sh`) | `orchestrator` |
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `services/backend/`, `services/frontend/`, `services/webui/`, Manifeste | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
@@ -174,12 +184,13 @@ und Branch.
 - Die Worktrees einer Welle legt `fast-generic` in **einem** Auftrag an und
     räumt sie nach dem Merge in **einem** Auftrag ab. Die Lanes selbst
     verwalten kein Git.
-- Vor dem Start einer Lane prüft der Orchestrator den Index-Zustand
-    (`git status`). Fremd gestagte Pfade werden zuerst von der zuständigen
-    Rolle committet oder entstagt, bevor eine neue Lane startet. Muss eine
-    fremde gestagte Datei (etwa `ci.yml`) vorübergehend entstagt werden, um
-    einen Commit zu ermöglichen, geschieht das strikt sequenziell und wird
-    danach wiederhergestellt; `diff` und `restore` laufen nie parallel.
+- Vor dem Start einer Lane lässt der Orchestrator den Index-Zustand
+    (`git status`) durch `fast-generic` prüfen. Fremd gestagte Pfade werden
+    zuerst von der zuständigen Rolle committet oder entstagt, bevor eine
+    neue Lane startet. Muss eine fremde gestagte Datei (etwa `ci.yml`)
+    vorübergehend entstagt werden, um einen Commit zu ermöglichen, geschieht
+    das strikt sequenziell und wird danach wiederhergestellt; `diff` und
+    `restore` laufen nie parallel.
 - Vor dem Entfernen eines Worktrees stellt `fast-generic` den Arbeitsbaum
     sauber. Nicht gestagte Änderungen an `Cargo.lock` verwirft er mit
     `git restore` im Worktree; ein Worktree wird nie mit `--force` entfernt.
@@ -194,19 +205,18 @@ und Branch.
 
 ### Was der Orchestrator nicht darf
 
-- Eine Datei schreiben, ändern oder löschen — ausgenommen `AGENTS.md`. Für
-  jede andere Datei gilt: auch nicht „nur eine Zeile", „nur zur Korrektur"
-  oder „nur damit der Gate grün wird".
+- Eine Datei schreiben, ändern oder löschen — ausgenommen `AGENTS.md`, die
+  Codemap-Dateien und `backlog/` über die Backlog-CLI. Für jede andere
+  Datei gilt: auch nicht „nur eine Zeile", „nur zur Korrektur" oder „nur
+  damit der Gate grün wird".
 - Einen Befund selbst beheben. Ein Befund geht als Nachricht an die Lane
   zurück, die die Datei geschrieben hat. Diese Lane hat den Kontext und
   behebt ihn selbst.
 - Eine Einrückung, eine Formatierung oder einen Kommentar selbst korrigieren.
 - Ein Votum, einen Nachweis oder eine Übergabe schreiben oder transkribieren.
-- Einen Task-Inhalt lesen, um ihn zu verstehen. Er liest
-  `backlog task list --plain` und routet. Die Task-Datei ist die Sache der
-  Lane.
-- Den Status eines Tasks setzen. Das tut die Lane, die die Arbeit beendet
-  hat.
+- Fachliche Task-Inhalte für eine Lane verfassen. Er legt Tasks an, pflegt
+  Status und Kommentare und liest den Backlog; die inhaltliche Arbeit bleibt
+  Sache der Lane.
 
 ### Warum das keine Empfehlung ist
 
@@ -219,18 +229,21 @@ Deshalb wird sie an drei Stellen erzwungen:
     hinzugefügte, geänderte, umbenannte oder kopierte Dateien außerhalb der
     Schreibhoheit dieser Rolle liegen. Löschungen werden nicht erfasst. Es
     gibt keinen Rückfall auf `COMMIT_EDITMSG` und keinen auf den
-    Vorgänger-Commit. Für `Role: orchestrator` sind nur `AGENTS.md` und die
-    Codemap-Dateien erlaubt (`.slim/codemap.json`, `codemap.md`,
-    `*/codemap.md`). Bei Merge-Commits bleibt der Trailer Pflicht, die
-    Pfade werden nicht geprüft.
+    Vorgänger-Commit. Für `Role: orchestrator` sind `AGENTS.md`, die
+    Codemap-Dateien (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`)
+    und `backlog/` erlaubt. Bei Merge-Commits bleibt der Trailer Pflicht,
+    die Pfade werden nicht geprüft.
 2. **Test-Gate:** Der Validator prüft, dass kein Commit eine Datei ändert,
     deren Rolle nicht die des Committers ist.
 3. **Host-Berechtigungen:** Der Orchestrator bekommt im Host `deny` auf
     alle Schreibwerkzeuge außer `edit`, `write` und `apply_patch` auf
     `AGENTS.md` und die Codemap-Dateien (`.slim/codemap.json`, `codemap.md`,
-    `*/codemap.md`), und `deny` auf jede Shell. Das ist die einzige nicht
-    umgehbare Schranke und muss in der Umgebung eingerichtet werden, nicht
-    im Projekt.
+    `*/codemap.md`), und `deny` auf jede Shell außer den Mustern `backlog *`,
+    `*backlog.sh*`, `git log*` und `*codemap.mjs*`. Der Backlog wird über die
+    Backlog-CLI gepflegt. Diese Host-Schranke ist die erste, aber umgehbar
+    (die Muster matchen den ganzen Befehlsstring, `*` überspannt auch `;`
+    und `&&`); die dichte Schranke sind Hook und Test-Gate. Sie muss in der
+    Umgebung eingerichtet werden, nicht im Projekt.
 
 ### Projekt-Übergabe bei Kontextverlust
 
@@ -244,7 +257,8 @@ Verbindlich:
   weiter, wenn er die Grenze erreicht, sondern lässt die Übergabe schreiben.
 - Die Übergabe ist eine Datei `docs/uebergabe.md` im Projekt, kein Chat-Text.
   Sie wird von der Rolle `governance` geschrieben, weil der Orchestrator
-  außer `AGENTS.md` keine Datei schreiben darf.
+  außer `AGENTS.md`, den Codemap-Dateien und dem Backlog keine Datei
+  schreiben darf.
 - Sie nennt: den Stand je Task, die naechsten Schritte, die offenen
   Entscheidungen, die bekannten Fallen und die Befehle, mit denen der
   Zustand pruefbar ist.
@@ -262,8 +276,9 @@ verteilt. Ein Epic oder Milestone gilt als abgeschlossen, wenn alle seine
 Tasks `Done` und gemergt sind. `compact` ist die Kontextverdichtung des
 Hosts (in OpenCode der Compact-Mechanismus der Sitzung) – ein
 Host-Mechanismus, keine Shell-Ausführung; er bricht die Regel „Der
-Orchestrator führt keine Befehle aus" nicht. Ist die Verdichtung im Host
-nicht verfügbar, bestellt der Orchestrator sie per Agent-Bus beim
+Orchestrator führt nur freigegebene Befehle aus" nicht. Ist die
+Verdichtung im Host nicht verfügbar, bestellt der Orchestrator sie per
+Agent-Bus beim
 Workroot (`opencode-slim-test`): eine Task-Nachricht mit Betreff
 „Bestellung: /compact", `refs.project` = eigene Projekt-ID, kurzem Grund
 und der Bitte um ein `event` (`completed` oder `failed`) auf die
@@ -294,7 +309,8 @@ Nachweis-Verzeichnis (`docs/nachweise/`) gibt es derzeit nicht; entsteht
 künftig Bedarf für lange Nachweise außerhalb eines Kommentars, wird es
 mit einem Task angelegt und aus dem Task verlinkt.
 
-Der Orchestrator liest davon nichts. Er fragt den Status ab und routet.
+Der Orchestrator liest den Backlog und fragt den Status ab; er routet und
+pflegt Tasks, transkribiert aber keine Voten.
 
 ## Rules for This Agent
 
@@ -417,8 +433,8 @@ Details: [docs/security.md](docs/security.md).
 - Qualität und Werkzeuge: [docs/quality.md](docs/quality.md).
 - Aufgabenverwaltung: [docs/task-management.md](docs/task-management.md).
 - Schreibhoheit der Rollen: [docs/workflow.md](docs/workflow.md)
-  Abschnitt 7. Der Orchestrator steht dort mit genau einem Pfad:
-  `AGENTS.md`.
+  Abschnitt 7. Der Orchestrator steht dort mit `AGENTS.md`, den
+  Codemap-Dateien und `backlog/**` (über die Backlog-CLI).
 - Ab Projektstart hat jede Änderung einen Task; jeder Branch und Worktree
   gehört genau zu einem Task.
 - **Fragen an den Menschen sind Tasks:** Jede Frage oder Entscheidung an
@@ -440,12 +456,14 @@ Details: [docs/security.md](docs/security.md).
   `chronicler` die Dokumentation auf den Stand: `CHANGELOG.md`, `README.md`
   und die betroffenen `docs/*.md`. Der Orchestrator lässt erst nach
   grünen Gates und abgeschlossener Dokumentation mergen.
-- Hat ein prüfender Agent keine Shell, führt `fast-generic` den
-  `backlog`-Aufruf für sein Votum aus und nennt das im Kommentar. Der
-  Orchestrator transkribiert kein Votum.
-- **Der Orchestrator ändert nur `AGENTS.md` und die Codemap-Dateien**
-  (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`). Für jeden anderen
-  Pfad im Repository hat er kein Schreibrecht. Details:
+- Hat ein prüfender Agent keine Shell, führen `fast-generic` oder der
+  Orchestrator (über `backlog`/`scripts/backlog.sh`) den `backlog`-Aufruf
+  für sein Votum aus und nennen das im Kommentar. Der Orchestrator
+  transkribiert kein Votum.
+- **Der Orchestrator ändert `AGENTS.md`, die Codemap-Dateien**
+  (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`) **und über die
+  Backlog-CLI `backlog/**`**. Für jeden anderen Pfad im Repository hat er
+  kein Schreibrecht. Details:
   [Abschnitt 0](#0-der-orchestrator-macht-nichts-selbst) und
   [docs/project-start.md](docs/project-start.md).
 - Werkzeuge werden **projektlokal** installiert. Globale Installationen

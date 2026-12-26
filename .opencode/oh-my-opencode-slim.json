@@ -884,7 +884,7 @@
       }
     },
     "orchestrator": {
-      "description": "Projekt-Leiter. Verteilt Aufgaben, routet Befunde, verwaltet Branches und Worktrees, merged nach gruenen Gates. Schreibt ausschliesslich AGENTS.md, sonst keine Datei.",
+      "description": "Projekt-Leiter. Verteilt Aufgaben, routet Befunde, laesst Branches und Worktrees anlegen und abraeumen, laesst nach gruenen Gates mergen; schreibt AGENTS.md, die Codemap-Dateien und ueber die Backlog-CLI backlog/; Befehle auf backlog, scripts/backlog.sh, git log und *codemap.mjs* begrenzt.",
       "permission": {
         "*": "deny",
         "read": "allow",
@@ -916,35 +916,17 @@
         },
         "bash": {
           "*": "deny",
-          "*codemap.mjs*": "allow",
-          "*git worktree*": "allow",
-          "*git merge*": "allow",
-          "*git branch*": "allow",
-          "*git status*": "allow",
-          "*git log*": "allow",
-          "*git diff*": "allow",
-          "*git show*": "allow",
-          "*git rev-parse*": "allow",
-          "*git ls-files*": "allow",
-          "*backlog task list*": "allow",
-          "*backlog task view*": "allow",
-          "*backlog milestone list*": "allow"
+          "backlog *": "allow",
+          "*backlog.sh*": "allow",
+          "git log*": "allow",
+          "*codemap.mjs*": "allow"
         },
         "shell": {
           "*": "deny",
-          "*codemap.mjs*": "allow",
-          "*git worktree*": "allow",
-          "*git merge*": "allow",
-          "*git branch*": "allow",
-          "*git status*": "allow",
-          "*git log*": "allow",
-          "*git diff*": "allow",
-          "*git show*": "allow",
-          "*git rev-parse*": "allow",
-          "*git ls-files*": "allow",
-          "*backlog task list*": "allow",
-          "*backlog task view*": "allow",
-          "*backlog milestone list*": "allow"
+          "backlog *": "allow",
+          "*backlog.sh*": "allow",
+          "git log*": "allow",
+          "*codemap.mjs*": "allow"
         }
       },
       "skills_add": [

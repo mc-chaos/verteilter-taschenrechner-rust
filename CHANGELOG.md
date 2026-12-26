@@ -282,6 +282,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signal-flow paragraph: no OTLP export of application spans/metrics),
   and §9 describes `scripts/doctor.sh` checking `scripts/cargo.sh` in
   the pinned container instead of a local Python 3.12 environment.
+- Expanded the orchestrator's permissions (`TASK-95`, human directive,
+  2026-12-26): it may create and edit backlog tasks, set their status, and use
+  `git log` for history. The role hook and test gate allow backlog writes only
+  within the orchestrator's scope; OpenCode keeps shell access deny-by-default
+  except for the patterns `backlog *`, `*backlog.sh*`, `git log*`, and
+  `*codemap.mjs*`. These host patterns are a bypassable first boundary, not the
+  write-scope enforcement. Before a lane starts, `fast-generic` checks the
+  index with `git status`. The orchestrator still does not formulate or
+  transcribe other roles' votes.
 
 ### Fixed
 

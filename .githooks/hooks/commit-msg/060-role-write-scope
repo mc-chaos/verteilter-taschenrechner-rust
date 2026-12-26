@@ -11,10 +11,11 @@
 # Vorgaenger-Commit (HEAD): dessen Rolle ist fuer den aktuellen Commit
 # irrelevant und ein Sicherheitsloch.
 #
-# `Role: orchestrator` darf `AGENTS.md` und die Codemap-Dateien schreiben
-# (`.slim/codemap.json` und `codemap.md` in beliebiger Verzeichnistiefe,
-# also auch `services/webui/codemap.md`). Vom Menschen freigegeben
-# (TASK-36).
+# `Role: orchestrator` darf `AGENTS.md`, die Codemap-Dateien und zusaetzlich
+# `backlog/` schreiben (`.slim/codemap.json` und `codemap.md` in beliebiger
+# Verzeichnistiefe, also auch `services/webui/codemap.md`). Vom Menschen
+# freigegeben (TASK-36); `backlog/` via backlog-CLI (TASK-95,
+# Mensch-Direktive 2026-12-26).
 #
 # Ohne `Role:`-Trailer wird der Commit abgelehnt, sobald das Projekt
 # `backlog/` besitzt. Davor gilt die Pre-Projekt-Ausnahme.
@@ -82,7 +83,7 @@ fi
 role_paths=()
 case "$role" in
 orchestrator)
-  role_paths=(AGENTS.md .slim/codemap.json codemap.md '**/codemap.md')
+  role_paths=(AGENTS.md .slim/codemap.json codemap.md '**/codemap.md' backlog/)
   ;;
 governance)
   # SECURITY.md wird von documenter und chronicler gepflegt (Mensch-Entscheid).
