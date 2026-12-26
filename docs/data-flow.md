@@ -6,8 +6,8 @@
 Der Fluss folgt [SPECS.md](SPECS.md#5-asynchroner-ablauf-und-datenhaltung)
 und [architecture.md](architecture.md#datenfluss). Zeichnung der
 Containergrenzen: [architecture-diagrams.md](architecture-diagrams.md).
-Der gRPC-Vertrag ist beschlossen, aber noch nicht implementiert; der aktuelle
-Quellstand verwendet SOAP bis zur Umsetzung von `TASK-88`.
+Das Diagramm zeigt den geplanten REST-zu-gRPC-Ablauf. Der Backend-gRPC-Dienst
+ist implementiert, der Frontend-Client verwendet bis `TASK-88` weiterhin SOAP.
 
 ## Hauptfluss einer Berechnung
 

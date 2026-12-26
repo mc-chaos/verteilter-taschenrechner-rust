@@ -26,6 +26,8 @@ pub enum CalcError {
     MagnitudeExceeded,
     /// Ungültiges Operatorsymbol.
     InvalidOperator,
+    /// `calculation_id` ist keine gültige UUID.
+    InvalidCalculationId,
 }
 
 impl fmt::Display for CalcError {
@@ -50,6 +52,9 @@ impl fmt::Display for CalcError {
             }
             CalcError::InvalidOperator => {
                 f.write_str("Ungültiger Operator: erlaubt sind '+', '-', '*' und '/'.")
+            }
+            CalcError::InvalidCalculationId => {
+                f.write_str("calculation_id ist keine gültige UUID.")
             }
         }
     }

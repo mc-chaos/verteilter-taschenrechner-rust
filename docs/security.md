@@ -117,15 +117,16 @@ Rauthy v0.38.3):
 
 ## Interner gRPC-Aufruf
 
-Bis zur Umstellung in `TASK-88` verwendet der Quellstand noch SOAP/XML. Dafür
-gilt weiterhin: Parser müssen `DOCTYPE` und externe Entitäten abweisen.
+Bis zur Umstellung in `TASK-88` verwendet der Frontend-Client noch SOAP/XML.
+Dafür gilt weiterhin: Parser müssen `DOCTYPE` und externe Entitäten abweisen.
 
-Der Backend-Aufruf verwendet gRPC über HTTP/2 mit h2c im isolierten
-`core_net`; der Backend-Port `50051` ist nicht an den Host gebunden. Die
-gRPC-Nachrichtengröße ist auf 64 KiB begrenzt. Das Frontend sendet einen
+Das Backend stellt gRPC über HTTP/2 mit h2c auf Port `50051` in den
+Container-Netzen bereit; der Port ist nicht an den Host gebunden. Die
+gRPC-Nachrichtengröße ist auf 64 KiB begrenzt. Der Dienst verlangt einen
 Bearer-Token aus dem Token-Exchange (`typ=at+jwt`, `aud=backend`); ein fehlender
-oder ungültiger Token ergibt `UNAUTHENTICATED`. TLS für interne Strecken ist
-eine separate offene Entscheidung.
+oder ungültiger Token ergibt `UNAUTHENTICATED`. Bis `TASK-88` ruft das Frontend
+den Dienst noch nicht auf. TLS für interne Strecken ist eine separate offene
+Entscheidung.
 
 ## Container-Härtung
 

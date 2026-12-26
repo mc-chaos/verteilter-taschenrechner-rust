@@ -11,6 +11,7 @@ pub mod adapters;
 pub mod auth;
 pub mod config;
 pub mod domain;
+pub mod grpc;
 pub mod migrate;
 pub mod ports;
 pub mod server;

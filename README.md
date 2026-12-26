@@ -2,8 +2,9 @@
 
 Praxisnahes Referenzprojekt für Spec-Driven Development, TDD und verteilte
 Multi-Agent-Arbeit. Fachlich entsteht ein containerisierter Taschenrechner für
-Nutzer mit Anmeldung (M11), REST nach außen, SOAP zwischen Frontend und Backend,
-PostgreSQL, Redis Streams und OpenTelemetry.
+Nutzer mit Anmeldung (M11), REST nach außen, PostgreSQL, Redis Streams und
+OpenTelemetry. Das Backend stellt SOAP und zusätzlich den gRPC-Vertrag bereit;
+das Frontend verwendet bis zur Umstellung in `TASK-88` weiterhin SOAP.
 
 ## Zweck
 
@@ -73,9 +74,11 @@ abarbeiten!
    scripts/doctor.sh
    ```
 
-The `calc-backend` service is implemented. It provides the SOAP 1.1 endpoint
-and WSDL, accepts calculations for asynchronous processing, stores results in
-PostgreSQL, and publishes them through Redis Streams.
+`calc-backend` stellt den SOAP-1.1-Endpunkt mit WSDL und den gRPC-Dienst
+`calculator.v1.CalculatorService` bereit. Berechnungen werden asynchron
+verarbeitet, in PostgreSQL gespeichert und über Redis Streams veröffentlicht.
+Der gRPC-Dienst lauscht standardmäßig auf Port `50051`, der nicht an den Host
+gebunden ist. Das Frontend sendet bis `TASK-88` weiterhin SOAP-Aufträge.
 
 ## Nutzung
 
@@ -125,8 +128,9 @@ scripts/cargo.sh test --workspace
 | Pfad | Inhalt |
 |---|---|
 | `crates/calc-core/` | Dezimaldomäne, Validierung, SOAP-Protokoll und OTel-Helfer |
-| `services/backend/` | SOAP-Server, Worker, Datenbank- und Redis-Zugriff (Containerfile) |
+| `services/backend/` | SOAP- und gRPC-Server, Worker, Datenbank- und Redis-Zugriff (Containerfile) |
 | `services/frontend/` | REST, SOAP-Client, Verlauf und OTLP-Gateway (Containerfile) |
+| `proto/calculator.proto` | Protobuf-Vertrag des Backend-gRPC-Dienstes |
 | `services/webui/` | Statische WebUI mit Nginx, TLS auf `8140` |
 | `services/db/` | PostgreSQL 16.6, `pg_otel`, Init, Rollen, Migrationen |
 | `services/otel/` | OpenTelemetry-Collector-Konfiguration mit versioniertem Runtime-Overlay (`${env:…}`-Platzhalter) |

@@ -10,9 +10,10 @@ in `oteltui` sichtbar sein. Traces, Metriken und Logs verwenden OpenTelemetry
 und OTLP. PostgreSQL liefert zusätzlich SQL-Traces und Logs über `pg_otel`;
 PostgreSQL- und Redis-Servermetriken werden vom Collector erfasst.
 
-Der gRPC-Vertrag ist beschlossen, aber noch nicht implementiert: Der aktuelle
-Quellstand instrumentiert den SOAP-Aufruf. Die konkrete gRPC-Instrumentierung
-ist bei der Umsetzung in `TASK-88` zu verifizieren.
+Der Backend-gRPC-Dienst ist implementiert, der Frontend-Client verwendet aber
+bis `TASK-88` weiterhin SOAP. Der beschriebene durchgängige gRPC-Trace und die
+Frontend-gRPC-Instrumentierung gehören zur Client-Umstellung und sind dann zu
+verifizieren; derzeit instrumentiert der Frontend-Aufruf den SOAP-Pfad.
 
 Collector-Endpunkte im internen `core_net`:
 

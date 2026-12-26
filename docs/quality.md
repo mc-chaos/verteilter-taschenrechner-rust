@@ -9,6 +9,9 @@ Rückverweis: [AGENTS.md](../AGENTS.md).
 
 Jeder Cargo-Aufruf erfolgt ausschließlich durch `scripts/cargo.sh` im
 Toolchain-Container; Rust wird nicht auf dem Host installiert.
+Das gepinnte Image wird aus `.tools/rust-toolchain.Containerfile` gebaut und
+enthält `protoc` aus dem Paket `protobuf-compiler`, das tonic/prost für die
+Codegenerierung des gRPC-Vertrags benötigt.
 
 ```bash
 scripts/cargo.sh fmt --all -- --check

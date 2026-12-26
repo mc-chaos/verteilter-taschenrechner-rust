@@ -28,11 +28,16 @@ pub struct ValidatedCalculation {
 impl ValidatedCalculation {
     /// Validiert einen `SubmitCalculationRequest` fachlich.
     ///
-    /// Die Operanden durchlaufen die Operandenvalidierung des Kerns, der
-    /// Operator wird geparst und eine Division durch Null wird mit der
-    /// wörtlichen Meldung aus `docs/SPECS.md` Abschnitt 2 abgelehnt. Die UUID
-    /// wurde bereits beim SOAP-Parsen geprüft und wird unverändert übernommen.
+    /// Die `calculation_id` wird als UUID geprüft (deckt auch den gRPC-Pfad
+    /// ab, der keine SOAP-Strukturprüfung durchläuft). Die Operanden
+    /// durchlaufen die Operandenvalidierung des Kerns, der Operator wird
+    /// geparst und eine Division durch Null wird mit der wörtlichen Meldung
+    /// aus `docs/SPECS.md` Abschnitt 2 abgelehnt.
     pub fn from_request(request: &SubmitCalculationRequest) -> Result<Self, CalcError> {
+        if uuid::Uuid::parse_str(&request.calculation_id).is_err() {
+            return Err(CalcError::InvalidCalculationId);
+        }
+
         let operand_a = Decimal::parse_operand(calc_core::Operand::Text(&request.operand_a))?;
         let operand_b = Decimal::parse_operand(calc_core::Operand::Text(&request.operand_b))?;
         let operator = Operator::parse(&request.operator)?;

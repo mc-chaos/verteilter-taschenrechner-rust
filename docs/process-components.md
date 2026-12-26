@@ -28,15 +28,14 @@ Redis per authentifiziertem `PING`).
 
 ## Komponenten
 
-Die Protokollangaben in der Übersicht beschreiben den beschlossenen
-Zielvertrag. Der aktuelle Quellstand verwendet bis zur Umsetzung von
-`TASK-88` weiterhin SOAP.
+Der Backend-gRPC-Dienst ist implementiert. Bis zur Umstellung des Clients in
+`TASK-88` verwendet das Frontend für Berechnungsaufträge weiterhin SOAP.
 
 | Komponente | Pfad | Verantwortung |
 |---|---|---|
 | `calc-core` | `crates/calc-core` | Dezimal, Validierung |
-| Backend | `services/backend` | gRPC-Service, Worker, DB, Stream |
-| Frontend | `services/frontend` | REST, gRPC-Client, Verlauf, OTLP |
+| Backend | `services/backend` | SOAP- und gRPC-Service, Worker, DB, Stream |
+| Frontend | `services/frontend` | REST, SOAP-Client, Verlauf, OTLP |
 | WebUI | `services/webui` | Statische Seite, Nginx-Proxy |
 | DB-Init | `services/db/01-init.sh` | Schema, `pg_otel`, Monitor-Rolle |
 | Collector | `services/otel` | OTLP-Empfang, Filter, Export |
@@ -46,8 +45,8 @@ Zielvertrag. Der aktuelle Quellstand verwendet bis zur Umsetzung von
 Im aktuellen Quellstand liegen im Frontend API (`api.rs`), SOAP-Client
 (`soap_client.rs`), Redis-Reader (`redis_reader.rs`),
 DB-Reader (`db_reader.rs`) und OTLP-Gateway (`otel.rs`,
-`telemetry.rs`) getrennt. Im Backend liegen Server
-(`server.rs`), Worker (`worker.rs`), PostgreSQL-Store und
+`telemetry.rs`) getrennt. Im Backend liegen SOAP-Server (`server.rs`),
+gRPC-Service (`grpc.rs`), Worker (`worker.rs`), PostgreSQL-Store und
 Redis-Publisher (`src/adapters/`) getrennt.
 
 ## Lebenszyklus und Betrieb
