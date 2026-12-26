@@ -185,7 +185,7 @@ export async function loginAs(page: Page, role: Role): Promise<void> {
 
 /** Origin des IdP, wie ihn der Browser sieht (nginx terminiert TLS). */
 export function idpOrigin(): string {
-  return env("E2E_IDP_URL") ?? env("E2E_BASE_URL") ?? "https://localhost:8443";
+  return env("E2E_IDP_URL") ?? env("E2E_BASE_URL") ?? "https://localhost:8140";
 }
 
 /** Issuer; endet wie in der Konfiguration auf "/". */
@@ -199,12 +199,12 @@ export function oidcIssuer(): string {
 
 // Rauthy stellt die OIDC-Endpunkte unter <Issuer>/oidc/ bereit
 // (token, authorize, logout), nicht direkt unter dem Issuer. Verifiziert
-// gegen die Discovery des laufenden IdP (Port je Umgebung, hier 8444):
-// curl -k -s https://localhost:8444/auth/v1/.well-known/openid-configuration
-//   issuer:                 https://localhost:8444/auth/v1/
-//   token_endpoint:         https://localhost:8444/auth/v1/oidc/token
-//   authorization_endpoint: https://localhost:8444/auth/v1/oidc/authorize
-//   end_session_endpoint:   https://localhost:8444/auth/v1/oidc/logout
+// gegen die Discovery des laufenden IdP (Port je Umgebung, hier 8140):
+// curl -k -s https://localhost:8140/auth/v1/.well-known/openid-configuration
+//   issuer:                 https://localhost:8140/auth/v1/
+//   token_endpoint:         https://localhost:8140/auth/v1/oidc/token
+//   authorization_endpoint: https://localhost:8140/auth/v1/oidc/authorize
+//   end_session_endpoint:   https://localhost:8140/auth/v1/oidc/logout
 
 /** Token-Endpunkt des IdP (überschreibbar für abweichende Pfade). */
 export function tokenEndpoint(): string {

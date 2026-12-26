@@ -88,15 +88,15 @@ SH
   # nicht mehr seine eigentliche Aussage (DB-Zustand, Login, Mitgliedschaft).
   cat >"$FAKE/config/local-secrets.conf" <<'CONF'
 LOOPBACK_BIND=127.0.0.1
-WEBUI_PORT=8443
+WEBUI_PORT=8140
 POSTGRES_USER=calculator
 POSTGRES_PASSWORD=dummy
 POSTGRES_DB=calculator
 OTEL_MONITOR_USER=otel_monitor
 OTEL_MONITOR_PASSWORD=dummy
 REDIS_PASSWORD=dummy
-OIDC_ISSUER=https://localhost:8443/auth/v1/
-RAUTHY_PUB_URL=https://localhost:8443/auth/v1/
+OIDC_ISSUER=https://localhost:8140/auth/v1/
+RAUTHY_PUB_URL=https://localhost:8140/auth/v1/
 RAUTHY_INTERNAL_URL=https://rauthy:8443
 ENC_KEYS=testkey01/YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
 ENC_KEY_ACTIVE=testkey01
@@ -104,7 +104,7 @@ HQL_SECRET_RAFT=dummy
 HQL_SECRET_API=dummy
 HQL_NODE_ID=1
 RP_ID=localhost
-RP_ORIGIN=https://localhost:8443
+RP_ORIGIN=https://localhost:8140
 OIDC_AUDIENCE_FRONTEND=frontend
 OIDC_AUDIENCE_BACKEND=backend
 OIDC_AUDIENCE_COLLECTOR=otlp-collector

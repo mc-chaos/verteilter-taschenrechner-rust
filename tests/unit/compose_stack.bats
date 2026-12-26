@@ -85,7 +85,7 @@ setup() {
     || return 1
 }
 
-@test "AC2: nur webui bindet einen Host-Port an Loopback 8443" {
+@test "AC2: nur webui bindet einen Host-Port an Loopback 8140" {
   local service port
   for service in frontend backend db mq otel-collector oteltui migrate step-ca rauthy; do
     assert_service_no_host_port "$service" || return 1
@@ -95,10 +95,10 @@ setup() {
     || { fail "webui hat keine Portfreigabe"; return 1; }
   grep -qE '(127\.0\.0\.1|LOOPBACK_BIND)' <<<"$port" \
     || { fail "webui bindet nicht an Loopback: $port"; return 1; }
-  # M11: TLS-Endstelle auf 8443 (ADR-002 Entscheidung 2); 8080 bleibt nur
+  # TASK-91: TLS-Endstelle auf 8140 (Block 8140-8149); 8080 bleibt nur
   # der interne nginx_status-Listener ohne Host-Mapping.
-  grep -qE ':(8443|\$\{WEBUI_PORT[^}]*\}):8443$' <<<"$port" \
-    || { fail "webui mappt nicht auf 8443:8443: $port"; return 1; }
+  grep -qE ':(8140|\$\{WEBUI_PORT[^}]*\}):8140$' <<<"$port" \
+    || { fail "webui mappt nicht auf 8140:8140: $port"; return 1; }
   ! grep -q '0\.0\.0\.0' <<<"$port" \
     || { fail "webui bindet an alle Adressen: $port"; return 1; }
 }
