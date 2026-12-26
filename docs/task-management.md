@@ -95,6 +95,11 @@ IDs zuvor nicht existieren. Danach gehören alle Änderungen zu einem Task,
 Branch und Worktree; Details in [workflow.md](workflow.md).
 
 Der Task enthält Beschreibung, Abnahmekriterien, Plan, geänderte Dateien,
-Gate-Voten als Kommentare und Status. Die Rolle, die ihre Arbeit beendet, setzt
-den Task-Status. Der Orchestrator liest Task-Inhalte nicht zum Verständnis,
-sondern fragt den Backlog-Status ab und routet.
+Gate-Voten als Kommentare und Status. Die jeweilige Lane verantwortet die
+fachlichen Angaben zu ihrer Arbeit und legt ihr eigenes Votum ab. Der
+Orchestrator darf den Backlog im eigenen Projekt mit `backlog` und
+`scripts/backlog.sh` lesen und pflegen: Tasks anlegen und bearbeiten sowie
+Status setzen. Er darf außerdem `git log` zur Historie verwenden. Diese
+Befehlsfreigabe beschränkt sich auf diese Werkzeuge; andere Befehle lässt er
+weiterhin über `fast-generic` ausführen. Er formuliert oder transkribiert
+keine Voten anderer Rollen.

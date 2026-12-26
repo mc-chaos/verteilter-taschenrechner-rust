@@ -282,6 +282,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signal-flow paragraph: no OTLP export of application spans/metrics),
   and §9 describes `scripts/doctor.sh` checking `scripts/cargo.sh` in
   the pinned container instead of a local Python 3.12 environment.
+- Expanded the orchestrator's permissions (`TASK-95`, human directive,
+  2026-12-26): it may create, edit, and set status on backlog tasks through
+  `backlog` and `scripts/backlog.sh`, and use `git log` for history; other
+  commands remain delegated, and it does not formulate or transcribe other
+  roles' votes.
 
 ### Fixed
 
