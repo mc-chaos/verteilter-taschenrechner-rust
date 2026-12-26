@@ -84,6 +84,11 @@ verantwortet weiterhin die jeweilige Lane. Voten anderer Rollen formuliert oder
 transkribiert der Orchestrator nicht. Fehlt die Begründung, gilt die Gate-Kette
 je Task.
 
+Vor dem Start einer Lane lässt der Orchestrator `fast-generic` den Index-Zustand
+mit `git status` prüfen. Die freigegebenen Backlog- und Shell-Befehle sowie die
+Grenzen der Host-Schranke stehen in
+[workflow.md](workflow.md#7-schreibhoheit-der-rollen).
+
 Auch bei einer gemeinsamen Gate-Kette gilt die Reihenfolge Test vor Judge.
 Devil und Review dürfen parallel zu Test und Judge laufen; die Dokumentation
 folgt nach dem Review und vor dem Merge.

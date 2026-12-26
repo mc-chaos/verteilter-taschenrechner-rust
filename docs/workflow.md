@@ -130,11 +130,17 @@ Pflicht, die Pfadprüfung entfällt.
 Der Orchestrator darf `AGENTS.md` und die Codemap-Dateien
 (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`) pflegen. Außerdem darf er
 `backlog/**` mit `backlog` und `scripts/backlog.sh` lesen und verwalten sowie
-`git log` zur Historie verwenden. Diese Befehlsfreigabe gilt nur im eigenen
-Projekt; sie ist keine allgemeine Shell- oder Git-Freigabe. Andere Befehle
-führt weiterhin `fast-generic` aus. Voten anderer Rollen formuliert oder
-transkribiert der Orchestrator nicht. Vor jedem Commit prüft die Rolle den Diff
-auf Schreibhoheit. Tasks mit mehreren Schreibbereichen werden zerlegt. Zu
+`git log` zur Historie verwenden. Die Host-Konfiguration erlaubt dafür in
+`bash` und `shell` nur die Muster `backlog *`, `*backlog.sh*`, `git log*` und
+`*codemap.mjs*`; alle anderen Befehle bleiben gesperrt. Das ist eine erste,
+aber umgehbare Schranke: Die Muster werden gegen den ganzen Befehlsstring
+geprüft, und `*` kann auch `;` und `&&` umfassen. Hook und Test-Gate setzen
+deshalb die Schreibhoheit durch; die Host-Schranke ist kein Ersatz dafür.
+Vor dem Start einer Lane lässt der Orchestrator den Index-Zustand (`git status`)
+durch `fast-generic` prüfen. Andere Git- und Shell-Befehle führt weiterhin
+`fast-generic` aus. Voten anderer Rollen formuliert oder transkribiert der
+Orchestrator nicht. Vor jedem Commit prüft die Rolle den Diff auf
+Schreibhoheit. Tasks mit mehreren Schreibbereichen werden zerlegt. Zu
 `.opencode/` bei `warden` gehören nur die
 versionierten portablen Dateien (`plugins/` und `commands/`); die lokale
 OpenCode-Konfiguration bleibt ignoriert (siehe `AGENTS.md` Abschnitt 3).
