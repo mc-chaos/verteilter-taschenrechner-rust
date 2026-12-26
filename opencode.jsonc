@@ -65,12 +65,14 @@
   //   "typescript": { "disabled": true }
   // }
 
-  // Der Orchestrator dieses Projekts darf Git-Befehle ausführen. Dateien
-  // schreibt er weiterhin nur über AGENTS.md; eine Git-Ausführung kann den
-  // Schreibschutz dennoch umgehen (checkout, restore, commit). Die
-  // Schreibhoheit der Rollen setzt deshalb der Rollen-Hook durch, nicht diese
-  // Schranke. Ohne diesen Block fällt das Projekt auf die Grundregel des
-  // Plugins zurück, die jede nicht abgedeckte Aktion erlaubt.
+  // Der Orchestrator darf laut Mensch-Direktive (2026-12-26, TASK-95)
+  // `backlog`, `scripts/backlog.sh` und `git log` ausführen; zusätzlich
+  // bleibt der Codemap-Befehl (`*codemap.mjs*`) erlaubt. `*` bleibt deny.
+  // Schreibhoheit hat er nur auf `AGENTS.md`, die Codemap-Dateien und
+  // zusätzlich `backlog/**`. Die Schreibhoheit der Rollen setzt der
+  // Rollen-Hook durch, nicht diese Schranke. Ohne diesen Block fällt das
+  // Projekt auf die Grundregel des Plugins zurück, die jede nicht
+  // abgedeckte Aktion erlaubt.
   "agent": {
     "orchestrator": {
       "permission": {
@@ -114,12 +116,16 @@
         },
         "bash": {
           "*": "deny",
-          "*git *": "allow",
+          "backlog *": "allow",
+          "*backlog.sh*": "allow",
+          "git log*": "allow",
           "*codemap.mjs*": "allow"
         },
         "shell": {
           "*": "deny",
-          "*git *": "allow",
+          "backlog *": "allow",
+          "*backlog.sh*": "allow",
+          "git log*": "allow",
           "*codemap.mjs*": "allow"
         }
       }

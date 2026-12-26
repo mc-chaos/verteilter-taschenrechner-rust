@@ -78,20 +78,28 @@ alle beteiligten Tasks dieselbe Basis und Toolchain sowie disjunkte
 Schreibbereiche haben.
 
 Die Begründung für eine gemeinsame Wellen-Gate-Kette schreibt `fast-generic`
-beim Merge der Welle in die beteiligten Tasks. Der Orchestrator schreibt keine
-Task-Inhalte. Fehlt die Begründung, gilt die Gate-Kette je Task.
+beim Merge der Welle in die beteiligten Tasks. Der Orchestrator darf den
+Backlog pflegen und Task-Status setzen; die fachlichen Angaben zur Arbeit
+verantwortet weiterhin die jeweilige Lane. Voten anderer Rollen formuliert oder
+transkribiert der Orchestrator nicht. Fehlt die Begründung, gilt die Gate-Kette
+je Task.
+
+Vor dem Start einer Lane lässt der Orchestrator `fast-generic` den Index-Zustand
+mit `git status` prüfen. Die freigegebenen Backlog- und Shell-Befehle sowie die
+Grenzen der Host-Schranke stehen in
+[workflow.md](workflow.md#7-schreibhoheit-der-rollen).
 
 Auch bei einer gemeinsamen Gate-Kette gilt die Reihenfolge Test vor Judge.
 Devil und Review dürfen parallel zu Test und Judge laufen; die Dokumentation
 folgt nach dem Review und vor dem Merge.
 
-## Prüfer ohne Shell
+## Prüfer ohne Backlog-Zugriff
 
-Hat ein Prüfer keine Shell, lässt er den erforderlichen `backlog`-Aufruf durch
-`fast-generic` ausführen. `fast-generic` legt das Votum mit dem Namen der
-Prüfrolle als Autor ab und nennt im Kommentar, dass der CLI-Aufruf durch
-`fast-generic` erfolgte. Der Orchestrator schreibt oder transkribiert kein
-Votum.
+Hat ein Prüfer keinen eigenen Zugriff auf die Backlog-Werkzeuge, lässt er den
+erforderlichen `backlog`-Aufruf durch `fast-generic` ausführen. `fast-generic`
+legt das Votum mit dem Namen der Prüfrolle als Autor ab und nennt im Kommentar,
+dass der CLI-Aufruf durch `fast-generic` erfolgte. Der Orchestrator schreibt
+oder transkribiert kein Votum.
 
 ## Reihenfolge und Rückgabe
 

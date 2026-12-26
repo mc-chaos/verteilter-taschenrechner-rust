@@ -140,6 +140,33 @@ write_msg() {
   [[ "$output" == *"src/main.rs"* ]]
 }
 
+@test "TASK-95: orchestrator darf backlog/tasks/task-95 - orchestrator-backlog.md schreiben" {
+  stage_file "backlog/tasks/task-95 - orchestrator-backlog.md"
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Rolle 'orchestrator': 1 Datei(en) innerhalb der Schreibhoheit."* ]]
+}
+
+@test "TASK-95: orchestrator darf backlog/config.yml schreiben" {
+  stage_file backlog/config.yml
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Rolle 'orchestrator': 1 Datei(en) innerhalb der Schreibhoheit."* ]]
+}
+
+@test "TASK-95: orchestrator darf backlog.md im Wurzelverzeichnis nicht schreiben" {
+  # Gegenprobe: Die Freigabe gilt fuer das Verzeichnis backlog/, nicht fuer
+  # Dateien mit dem Praefix 'backlog' (z. B. backlog.md oder backlogx/).
+  stage_file backlog.md
+  write_msg "Role: orchestrator"
+  run bash "$HOOK" "$FIXTURE/msg"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"darf diese Pfade nicht schreiben"* ]]
+  [[ "$output" == *"backlog.md"* ]]
+}
+
 @test "F-40: governance darf SECURITY.md im Wurzelverzeichnis schreiben" {
   stage_file SECURITY.md
   write_msg "Role: governance"

@@ -65,9 +65,9 @@ nennt die federführende Rolle je Ergebnisart; Beiträge der
 
 | Rolle | Verantwortung im Plan | Schreibrecht (Kurzform) |
 |---|---|---|
-| `orchestrator` | Verteilung, Routing und Merge-Freigabe nach grünen Gates; schreibt selbst nur `AGENTS.md` | `AGENTS.md`, Codemap-Dateien |
+| `orchestrator` | Verteilung, Routing und Merge-Freigabe nach grünen Gates; pflegt außerdem den Backlog über die freigegebenen Werkzeuge | `AGENTS.md`, Codemap-Dateien, `backlog/**` (über CLI/Skript) |
 | `governance` | Dokumentation, Entscheidungen und Abnahmevorbereitung (`docs/`, `README.md`, `CHANGELOG.md`, `SECURITY.md`) | `docs/`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `.agents/`, `CLAUDE.md` |
-| `smith` | Anwendungscode und Manifeste (Workspace, Dienste, Toolchain-Integration) | `crates/`, `services/backend/frontend/webui/`, Manifeste |
+| `smith` | Anwendungscode und Manifeste (Workspace, Dienste, Toolchain-Integration) | `crates/`, `proto/`, `services/backend/frontend/webui/`, Manifeste |
 | `prover` | Tests ohne Manifeste (Unit, Integration, E2E, Bats) | `tests/` ohne Manifeste |
 | `warden` | Infrastruktur und Werkzeuge (Compose, `config/`, `scripts/`, Hooks, Workflows) | u. a. `podman-compose.yml`, `config/`, `scripts/`, `.githooks/`, `.github/workflows/` |
 | `backlog` | Task-Anlage, Status und Gate-Kommentare über die `backlog`-CLI | `backlog/` |
