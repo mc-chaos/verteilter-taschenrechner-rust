@@ -52,7 +52,8 @@ Ein Wartefenster ohne Stream-Ergebnis wird mit Status
 Der Backend-gRPC-Dienst nimmt Berechnungsaufträge über
 `calculator.v1.CalculatorService/SubmitCalculation` an. Das Frontend verwendet
 diesen Dienst im aktuellen Quellstand noch nicht; die Client-Umstellung folgt
-mit `TASK-88`.
+mit `TASK-88`. Der Dienst weist eine nicht als UUID parsebare
+`calculation_id` vor der Worker-Einreihung mit `INVALID_ARGUMENT` ab.
 
 Der Worker erlaubt standardmäßig 16 gleichzeitige Ausführungen und höchstens
 128 angenommene, noch laufende Tasks. Ein volles Pending-Limit führt beim

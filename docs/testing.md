@@ -32,6 +32,9 @@ Prüfen die Verträge zwischen Komponenten und kontrollierten externen Grenzen:
 - Backend-gRPC-Annahme mit `status="accepted"`, `INVALID_ARGUMENT`,
   `UNAUTHENTICATED`, `UNAVAILABLE`, `RESOURCE_EXHAUSTED` und Größenlimit.
 - Protobuf-Schema und Feldnummern aus `proto/calculator.proto`.
+- `tests/tests/backend_grpc.rs` enthält zehn Tests, darunter die Ablehnung
+  einer nicht-UUID-`calculation_id` mit `INVALID_ARGUMENT`, bevor sie an den
+  Worker weitergereicht wird.
 - DB-Ausfall nach Annahme als Stream-Fehler und HTTP `502`.
 - Stream-Timeout als HTTP `504`, Redis-Ausfall als HTTP `502`.
 - Verlauf mit zehn neuesten Einträgen und Zeitstempel-/Ergebnisidentität.

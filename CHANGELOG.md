@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added the backend gRPC service (`TASK-87`) on h2c with a 64 KiB message
   limit, Bearer-token validation and the `INVALID_ARGUMENT`, `UNAVAILABLE`,
   `RESOURCE_EXHAUSTED` and `UNAUTHENTICATED` status mappings. The
-  `calculator.v1.CalculatorService` Protobuf contract is in
+  backend rejects non-UUID `calculation_id` values with `INVALID_ARGUMENT`
+  before processing.
+  The `calculator.v1.CalculatorService` Protobuf contract is in
   `proto/calculator.proto`. Its default bind address is `0.0.0.0:50051`
   (`grpc_bind_addr` override); Compose does not publish this port to the host.
   The Rust toolchain image now includes `protoc` (`protobuf-compiler`) for

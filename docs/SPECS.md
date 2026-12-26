@@ -272,10 +272,13 @@ message SubmitCalculationResponse {
 ```
 
 `SubmitCalculation` ist ein unärer RPC-Aufruf. Die Anfrage enthält die
-Berechnungs-ID, beide Operanden als Dezimalstrings und den Operator. Die
-erfolgreiche Antwort enthält dieselbe `calculation_id` und `status` mit dem
-Wert `"accepted"`. Sie bestätigt nur die Annahme, nicht den Abschluss. Das
-Ergebnis kommt ausschließlich über Redis zum Frontend.
+Berechnungs-ID, beide Operanden als Dezimalstrings und den Operator.
+`calculation_id` muss eine gültige UUID sein; andernfalls weist der Backend-
+gRPC-Dienst die Anfrage vor der Worker-Einreihung mit `INVALID_ARGUMENT` und
+`calculation_id ist keine gültige UUID.` ab. Die erfolgreiche Antwort enthält
+dieselbe `calculation_id` und `status` mit dem Wert `"accepted"`. Sie bestätigt
+nur die Annahme, nicht den Abschluss. Das Ergebnis kommt ausschließlich über
+Redis zum Frontend.
 
 ### Authentifizierung und Fehler
 
