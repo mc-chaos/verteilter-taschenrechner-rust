@@ -4,9 +4,9 @@ title: WebUI-Port auf 8140 umstellen
 status: To Do
 assignee: []
 created_date: '2026-12-21T20:28:00Z'
-updated_date: '2026-12-26T02:32:51Z'
+updated_date: '2026-12-26T02:35:45Z'
 field_updated_at:
-  content: '2026-12-26T02:32:51.846Z'
+  content: '2026-12-26T02:35:45.869Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -17,6 +17,9 @@ documentation:
   - README.md
 type: chore
 ordinal: 212000
+workflow_history:
+  - at: '2026-12-26T02:35:42Z'
+    checked: {ac: [1, 2, 3, 4, 5, 6, 7, 8]}
 ---
 
 ## Description
@@ -27,14 +30,14 @@ Der WebUI-Port wird von 8443/8444 auf 8140 umgestellt. Der Port-Block 8140-8149 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Port-Block 8140-8149 ist bestaetigt und dokumentiert
-- [ ] #2 config/ ist auf Port 8140 umgestellt
-- [ ] #3 podman-compose.yml ist auf Port 8140 umgestellt
-- [ ] #4 nginx-Konfiguration ist auf Port 8140 umgestellt
-- [ ] #5 Playwright-baseURL ist auf Port 8140 umgestellt
-- [ ] #6 README und docs sind von 8443/8444 auf 8140 nachgezogen
-- [ ] #7 TLS-Endpunkt bleibt Pflicht (HTTPS)
-- [ ] #8 Alle lokalen Checks sind gruen
+- [x] #1 Port-Block 8140-8149 ist bestaetigt und dokumentiert
+- [x] #2 config/ ist auf Port 8140 umgestellt
+- [x] #3 podman-compose.yml ist auf Port 8140 umgestellt
+- [x] #4 nginx-Konfiguration ist auf Port 8140 umgestellt
+- [x] #5 Playwright-baseURL ist auf Port 8140 umgestellt
+- [x] #6 README und docs sind von 8443/8444 auf 8140 nachgezogen
+- [x] #7 TLS-Endpunkt bleibt Pflicht (HTTPS)
+- [x] #8 Alle lokalen Checks sind gruen
 <!-- AC:END -->
 
 ## Comments
@@ -75,6 +78,24 @@ created: 2026-12-26T02:32:51Z
 ---
 
 Finales Votum TASK-91: PASS. Alle drei Punkte sind erledigt und korrekt umgesetzt: (1) Must-Fix erledigt — services/webui/codemap.md:9 „Standard 8140, HTTPS", :24 „TLS-Port 8140 oeffentlich"; (2) Should-Fix erledigt — tests/tests/frontend_auth.rs:366,370 auf https://localhost:8140/... umgestellt, Kommentar :361-362 angepasst (TASK-91: WebUI-Port 8140); (3) Should-Fix erledigt — CHANGELOG.md:256 Fallback 8140, entspricht scripts/run-e2e.sh:205, historische 8443-Eintraege (:35, :221-222, :263) unveraendert. Verbleibende 8443-Stellen begruendet (Rauthy-intern, deterministisches JWT-Fixture backend_auth.rs:43, ADR/PDR-Vergangenheitsform, backlog/tasks, generisches Skill-Beispiel). Sicherheit bestaetigt: TLS Pflicht (nginx.conf:98), Loopback-Bind ohne 0.0.0.0 (podman-compose.yml:73, issuer-proxy.conf:23-24), keine Secrets, kein stiller Fallback (stack-up.sh:182-194). Keine offenen Punkte.
+
+---
+
+author: judge
+created: 2026-12-26T02:35:42Z
+
+---
+
+PASS (Judge-Gate, judge): Alle 8 ACs belegt. #1 Port-Block 8140-8149 dokumentiert (docs/SPECS.md:417-418, docs/architecture.md:118). #2 config/env-template:8-17 Standard 8140. #3 podman-compose.yml:73 ${WEBUI_PORT:-8140}:8140. #4 nginx.conf:98 listen 8140 ssl. #5 playwright.config.ts:9, tls.spec.ts:25, auth-support.ts:188 baseURL https://localhost:8140. #6 README/docs auf 8140 nachgezogen; verbleibende 8443 begruendet (Rauthy-intern, historisch, JWT-Fixture backend_auth.rs:43). #7 TLS Pflicht (nginx.conf:98,66,102-103; https durchgehend). #8 lokale Checks gruen (Validator-PASS, Exit 0). Keine offenen Punkte.
+
+---
+
+author: chronicler
+created: 2026-12-26T02:35:45Z
+
+---
+
+PASS (Doku-Gate, chronicler) — Port 8140 im Block 8140–8149, Redirects, Issuer und E2E-baseURL mit Code/Config abgeglichen; verbleibende 8443-Stellen sind als Rauthy-intern, historisch oder Test-Fixture begründet. CHANGELOG-Unreleased-Eintrag ist vorhanden und korrekt. Keine Änderungen nötig.
 
 ---
 <!-- COMMENTS:END -->
