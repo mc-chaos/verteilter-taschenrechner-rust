@@ -233,6 +233,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Migrated the per-agent permissions for eight agents from
+  `.opencode/oh-my-opencode-slim.json` to native
+  `opencode.jsonc` entries under `agents.<id>.permissions`. The lists retain
+  their prior contents and order. Removed the obsolete top-level `agent`
+  object from `opencode.jsonc` and the per-agent `permission` keys from the
+  plugin configuration ahead of oh-my-opencode-slim 3.0.11. The migration is
+  covered by `tests/unit/orchestrator_permissions.bats`,
+  `tests/unit/smith_proto_scope.bats`, and
+  `tests/unit/omo_native_permissions.bats`.
 - Granted the `smith` role write access to `proto/` for the gRPC Protobuf
   contract (`TASK-96`).
 - Changed the WebUI TLS endpoint and published port from

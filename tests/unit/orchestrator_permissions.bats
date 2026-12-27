@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 # Linting: shellcheck tests/unit/orchestrator_permissions.bats
 # Testing: bats tests/unit/orchestrator_permissions.bats
-# Frameworks: bats, git, bash, awk, grep, python3
+# Frameworks: bats, git, bash, grep, python3
 #
-# TASK-95: Der Orchestrator darf backlog, scripts/backlog.sh und git log
+# TASK-95/TASK-97: Der Orchestrator darf backlog, scripts/backlog.sh und git log
 # nutzen. Geprueft wird das Verhalten an der Schnittstelle:
 #   1. scripts/backlog.sh existiert, ist ausfuehrbar, traegt den Pflicht-Header
 #      und setzt `set -euo pipefail`.
@@ -12,17 +12,19 @@
 #      gibt den Exit-Status der CLI weiter. Die CLI ist ein Shim im PATH
 #      (backlog, npx und node protokollieren cwd und Argumente); es laeuft
 #      keine echte Backlog-CLI.
-#   3. opencode.jsonc erlaubt dem Orchestrator in bash und shell die Muster
-#      fuer backlog, backlog.sh und git log; "*" bleibt deny, das breite
-#      Muster "*git *" ist entfernt und "*codemap.mjs*" bleibt erhalten.
-#   4. Die Plugin-Config .opencode/oh-my-opencode-slim.json setzt dieselbe
-#      Schranke: agents.orchestrator.permission erlaubt in bash und shell
-#      die verankerten Muster "backlog *", "*backlog.sh*" und "git log*"
-#      (wie opencode.jsonc/AGENTS.md), "*" bleibt deny, "*git *" sowie die
-#      unverankerten "*backlog *"/"*git log*" fehlen und "*codemap.mjs*"
-#      bleibt erhalten; edit/write/apply_patch erlauben kein backlog
-#      (Gegenprobe). Die Datei ist reines JSON und wird mit python3/json
-#      gelesen.
+#   3. TASK-97: opencode.jsonc traegt die Permissions nativ als
+#      agents.orchestrator.permissions (Array aus {action, resource, effect}).
+#      bash und shell erlauben die verankerten Muster "backlog *",
+#      "*backlog.sh*", "git log*" und "*codemap.mjs*"; "*" bleibt deny. Die
+#      unverankerten/breiten Muster "*git *", "*backlog *", "*git log*" sind
+#      nicht allow. edit erlaubt AGENTS.md und die Codemap-Pfade,
+#      write/apply_patch nur AGENTS.md (Codemap gab es dort nie); "*" bleibt
+#      deny und backlog ist nicht erlaubt.
+#   4. TASK-97: Das alte top-level "agent"-Objekt in opencode.jsonc ist
+#      entfernt; agents.orchestrator in .opencode/oh-my-opencode-slim.json
+#      hat keinen "permission"-Schluessel mehr (Migration nach nativ).
+# Die JSONC-Datei wird mit einem Kommentar-Stripper gelesen, der Strings
+# respektiert; es laeuft keine opencode-Binary (CI: nur python3/jq/bats).
 # Jeder Wrapper-Fall laeuft in einem eigenen Fixture-Repository unter tmp/.
 
 setup() {
@@ -94,109 +96,161 @@ assert_logged_line() {
     || { echo "FEHLGESCHLAGEN: '$1' fehlt im CLI-Log. Protokolliert:" >&3; cat "$CALL_LOG" >&3; return 1; }
 }
 
-# extract_block <name>: gibt den Block "name": { ... } aus dem
-# agent.orchestrator.permission-Teil von opencode.jsonc zeilenweise aus.
-# Die Klammer-Tiefe grenzt den Orchestrator-Block ab (es gibt auch einen
-# LSP-Server namens "bash") und beendet den Ziel-Block an seiner eigenen
-# schliessenden Klammer. Tolerant gegen Leerzeichen vor ':' und '{'.
-extract_block() {
-  awk -v name="$1" '
-    function braces(line,   n, i, c) {
-      n = 0
-      for (i = 1; i <= length(line); i++) {
-        c = substr(line, i, 1)
-        if (c == "{") n++
-        else if (c == "}") n--
-      }
-      return n
-    }
-    !inorch && $0 ~ /"orchestrator"[[:space:]]*:[[:space:]]*[{]/ { inorch = 1; odepth = 0 }
-    inorch {
-      odepth += braces($0)
-      if (!inblock && $0 ~ ("\"" name "\"[[:space:]]*:[[:space:]]*[{]")) { inblock = 1; bdepth = 0 }
-      if (inblock) {
-        print
-        bdepth += braces($0)
-        if (bdepth <= 0) exit
-      }
-      if (odepth <= 0) exit
-    }
-  ' "$ROOT/opencode.jsonc"
-}
-
-# assert_pattern <block> <muster-regex>: Muster muss im Block stehen.
-assert_pattern() {
-  printf '%s\n' "$1" | grep -Eq -- "$2" \
-    || { echo "FEHLGESCHLAGEN: Muster '$2' fehlt im Block:" >&3; printf '%s\n' "$1" >&3; return 1; }
-}
-
-# assert_no_pattern <block> <muster-regex>: Muster darf NICHT im Block stehen
-# (kein Rueckfall auf breite Git-Muster). Der Block muss vorher auf
-# Nicht-Leere geprueft sein, sonst waere die Assertion vacuous.
-assert_no_pattern() {
-  if printf '%s\n' "$1" | grep -Eq -- "$2"; then
-    echo "FEHLGESCHLAGEN: Muster '$2' darf nicht im Block stehen:" >&3
-    printf '%s\n' "$1" >&3
-    return 1
-  fi
-}
-
-# plugin_value <block> <muster>: gibt den Wert eines Musters aus
-# agents.orchestrator.permission.<block> der Plugin-Config aus. Reines JSON,
-# daher python3/json statt Textmustern. Exit 4: Muster fehlt; Exit 3: Block
-# ist keine Muster-Map; fehlende Datei/JSON-Fehler scheitern laut.
-plugin_value() {
-  python3 - "$ROOT/.opencode/oh-my-opencode-slim.json" "$1" "$2" <<'PY'
+# native_effect <agent> <action> <resource>: gibt den effect des Eintrags
+# {action, resource} aus agents.<agent>.permissions in opencode.jsonc aus.
+# Exit 0: Eintrag gefunden; Exit 4: Eintrag fehlt; Exit 3: agents/Agent/
+# permissions fehlt oder ist kein Array (nicht migriert -> scheitert laut).
+native_effect() {
+  python3 - "$ROOT/opencode.jsonc" "$1" "$2" "$3" <<'PY'
 import json, sys
-with open(sys.argv[1], encoding="utf-8") as fh:
-    cfg = json.load(fh)
-block = cfg["agents"]["orchestrator"]["permission"][sys.argv[2]]
-if not isinstance(block, dict):
+
+def load_jsonc(path):
+    src = open(path, encoding="utf-8").read()
+    out = []
+    i = 0
+    instr = False
+    while i < len(src):
+        c = src[i]
+        if instr:
+            out.append(c)
+            if c == "\\":
+                out.append(src[i + 1]); i += 2; continue
+            if c == '"':
+                instr = False
+            i += 1; continue
+        if c == '"':
+            instr = True; out.append(c); i += 1; continue
+        if src.startswith("//", i):
+            j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads("".join(out))
+
+cfg = load_jsonc(sys.argv[1])
+agents = cfg.get("agents")
+if not isinstance(agents, dict):
     sys.exit(3)
-if sys.argv[3] not in block:
-    sys.exit(4)
-print(block[sys.argv[3]])
+agent = agents.get(sys.argv[2])
+if not isinstance(agent, dict):
+    sys.exit(3)
+perms = agent.get("permissions")
+if not isinstance(perms, list):
+    sys.exit(3)
+for entry in perms:
+    if isinstance(entry, dict) and entry.get("action") == sys.argv[3] and entry.get("resource") == sys.argv[4]:
+        print(entry.get("effect"))
+        sys.exit(0)
+sys.exit(4)
 PY
 }
 
-# assert_plugin_pattern <block> <muster> <wert>: Muster muss mit diesem Wert
-# in der Plugin-Config stehen.
-assert_plugin_pattern() {
-  run plugin_value "$1" "$2"
+# assert_native_pattern <agent> <action> <resource> <effect>: Eintrag muss mit
+# diesem effect vorhanden sein.
+assert_native_pattern() {
+  run native_effect "$1" "$2" "$3"
   [ "$status" -eq 0 ] \
-    || { echo "FEHLER: Muster '$2' fehlt in agents.orchestrator.permission.$1 der Plugin-Config (exit $status)." >&3; return 1; }
-  [ "$output" = "$3" ] \
-    || { echo "FEHLER: '$2' in $1 ist '$output' statt '$3'." >&3; return 1; }
+    || { echo "FEHLER: Eintrag action='$2' resource='$3' fehlt in agents.$1.permissions (exit $status)." >&3; return 1; }
+  [ "$output" = "$4" ] \
+    || { echo "FEHLER: agents.$1.permissions action='$2' resource='$3' ist '$output' statt '$4'." >&3; return 1; }
 }
 
-# assert_plugin_absent <block> <muster>: Muster darf in der Plugin-Config
-# NICHT stehen. plugin_value meldet fehlendes Muster mit Exit 4; jeder andere
-# Status (Muster vorhanden, Block kaputt, Datei fehlt) scheitert laut.
-assert_plugin_absent() {
-  run plugin_value "$1" "$2"
-  [ "$status" -eq 4 ] \
-    || { echo "FEHLER: Muster '$2' darf nicht in agents.orchestrator.permission.$1 stehen (exit $status, Wert: '$output')." >&3; return 1; }
-}
-
-# plugin_backlog_locked <block>: edit/write/apply_patch duerfen backlog nicht
-# erlauben. "*" muss deny bleiben (sonst erlaubt der Default auch backlog),
-# und kein allow-Muster darf backlog abdecken ("backlog" im Muster oder
-# ein pauschales "**"). Ein skalares "deny" ist ebenfalls gesperrt.
-plugin_backlog_locked() {
-  python3 - "$ROOT/.opencode/oh-my-opencode-slim.json" "$1" <<'PY'
+# native_no_allow <agent> <action> <resource>: das Array muss existieren und
+# darf fuer (action, resource) KEIN allow enthalten. Exit 3 wenn nicht
+# migriert (kein vacuous green), Exit 1 wenn allow vorhanden, Exit 0 ok.
+native_no_allow() {
+  python3 - "$ROOT/opencode.jsonc" "$1" "$2" "$3" <<'PY'
 import json, sys
-with open(sys.argv[1], encoding="utf-8") as fh:
-    cfg = json.load(fh)
-block = cfg["agents"]["orchestrator"]["permission"][sys.argv[2]]
-if isinstance(block, str):
-    sys.exit(0 if block == "deny" else 1)
-if block.get("*") != "deny":
-    print("Wildcard '*' ist nicht deny")
+
+def load_jsonc(path):
+    src = open(path, encoding="utf-8").read()
+    out = []; i = 0; instr = False
+    while i < len(src):
+        c = src[i]
+        if instr:
+            out.append(c)
+            if c == "\\":
+                out.append(src[i + 1]); i += 2; continue
+            if c == '"':
+                instr = False
+            i += 1; continue
+        if c == '"':
+            instr = True; out.append(c); i += 1; continue
+        if src.startswith("//", i):
+            j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads("".join(out))
+
+cfg = load_jsonc(sys.argv[1])
+agents = cfg.get("agents")
+if not isinstance(agents, dict):
+    sys.exit(3)
+agent = agents.get(sys.argv[2])
+if not isinstance(agent, dict):
+    sys.exit(3)
+perms = agent.get("permissions")
+if not isinstance(perms, list):
+    sys.exit(3)
+for entry in perms:
+    if isinstance(entry, dict) and entry.get("action") == sys.argv[3] \
+       and entry.get("resource") == sys.argv[4] and entry.get("effect") == "allow":
+        sys.exit(1)
+sys.exit(0)
+PY
+}
+
+# assert_native_absent <agent> <action> <resource>: Array existiert und das
+# Muster ist nicht allow.
+assert_native_absent() {
+  run native_no_allow "$1" "$2" "$3"
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: agents.$1.permissions erlaubt action='$2' resource='$3' (exit $status)." >&3; return 1; }
+}
+
+# native_backlog_locked <action>: edit/write/apply_patch duerfen backlog nicht
+# erlauben. "*" muss deny sein und kein allow-Muster darf backlog abdecken
+# ("backlog" im Muster oder pauschales "*"/"**"). Exit 3 wenn nicht migriert.
+native_backlog_locked() {
+  python3 - "$ROOT/opencode.jsonc" "$1" <<'PY'
+import json, sys
+
+def load_jsonc(path):
+    src = open(path, encoding="utf-8").read()
+    out = []; i = 0; instr = False
+    while i < len(src):
+        c = src[i]
+        if instr:
+            out.append(c)
+            if c == "\\":
+                out.append(src[i + 1]); i += 2; continue
+            if c == '"':
+                instr = False
+            i += 1; continue
+        if c == '"':
+            instr = True; out.append(c); i += 1; continue
+        if src.startswith("//", i):
+            j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads("".join(out))
+
+cfg = load_jsonc(sys.argv[1])
+perms = cfg.get("agents", {}).get("orchestrator", {}).get("permissions")
+if not isinstance(perms, list):
+    sys.exit(3)
+action = sys.argv[2]
+entries = [e for e in perms if isinstance(e, dict) and e.get("action") == action]
+if not any(e.get("resource") == "*" and e.get("effect") == "deny" for e in entries):
+    print(f"{action}: Wildcard '*' ist nicht deny")
     sys.exit(1)
-bad = [k for k, v in block.items()
-       if v == "allow" and ("backlog" in k or k == "**")]
+bad = [e.get("resource") for e in entries
+       if e.get("effect") == "allow"
+       and ("backlog" in str(e.get("resource")) or e.get("resource") in ("*", "**"))]
 if bad:
-    print("\n".join(bad))
+    print(f"{action}: " + ", ".join(map(str, bad)))
     sys.exit(1)
 PY
 }
@@ -248,59 +302,89 @@ PY
   [ "$status" -eq 42 ] || { echo "Exit $status statt 42, Ausgabe: $output" >&3; return 1; }
 }
 
-@test "TASK-95: opencode.jsonc bash-Block erlaubt backlog, backlog.sh und git log; * bleibt deny" {
-  local block
-  block="$(extract_block bash)"
-  [ -n "$block" ] || { echo "FEHLER: bash-Block fehlt in opencode.jsonc." >&3; return 1; }
-  assert_pattern "$block" '"\*"[[:space:]]*:[[:space:]]*"deny"'
-  assert_pattern "$block" '"backlog \*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_pattern "$block" '"\*backlog\.sh\*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_pattern "$block" '"git log\*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_pattern "$block" '"\*codemap\.mjs\*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_no_pattern "$block" '"\*git \*"[[:space:]]*:'
+@test "TASK-97: opencode.jsonc bash erlaubt backlog *, *backlog.sh*, git log*, *codemap.mjs*; * bleibt deny" {
+  assert_native_pattern orchestrator bash "*" "deny"
+  assert_native_pattern orchestrator bash "backlog *" "allow"
+  assert_native_pattern orchestrator bash "*backlog.sh*" "allow"
+  assert_native_pattern orchestrator bash "git log*" "allow"
+  assert_native_pattern orchestrator bash "*codemap.mjs*" "allow"
+  assert_native_absent orchestrator bash "*git *"
+  assert_native_absent orchestrator bash "*backlog *"
+  assert_native_absent orchestrator bash "*git log*"
 }
 
-@test "TASK-95: opencode.jsonc shell-Block erlaubt backlog, backlog.sh und git log; * bleibt deny" {
-  local block
-  block="$(extract_block shell)"
-  [ -n "$block" ] || { echo "FEHLER: shell-Block fehlt in opencode.jsonc." >&3; return 1; }
-  assert_pattern "$block" '"\*"[[:space:]]*:[[:space:]]*"deny"'
-  assert_pattern "$block" '"backlog \*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_pattern "$block" '"\*backlog\.sh\*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_pattern "$block" '"git log\*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_pattern "$block" '"\*codemap\.mjs\*"[[:space:]]*:[[:space:]]*"allow"'
-  assert_no_pattern "$block" '"\*git \*"[[:space:]]*:'
+@test "TASK-97: opencode.jsonc shell erlaubt backlog *, *backlog.sh*, git log*, *codemap.mjs*; * bleibt deny" {
+  assert_native_pattern orchestrator shell "*" "deny"
+  assert_native_pattern orchestrator shell "backlog *" "allow"
+  assert_native_pattern orchestrator shell "*backlog.sh*" "allow"
+  assert_native_pattern orchestrator shell "git log*" "allow"
+  assert_native_pattern orchestrator shell "*codemap.mjs*" "allow"
+  assert_native_absent orchestrator shell "*git *"
+  assert_native_absent orchestrator shell "*backlog *"
+  assert_native_absent orchestrator shell "*git log*"
 }
 
-@test "TASK-95: Plugin-Config bash erlaubt backlog *, *backlog.sh* und git log* verankert; * bleibt deny" {
-  assert_plugin_pattern bash "*" "deny"
-  assert_plugin_pattern bash "backlog *" "allow"
-  assert_plugin_pattern bash "*backlog.sh*" "allow"
-  assert_plugin_pattern bash "git log*" "allow"
-  assert_plugin_pattern bash "*codemap.mjs*" "allow"
-  assert_plugin_absent bash "*git *"
-  # Regressionsschutz: keine unverankerten Muster mit fuehrendem '*'
-  # (opencode.jsonc/AGENTS.md geben die verankerte Form vor).
-  assert_plugin_absent bash "*backlog *"
-  assert_plugin_absent bash "*git log*"
-}
-
-@test "TASK-95: Plugin-Config shell erlaubt backlog *, *backlog.sh* und git log* verankert; * bleibt deny" {
-  assert_plugin_pattern shell "*" "deny"
-  assert_plugin_pattern shell "backlog *" "allow"
-  assert_plugin_pattern shell "*backlog.sh*" "allow"
-  assert_plugin_pattern shell "git log*" "allow"
-  assert_plugin_pattern shell "*codemap.mjs*" "allow"
-  assert_plugin_absent shell "*git *"
-  assert_plugin_absent shell "*backlog *"
-  assert_plugin_absent shell "*git log*"
-}
-
-@test "TASK-95: Plugin-Config edit/write/apply_patch erlauben kein backlog" {
+@test "TASK-97: opencode.jsonc edit erlaubt AGENTS.md und Codemap; write/apply_patch nur AGENTS.md; * deny, kein backlog" {
   local tool
   for tool in edit write apply_patch; do
-    run plugin_backlog_locked "$tool"
+    assert_native_pattern orchestrator "$tool" "*" "deny"
+    assert_native_pattern orchestrator "$tool" "AGENTS.md" "allow"
+    run native_backlog_locked "$tool"
     [ "$status" -eq 0 ] \
-      || { echo "FEHLER: $tool erlaubt backlog in der Plugin-Config: $output" >&3; return 1; }
+      || { echo "FEHLER: $tool erlaubt backlog oder '*' ist nicht deny: $output" >&3; return 1; }
   done
+  # Codemap-Allows gab es in der 12:27-Baseline nur fuer edit (dazu bash/shell
+  # "*codemap.mjs*"); write und apply_patch hatten sie nie.
+  assert_native_pattern orchestrator edit ".slim/codemap.json" "allow"
+  assert_native_pattern orchestrator edit "codemap.md" "allow"
+  assert_native_pattern orchestrator edit "*/codemap.md" "allow"
+  # Gegenprobe nicht-vakuum: write/apply_patch duerfen die Codemap-Pfade nicht
+  # erlauben (die Baseline hat dort keine Eintraege).
+  local pattern
+  for tool in write apply_patch; do
+    for pattern in ".slim/codemap.json" "codemap.md" "*/codemap.md"; do
+      assert_native_absent orchestrator "$tool" "$pattern"
+    done
+  done
+}
+
+@test "TASK-97: opencode.jsonc hat kein top-level agent-Objekt mehr" {
+  run python3 - "$ROOT/opencode.jsonc" <<'PY'
+import json, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+out = []; i = 0; instr = False
+while i < len(src):
+    c = src[i]
+    if instr:
+        out.append(c)
+        if c == "\\":
+            out.append(src[i + 1]); i += 2; continue
+        if c == '"':
+            instr = False
+        i += 1; continue
+    if c == '"':
+        instr = True; out.append(c); i += 1; continue
+    if src.startswith("//", i):
+        j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+    if src.startswith("/*", i):
+        j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+    out.append(c); i += 1
+cfg = json.loads("".join(out))
+sys.exit(1 if "agent" in cfg else 0)
+PY
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: opencode.jsonc hat noch ein top-level 'agent'-Objekt (exit $status)." >&3; return 1; }
+}
+
+@test "TASK-97: Plugin-Config agents.orchestrator hat keinen permission-Schluessel mehr" {
+  run python3 - "$ROOT/.opencode/oh-my-opencode-slim.json" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+agent = cfg.get("agents", {}).get("orchestrator")
+if not isinstance(agent, dict):
+    sys.exit(2)
+sys.exit(1 if "permission" in agent else 0)
+PY
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: agents.orchestrator hat noch 'permission' (exit $status)." >&3; return 1; }
 }

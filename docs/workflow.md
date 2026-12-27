@@ -141,12 +141,28 @@ durch `fast-generic` prüfen. Andere Git- und Shell-Befehle führt weiterhin
 `fast-generic` aus. Voten anderer Rollen formuliert oder transkribiert der
 Orchestrator nicht. Vor jedem Commit prüft die Rolle den Diff auf
 Schreibhoheit. Tasks mit mehreren Schreibbereichen werden zerlegt. Zu
-`.opencode/` bei `warden` gehören nur die
-versionierten portablen Dateien (`plugins/` und `commands/`); die lokale
-OpenCode-Konfiguration bleibt ignoriert (siehe `AGENTS.md` Abschnitt 3).
+`.opencode/` bei `warden` gehören die versionierten portablen Dateien:
+`plugins/`, `commands/`, `.opencode/oh-my-opencode-slim.json`, der
+Orchestrator-Prompt-Anhang
+`.opencode/oh-my-opencode-slim/orchestrator_append.md` und
+`.opencode/omoslim-free-model-config/`, soweit vorhanden. Nicht versionierte
+lokale OpenCode-Konfiguration, Caches und Backups bleiben ignoriert (siehe
+`AGENTS.md` Abschnitt 3).
 Die Tabelle in `AGENTS.md` führt `.opencode/` und die Codemap-Pfade
 ebenfalls; beide Tabellen und der Hook stimmen überein (F-41 in
 [findings.md](findings.md)).
+
+Die acht Agenten `judge`, `orchestrator`, `smith`, `prover`, `warden`,
+`chronicler`, `documenter` und `fast-generic` erhalten ihre nativen
+Berechtigungen in `opencode.jsonc` unter `agents.<id>.permissions`.
+Jeder Eintrag ist ein Objekt aus `action`, `resource` und `effect`.
+Die bestehende Reihenfolge und der Inhalt der Permission-Listen wurden
+1:1 migriert. `.opencode/oh-my-opencode-slim.json` enthält weiterhin
+Prompts, Skills, Modelle und Presets, aber keine Agent-`permission`-Blöcke
+mehr; oh-my-opencode-slim lehnt diese seit Version 3.0.10 ab. Das frühere
+Top-Level-Objekt `agent.orchestrator.permission` in `opencode.jsonc` wurde
+ebenfalls entfernt. Die getrennten Shell-Muster oben sowie die Prüfung
+durch Hook und Test-Gate bleiben unverändert.
 
 ## 8. Selbstgeschlossenheit
 
