@@ -226,3 +226,99 @@ PY
 @test "TASK-97: Stichprobe judge bash git commit* deny" {
   assert_native_pattern judge bash "git commit*" "deny"
 }
+
+# native_effective <agent> <action> <path>: effektive Last-Match-Entscheidung
+# fuer einen konkreten Pfad/Befehl. action- und resource-Muster werden mit
+# fnmatch gematcht; der letzte Treffer in Array-Reihenfolge gewinnt, Default
+# deny. Vorgelagerte "*"-allow-Eintraege werden so von spaeteren "*"-deny-
+# Regeln ueberstimmt (last match wins). Exit 3 nicht migriert (nicht vakuum).
+native_effective() {
+  python3 - "$JSONC" "$1" "$2" "$3" <<'PY'
+import json, sys, fnmatch
+
+def load_jsonc(path):
+    src = open(path, encoding="utf-8").read()
+    out = []; i = 0; instr = False
+    while i < len(src):
+        c = src[i]
+        if instr:
+            out.append(c)
+            if c == "\\":
+                out.append(src[i + 1]); i += 2; continue
+            if c == '"':
+                instr = False
+            i += 1; continue
+        if c == '"':
+            instr = True; out.append(c); i += 1; continue
+        if src.startswith("//", i):
+            j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads("".join(out))
+
+cfg = load_jsonc(sys.argv[1])
+perms = cfg.get("agents", {}).get(sys.argv[2], {}).get("permissions")
+if not isinstance(perms, list):
+    sys.exit(3)
+action, path = sys.argv[3], sys.argv[4]
+decision = "deny"
+for e in perms:
+    if not isinstance(e, dict):
+        continue
+    if fnmatch.fnmatchcase(action, str(e.get("action"))) \
+       and fnmatch.fnmatchcase(path, str(e.get("resource"))):
+        decision = e.get("effect")
+print(decision)
+sys.exit(0)
+PY
+}
+
+# assert_effective <agent> <action> <path> <expected>: die effektive
+# Last-Match-Entscheidung muss exakt expected sein.
+assert_effective() {
+  run native_effective "$1" "$2" "$3"
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: agents.$1.permissions nicht migriert (exit $status)." >&3; return 1; }
+  [ "$output" = "$4" ] \
+    || { echo "FEHLER: agents.$1 $2 $3 effektiv '$output' statt '$4'." >&3; return 1; }
+}
+
+@test "TASK-97: chronicler/documenter effektiv deny auf Nicht-Governance-Pfade und shell/bash" {
+  # Die fruehen "*"-allow-Eintraege (edit/write/apply_patch/shell/bash) werden
+  # von spaeteren "*"-deny-Regeln ueberstimmt; effektiv bleibt deny.
+  local agent action
+  for agent in chronicler documenter; do
+    for action in edit write apply_patch; do
+      assert_effective "$agent" "$action" "src/main.rs" "deny"
+    done
+    for action in shell bash; do
+      assert_effective "$agent" "$action" "rm -rf src" "deny"
+      assert_effective "$agent" "$action" "echo hi" "deny"
+    done
+  done
+}
+
+@test "TASK-97: fast-generic effektiv deny fuer edit/write/apply_patch auf src/main.rs" {
+  local action
+  for action in edit write apply_patch; do
+    assert_effective fast-generic "$action" "src/main.rs" "deny"
+  done
+}
+
+@test "TASK-97: fast-generic bash/shell effektiv allow auf echo hi (Gegenprobe)" {
+  # Gegenprobe nicht-vakuum: der Helper erkennt echte Allow-Regeln; die
+  # letzten bash/shell-"*"-Eintraege der Baseline sind allow.
+  assert_effective fast-generic bash "echo hi" "allow"
+  assert_effective fast-generic shell "echo hi" "allow"
+}
+
+@test "TASK-97: chronicler/documenter edit/write effektiv allow auf docs/guide.md (Gegenprobe)" {
+  # Gegenprobe nicht-vakuum: Governance-Pfade bleiben effektiv allow.
+  local agent action
+  for agent in chronicler documenter; do
+    for action in edit write; do
+      assert_effective "$agent" "$action" "docs/guide.md" "allow"
+    done
+  done
+}
