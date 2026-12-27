@@ -235,15 +235,18 @@ Deshalb wird sie an drei Stellen erzwungen:
     die Pfade werden nicht geprüft.
 2. **Test-Gate:** Der Validator prüft, dass kein Commit eine Datei ändert,
     deren Rolle nicht die des Committers ist.
-3. **Host-Berechtigungen:** Der Orchestrator bekommt im Host `deny` auf
-    alle Schreibwerkzeuge außer `edit`, `write` und `apply_patch` auf
-    `AGENTS.md` und die Codemap-Dateien (`.slim/codemap.json`, `codemap.md`,
-    `*/codemap.md`), und `deny` auf jede Shell außer den Mustern `backlog *`,
-    `*backlog.sh*`, `git log*` und `*codemap.mjs*`. Der Backlog wird über die
-    Backlog-CLI gepflegt. Diese Host-Schranke ist die erste, aber umgehbar
-    (die Muster matchen den ganzen Befehlsstring, `*` überspannt auch `;`
-    und `&&`); die dichte Schranke sind Hook und Test-Gate. Sie muss in der
-    Umgebung eingerichtet werden, nicht im Projekt.
+3. **Host-Berechtigungen:** Die pro-Agent-Berechtigungen stehen nativ in
+    `opencode.jsonc` unter `agents.<id>.permissions` (Liste aus
+    `action`/`resource`/`effect`). Der Orchestrator bekommt dort `deny` auf
+    alle Schreibwerkzeuge außer `edit` auf `AGENTS.md` und die Codemap-Dateien
+    (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`) sowie `write` und
+    `apply_patch` auf `AGENTS.md`, und `deny` auf jede Shell außer den
+    Mustern `backlog *`, `*backlog.sh*`, `git log*` und `*codemap.mjs*`.
+    Der Backlog wird über die Backlog-CLI gepflegt. Die Berechtigungen der
+    übrigen Rollen stehen in derselben `agents`-Sektion. Diese
+    Host-Schranke ist die erste, aber umgehbar (die Muster matchen den
+    ganzen Befehlsstring, `*` überspannt auch `;` und `&&`); die dichte
+    Schranke sind Hook und Test-Gate.
 
 ### Projekt-Übergabe bei Kontextverlust
 
@@ -400,6 +403,10 @@ Details: [docs/security.md](docs/security.md).
   `.opencode/oh-my-opencode-slim/orchestrator_append.md` und
   `.opencode/omoslim-free-model-config/`, soweit vorhanden (die Freigaben
   stehen in `.gitignore`). Caches und Backups bleiben ignoriert.
+- Die pro-Agent-Berechtigungen stehen nativ in `opencode.jsonc` unter
+  `agents.<id>.permissions`; `.opencode/oh-my-opencode-slim.json` enthält
+  keine `permission`-Blöcke mehr (oh-my-opencode-slim lehnt sie seit 3.0.10
+  ab). Dort stehen weiterhin Prompt, Skills, Modelle und Presets.
 - Versioniert werden nur portable Dateien: `AGENTS.md`, der schlanke
   Claude-Einstieg `CLAUDE.md`, `.agents/` sowie die genannten Ausnahmen
   unter `.opencode/`.
