@@ -3,7 +3,7 @@
 # Testing: bats tests/unit/smith_proto_scope.bats
 # Frameworks: bats, git, bash, python3
 #
-# TASK-96: Die Rolle smith darf proto/ schreiben (gRPC-Protobuf-Vertrag
+# TASK-96/TASK-97: Die Rolle smith darf proto/ schreiben (gRPC-Protobuf-Vertrag
 # proto/calculator.proto laut SPECS Abschnitt 4 / ADR-0003). Geprueft wird
 # das Verhalten an zwei Schnittstellen:
 #   1. Der commit-msg-Hook .githooks/hooks/commit-msg/060-role-write-scope
@@ -12,20 +12,21 @@
 #      Die Freigabe gilt fuer das Verzeichnis proto/, nicht fuer Dateien
 #      mit dem Praefix 'proto' (proto.md, protobuf/). Jeder Fall laeuft in
 #      einem eigenen Fixture-Repository unter tmp/.
-#   2. Die Plugin-Config .opencode/oh-my-opencode-slim.json erlaubt unter
-#      agents.smith.permission.edit und .write die Muster "proto/**" und
-#      "worktrees/**/proto/**" (allow); "*" bleibt deny, die bestehenden
-#      Freigaben bleiben unveraendert erhalten. Keine andere Rolle bekommt
-#      ein allow-Muster fuer proto/. Die Datei ist reines JSON und wird
-#      mit python3/json gelesen.
-# Die Gegenproben (andere Rollen, Praefix-Grenzen, bestehende Pfade) sind
-# Regressionsschutz und duerfen auch vor der Umsetzung gruen sein; RED
-# liefern die positiven proto/-Faelle fuer Hook und Plugin-Config.
+#   2. TASK-97: opencode.jsonc traegt die Permissions nativ als
+#      agents.smith.permissions (Array aus {action, resource, effect}).
+#      edit und write erlauben "proto/**" und "worktrees/**/proto/**";
+#      "*" bleibt deny, die bestehenden Freigaben bleiben unveraendert.
+#      apply_patch erlaubt kein proto/. Keine andere Rolle bekommt ein
+#      allow-Muster fuer proto/. Die JSONC-Datei wird mit einem
+#      Kommentar-Stripper gelesen, der Strings respektiert (keine
+#      opencode-Binary; CI: nur python3/jq/bats).
+# Die Gegenproben (andere Rollen, Praefix-Grenzen, Hook) sind Regressionsschutz
+# und duerfen auch vor der Umsetzung gruen sein; RED liefern die positiven
+# proto/-Faelle fuer die nativen Permission-Arrays.
 
 setup() {
   ROOT="$(cd "${BATS_TEST_FILENAME%/*}/../.." && pwd)"
   HOOK="$ROOT/.githooks/hooks/commit-msg/060-role-write-scope"
-  CONFIG="$ROOT/.opencode/oh-my-opencode-slim.json"
   # tmp/ ist gitignoriert und fehlt im frischen Checkout.
   mkdir -p "$ROOT/tmp"
   FIXTURE="$(mktemp -d "$ROOT/tmp/bats-smith-proto-XXXXXX")"
@@ -58,61 +59,108 @@ write_msg() {
   printf 'test: fixture\n\n%s\n' "$1" > "$FIXTURE/msg"
 }
 
-# plugin_value <agent> <block> <muster>: gibt den Wert eines Musters aus
-# agents.<agent>.permission.<block> der Plugin-Config aus. Reines JSON,
-# daher python3/json statt Textmustern. Exit 4: Muster fehlt; Exit 3: Block
-# ist keine Muster-Map; fehlende Datei/JSON-Fehler scheitern laut.
-plugin_value() {
-  python3 - "$CONFIG" "$1" "$2" "$3" <<'PY'
+# native_effect <agent> <action> <resource>: effect des Eintrags aus
+# agents.<agent>.permissions in opencode.jsonc. Exit 0 gefunden, 4 fehlt,
+# 3 nicht migriert (agents/Agent/permissions fehlt oder kein Array).
+native_effect() {
+  python3 - "$ROOT/opencode.jsonc" "$1" "$2" "$3" <<'PY'
 import json, sys
-with open(sys.argv[1], encoding="utf-8") as fh:
-    cfg = json.load(fh)
-block = cfg["agents"][sys.argv[2]]["permission"][sys.argv[3]]
-if not isinstance(block, dict):
+
+def load_jsonc(path):
+    src = open(path, encoding="utf-8").read()
+    out = []; i = 0; instr = False
+    while i < len(src):
+        c = src[i]
+        if instr:
+            out.append(c)
+            if c == "\\":
+                out.append(src[i + 1]); i += 2; continue
+            if c == '"':
+                instr = False
+            i += 1; continue
+        if c == '"':
+            instr = True; out.append(c); i += 1; continue
+        if src.startswith("//", i):
+            j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads("".join(out))
+
+cfg = load_jsonc(sys.argv[1])
+agents = cfg.get("agents")
+if not isinstance(agents, dict):
     sys.exit(3)
-if sys.argv[4] not in block:
-    sys.exit(4)
-print(block[sys.argv[4]])
+agent = agents.get(sys.argv[2])
+if not isinstance(agent, dict):
+    sys.exit(3)
+perms = agent.get("permissions")
+if not isinstance(perms, list):
+    sys.exit(3)
+for entry in perms:
+    if isinstance(entry, dict) and entry.get("action") == sys.argv[3] and entry.get("resource") == sys.argv[4]:
+        print(entry.get("effect"))
+        sys.exit(0)
+sys.exit(4)
 PY
 }
 
-# assert_plugin_pattern <agent> <block> <muster> <wert>: Muster muss mit
-# diesem Wert in der Plugin-Config stehen.
-assert_plugin_pattern() {
-  run plugin_value "$1" "$2" "$3"
+# assert_native_pattern <agent> <action> <resource> <effect>.
+assert_native_pattern() {
+  run native_effect "$1" "$2" "$3"
   [ "$status" -eq 0 ] \
-    || { echo "FEHLER: Muster '$3' fehlt in agents.$1.permission.$2 der Plugin-Config (exit $status)." >&3; return 1; }
+    || { echo "FEHLER: Eintrag action='$2' resource='$3' fehlt in agents.$1.permissions (exit $status)." >&3; return 1; }
   [ "$output" = "$4" ] \
-    || { echo "FEHLER: '$3' in agents.$1.permission.$2 ist '$output' statt '$4'." >&3; return 1; }
+    || { echo "FEHLER: agents.$1.permissions action='$2' resource='$3' ist '$output' statt '$4'." >&3; return 1; }
 }
 
-# plugin_proto_locked <agent>: edit/write duerfen proto/ nicht erlauben.
-# "*" muss deny bleiben (sonst erlaubt der Default auch proto/), und kein
-# allow-Muster darf proto/ abdecken ("proto" im Muster oder ein pauschales
-# "**"). Ein skalares "deny" ist ebenfalls gesperrt; ein anderer Skalar
-# (z. B. "allow") waere eine offene Flanke.
-plugin_proto_locked() {
-  python3 - "$CONFIG" "$1" <<'PY'
+# native_proto_locked <agent> [tools]: die genannten Tools (Default
+# edit,write,apply_patch) duerfen proto/ nicht erlauben. Fuer edit/write muss
+# "*" deny sein, sofern das Tool ueberhaupt Eintraege hat; kein allow-Muster
+# darf proto/ abdecken ("proto" im Muster oder pauschales "*"/"**").
+# Exit 3 nicht migriert.
+native_proto_locked() {
+  python3 - "$ROOT/opencode.jsonc" "$1" "${2:-edit,write,apply_patch}" <<'PY'
 import json, sys
-with open(sys.argv[1], encoding="utf-8") as fh:
-    cfg = json.load(fh)
-perms = cfg["agents"][sys.argv[2]]["permission"]
-for tool in ("edit", "write"):
-    block = perms.get(tool)
-    if block is None:
+
+def load_jsonc(path):
+    src = open(path, encoding="utf-8").read()
+    out = []; i = 0; instr = False
+    while i < len(src):
+        c = src[i]
+        if instr:
+            out.append(c)
+            if c == "\\":
+                out.append(src[i + 1]); i += 2; continue
+            if c == '"':
+                instr = False
+            i += 1; continue
+        if c == '"':
+            instr = True; out.append(c); i += 1; continue
+        if src.startswith("//", i):
+            j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads("".join(out))
+
+cfg = load_jsonc(sys.argv[1])
+perms = cfg.get("agents", {}).get(sys.argv[2], {}).get("permissions")
+if not isinstance(perms, list):
+    sys.exit(3)
+for tool in sys.argv[3].split(","):
+    entries = [e for e in perms if isinstance(e, dict) and e.get("action") == tool]
+    if not entries:
         continue
-    if isinstance(block, str):
-        if block != "deny":
-            print(f"{tool}: skalarer Wert '{block}' statt deny")
+    if tool in ("edit", "write"):
+        if not any(e.get("resource") == "*" and e.get("effect") == "deny" for e in entries):
+            print(f"{tool}: Wildcard '*' ist nicht deny")
             sys.exit(1)
-        continue
-    if block.get("*") != "deny":
-        print(f"{tool}: Wildcard '*' ist nicht deny")
-        sys.exit(1)
-    bad = [k for k, v in block.items()
-           if v == "allow" and ("proto" in k or k == "**")]
+    bad = [e.get("resource") for e in entries
+           if e.get("effect") == "allow"
+           and ("proto" in str(e.get("resource")) or e.get("resource") in ("*", "**"))]
     if bad:
-        print(f"{tool}: " + ", ".join(bad))
+        print(f"{tool}: " + ", ".join(map(str, bad)))
         sys.exit(1)
 PY
 }
@@ -178,19 +226,42 @@ PY
   [[ "$output" == *"protobuf/calc.proto"* ]]
 }
 
-@test "TASK-96: Plugin-Config smith edit erlaubt proto/** und worktrees/**/proto/**; * bleibt deny" {
-  assert_plugin_pattern smith edit "*" "deny"
-  assert_plugin_pattern smith edit "proto/**" "allow"
-  assert_plugin_pattern smith edit "worktrees/**/proto/**" "allow"
+@test "TASK-97: opencode.jsonc smith edit erlaubt proto/** und worktrees/**/proto/**; * bleibt deny" {
+  assert_native_pattern smith edit "*" "deny"
+  assert_native_pattern smith edit "proto/**" "allow"
+  assert_native_pattern smith edit "worktrees/**/proto/**" "allow"
 }
 
-@test "TASK-96: Plugin-Config smith write erlaubt proto/** und worktrees/**/proto/**; * bleibt deny" {
-  assert_plugin_pattern smith write "*" "deny"
-  assert_plugin_pattern smith write "proto/**" "allow"
-  assert_plugin_pattern smith write "worktrees/**/proto/**" "allow"
+@test "TASK-97: opencode.jsonc smith write erlaubt proto/** und worktrees/**/proto/**; * bleibt deny" {
+  assert_native_pattern smith write "*" "deny"
+  assert_native_pattern smith write "proto/**" "allow"
+  assert_native_pattern smith write "worktrees/**/proto/**" "allow"
 }
 
-@test "TASK-96: Plugin-Config smith edit behaelt die bestehenden Freigaben unveraendert" {
+@test "TASK-97: opencode.jsonc smith apply_patch erlaubt kein proto/" {
+  run native_proto_locked smith apply_patch
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: smith apply_patch/edit/write erlaubt proto/: $output" >&3; return 1; }
+}
+
+@test "TASK-97: opencode.jsonc smith edit/write erlauben kein proto.md und kein protobuf/**" {
+  local tool pattern
+  for tool in edit write; do
+    for pattern in "proto.md" "protobuf/**"; do
+      run native_effect smith "$tool" "$pattern"
+      # Eintrag fehlt (4) oder ist nicht allow; ein allow waere falsch.
+      if [ "$status" -eq 0 ]; then
+        [ "$output" != "allow" ] \
+          || { echo "FEHLER: smith $tool erlaubt '$pattern'." >&3; return 1; }
+      else
+        [ "$status" -eq 4 ] \
+          || { echo "FEHLER: agents.smith.permissions nicht migriert (exit $status)." >&3; return 1; }
+      fi
+    done
+  done
+}
+
+@test "TASK-97: opencode.jsonc smith edit behaelt die bestehenden Freigaben unveraendert" {
   local pattern
   for pattern in \
     "src/**" "crates/**" \
@@ -206,11 +277,11 @@ PY
     "worktrees/**/pyproject.toml" "worktrees/**/uv.lock" \
     "worktrees/**/tsconfig.json" "worktrees/**/tsconfig.*.json" \
     "worktrees/**/eslint.config.js" "worktrees/**/.prettierrc.json"; do
-    assert_plugin_pattern smith edit "$pattern" "allow"
+    assert_native_pattern smith edit "$pattern" "allow"
   done
 }
 
-@test "TASK-96: Plugin-Config smith write behaelt die bestehenden Freigaben unveraendert" {
+@test "TASK-97: opencode.jsonc smith write behaelt die bestehenden Freigaben unveraendert" {
   local pattern
   for pattern in \
     "src/**" "crates/**" \
@@ -226,15 +297,15 @@ PY
     "worktrees/**/pyproject.toml" "worktrees/**/uv.lock" \
     "worktrees/**/tsconfig.json" "worktrees/**/tsconfig.*.json" \
     "worktrees/**/eslint.config.js" "worktrees/**/.prettierrc.json"; do
-    assert_plugin_pattern smith write "$pattern" "allow"
+    assert_native_pattern smith write "$pattern" "allow"
   done
 }
 
-@test "TASK-96: Plugin-Config erlaubt kein proto/ fuer andere Rollen" {
+@test "TASK-97: opencode.jsonc erlaubt kein proto/ fuer andere Rollen" {
   local agent
   for agent in orchestrator prover warden judge chronicler documenter fast-generic; do
-    run plugin_proto_locked "$agent"
+    run native_proto_locked "$agent"
     [ "$status" -eq 0 ] \
-      || { echo "FEHLER: $agent erlaubt proto/ in der Plugin-Config: $output" >&3; return 1; }
+      || { echo "FEHLER: $agent erlaubt proto/ in agents.$agent.permissions: $output" >&3; return 1; }
   done
 }
