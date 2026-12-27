@@ -17,8 +17,9 @@
 #      bash und shell erlauben die verankerten Muster "backlog *",
 #      "*backlog.sh*", "git log*" und "*codemap.mjs*"; "*" bleibt deny. Die
 #      unverankerten/breiten Muster "*git *", "*backlog *", "*git log*" sind
-#      nicht allow. edit/write/apply_patch erlauben AGENTS.md und die
-#      Codemap-Pfade, "*" bleibt deny und backlog ist nicht erlaubt.
+#      nicht allow. edit erlaubt AGENTS.md und die Codemap-Pfade,
+#      write/apply_patch nur AGENTS.md (Codemap gab es dort nie); "*" bleibt
+#      deny und backlog ist nicht erlaubt.
 #   4. TASK-97: Das alte top-level "agent"-Objekt in opencode.jsonc ist
 #      entfernt; agents.orchestrator in .opencode/oh-my-opencode-slim.json
 #      hat keinen "permission"-Schluessel mehr (Migration nach nativ).
@@ -323,16 +324,27 @@ PY
   assert_native_absent orchestrator shell "*git log*"
 }
 
-@test "TASK-97: opencode.jsonc edit/write/apply_patch erlauben AGENTS.md und Codemap, * deny, kein backlog" {
+@test "TASK-97: opencode.jsonc edit erlaubt AGENTS.md und Codemap; write/apply_patch nur AGENTS.md; * deny, kein backlog" {
   local tool
   for tool in edit write apply_patch; do
     assert_native_pattern orchestrator "$tool" "*" "deny"
     assert_native_pattern orchestrator "$tool" "AGENTS.md" "allow"
-    assert_native_pattern orchestrator "$tool" ".slim/codemap.json" "allow"
-    assert_native_pattern orchestrator "$tool" "codemap.md" "allow"
     run native_backlog_locked "$tool"
     [ "$status" -eq 0 ] \
       || { echo "FEHLER: $tool erlaubt backlog oder '*' ist nicht deny: $output" >&3; return 1; }
+  done
+  # Codemap-Allows gab es in der 12:27-Baseline nur fuer edit (dazu bash/shell
+  # "*codemap.mjs*"); write und apply_patch hatten sie nie.
+  assert_native_pattern orchestrator edit ".slim/codemap.json" "allow"
+  assert_native_pattern orchestrator edit "codemap.md" "allow"
+  assert_native_pattern orchestrator edit "*/codemap.md" "allow"
+  # Gegenprobe nicht-vakuum: write/apply_patch duerfen die Codemap-Pfade nicht
+  # erlauben (die Baseline hat dort keine Eintraege).
+  local pattern
+  for tool in write apply_patch; do
+    for pattern in ".slim/codemap.json" "codemap.md" "*/codemap.md"; do
+      assert_native_absent orchestrator "$tool" "$pattern"
+    done
   done
 }
 

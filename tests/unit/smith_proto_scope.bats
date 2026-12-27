@@ -114,14 +114,14 @@ assert_native_pattern() {
     || { echo "FEHLER: agents.$1.permissions action='$2' resource='$3' ist '$output' statt '$4'." >&3; return 1; }
 }
 
-# native_proto_locked <agent> [tools]: die genannten Tools (Default
-# edit,write,apply_patch) duerfen proto/ nicht erlauben. Fuer edit/write muss
-# "*" deny sein, sofern das Tool ueberhaupt Eintraege hat; kein allow-Muster
-# darf proto/ abdecken ("proto" im Muster oder pauschales "*"/"**").
-# Exit 3 nicht migriert.
-native_proto_locked() {
-  python3 - "$ROOT/opencode.jsonc" "$1" "${2:-edit,write,apply_patch}" <<'PY'
-import json, sys
+# native_effective <agent> <action> <path>: effektive Last-Match-Entscheidung
+# fuer einen konkreten Pfad. action- und resource-Muster werden mit fnmatch
+# gematcht; der letzte Treffer in Array-Reihenfolge gewinnt, Default deny.
+# Vorgelagerte "*"-allow-Eintraege (aus vorgelagerten Schichten) werden so von
+# spaeteren "*"-deny-Regeln ueberstimmt (last match wins). Exit 3 nicht migriert.
+native_effective() {
+  python3 - "$ROOT/opencode.jsonc" "$1" "$2" "$3" <<'PY'
+import json, sys, fnmatch
 
 def load_jsonc(path):
     src = open(path, encoding="utf-8").read()
@@ -148,21 +148,40 @@ cfg = load_jsonc(sys.argv[1])
 perms = cfg.get("agents", {}).get(sys.argv[2], {}).get("permissions")
 if not isinstance(perms, list):
     sys.exit(3)
-for tool in sys.argv[3].split(","):
-    entries = [e for e in perms if isinstance(e, dict) and e.get("action") == tool]
-    if not entries:
+action, path = sys.argv[3], sys.argv[4]
+decision = "deny"
+for e in perms:
+    if not isinstance(e, dict):
         continue
-    if tool in ("edit", "write"):
-        if not any(e.get("resource") == "*" and e.get("effect") == "deny" for e in entries):
-            print(f"{tool}: Wildcard '*' ist nicht deny")
-            sys.exit(1)
-    bad = [e.get("resource") for e in entries
-           if e.get("effect") == "allow"
-           and ("proto" in str(e.get("resource")) or e.get("resource") in ("*", "**"))]
-    if bad:
-        print(f"{tool}: " + ", ".join(map(str, bad)))
-        sys.exit(1)
+    if fnmatch.fnmatchcase(action, str(e.get("action"))) \
+       and fnmatch.fnmatchcase(path, str(e.get("resource"))):
+        decision = e.get("effect")
+print(decision)
+sys.exit(0)
 PY
+}
+
+# assert_effective_not_allow <agent> <action> <path>: die effektive Entscheidung
+# darf nicht allow sein (erwartet deny; ask wird als Hinweis gemeldet).
+assert_effective_not_allow() {
+  run native_effective "$1" "$2" "$3"
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: agents.$1.permissions nicht migriert (exit $status)." >&3; return 1; }
+  if [ "$output" = "ask" ]; then
+    echo "HINWEIS: agents.$1 $2 $3 ist 'ask' (keine Erlaubnis, aber unerwartet)." >&3
+  fi
+  [ "$output" != "allow" ] \
+    || { echo "FEHLER: agents.$1 erlaubt $2 fuer $3 effektiv (allow)." >&3; return 1; }
+}
+
+# assert_effective_allow <agent> <action> <path>: Gegenprobe, dass der Helper
+# echte Allow-Regeln erkennt (last match wins).
+assert_effective_allow() {
+  run native_effective "$1" "$2" "$3"
+  [ "$status" -eq 0 ] \
+    || { echo "FEHLER: agents.$1.permissions nicht migriert (exit $status)." >&3; return 1; }
+  [ "$output" = "allow" ] \
+    || { echo "FEHLER: agents.$1 $2 $3 effektiv '$output' statt allow." >&3; return 1; }
 }
 
 @test "TASK-96: smith darf proto/calculator.proto schreiben" {
@@ -238,10 +257,20 @@ PY
   assert_native_pattern smith write "worktrees/**/proto/**" "allow"
 }
 
+@test "TASK-97: smith hat effektiv allow fuer proto-Pfade (Gegenprobe Last-Match)" {
+  local action path
+  for action in edit write; do
+    for path in "proto/calculator.proto" "worktrees/foo/proto/calculator.proto"; do
+      assert_effective_allow smith "$action" "$path"
+    done
+  done
+}
+
 @test "TASK-97: opencode.jsonc smith apply_patch erlaubt kein proto/" {
-  run native_proto_locked smith apply_patch
-  [ "$status" -eq 0 ] \
-    || { echo "FEHLER: smith apply_patch/edit/write erlaubt proto/: $output" >&3; return 1; }
+  local path
+  for path in "proto/calculator.proto" "worktrees/foo/proto/calculator.proto"; do
+    assert_effective_not_allow smith apply_patch "$path"
+  done
 }
 
 @test "TASK-97: opencode.jsonc smith edit/write erlauben kein proto.md und kein protobuf/**" {
@@ -302,10 +331,15 @@ PY
 }
 
 @test "TASK-97: opencode.jsonc erlaubt kein proto/ fuer andere Rollen" {
-  local agent
+  # Last-Match-Auswertung fuer realistische proto-Pfade: vorgelagerte
+  # "*"-allow-Eintraege (chronicler/documenter) werden von spaeteren
+  # "*"-deny-Regeln ueberstimmt; effektiv bleibt proto/ deny.
+  local agent action path
   for agent in orchestrator prover warden judge chronicler documenter fast-generic; do
-    run native_proto_locked "$agent"
-    [ "$status" -eq 0 ] \
-      || { echo "FEHLER: $agent erlaubt proto/ in agents.$agent.permissions: $output" >&3; return 1; }
+    for action in edit write apply_patch; do
+      for path in "proto/calculator.proto" "worktrees/foo/proto/calculator.proto"; do
+        assert_effective_not_allow "$agent" "$action" "$path"
+      done
+    done
   done
 }
