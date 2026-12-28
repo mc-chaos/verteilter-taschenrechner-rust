@@ -9,9 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added read-only access to the external `_tpl_Project` repository for all
-  agents through `opencode.jsonc` permissions; `edit`, `write`, and
-  `apply_patch` are denied for that path.
+- Added an `external_directory` allow for
+  `~/opencode/opencode-slim-test/_tpl_Project/*` for all agents; `edit`,
+  `write`, and `apply_patch` are denied for that path. Shell permissions are
+  unchanged.
 - Added project-specific agent, communication, code-documentation, milestone
   completion, and skill-review documentation, plus 13 backlog and review
   templates.
