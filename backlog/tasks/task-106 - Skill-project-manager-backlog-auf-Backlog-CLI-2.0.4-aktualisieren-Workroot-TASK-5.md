@@ -6,10 +6,10 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-28T21:39:05Z'
-updated_date: '2026-12-28T21:49:30Z'
+updated_date: '2026-12-28T21:57:54Z'
 field_updated_at:
   status: '2026-12-28T21:39:10.520Z'
-  content: '2026-12-28T21:49:30.988Z'
+  content: '2026-12-28T21:57:54.060Z'
 labels: []
 dependencies: []
 priority: high
@@ -21,6 +21,8 @@ workflow_history:
   - at: '2026-12-28T21:39:10Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-28T21:57:54Z'
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -31,9 +33,9 @@ Abgleich des Skills .agents/skills/project-manager-backlog/SKILL.md mit _tpl_Pro
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 SKILL.md aus _tpl_Project ee06eb6 read-only uebernommen und Wrapper-Abschnitt scripts/backlog.sh erhalten
-- [ ] #2 Projektspezifische Zusaetze und skills-lock.json geprueft und Abweichungen dokumentiert
-- [ ] #3 CHANGELOG.md im Abschnitt Unreleased aktualisiert
+- [x] #1 SKILL.md aus _tpl_Project ee06eb6 read-only uebernommen und Wrapper-Abschnitt scripts/backlog.sh erhalten
+- [x] #2 Projektspezifische Zusaetze und skills-lock.json geprueft und Abweichungen dokumentiert
+- [x] #3 CHANGELOG.md im Abschnitt Unreleased aktualisiert
 - [ ] #4 Gates gruen und PR gemergt sowie Sync 0 0 und Worktree/Branch aufgeraeumt und Task Done
 <!-- AC:END -->
 
@@ -110,6 +112,81 @@ A4) Sync 0 0 (git rev-list --left-right --count origin/main...main = 0 0).
 A5) Worktree/Branch aufraeumen und Task auf Done setzen.
 
 Keine blockierenden Befunde gegen AC #1-#3.
+
+---
+
+author: validator
+created: 2026-12-28T21:54:31Z
+
+---
+
+Delta-Test-Gate PASS 7228d31 (Validator, Worktree M13/task-106-skill-backlog-2-0-4, Delta 0414465..7228d31). Rollen-Hoheit: 201fe4c Role: governance, Task: TASK-106 -> nur .agents/skills/project-manager-backlog/SKILL.md (OK); 7228d31 Role: backlog, Task: TASK-106 -> nur backlog/tasks/task-106 (OK). Diff-Umfang 0414465..7228d31: nur diese 2 Dateien, +212/-128; git diff --check Exit 0. Keine Secrets, Konfliktmarker oder neu eingefuegten TODO/FIXME/DEBUG-Reste im Diff. Checks (cwd Worktree, HEAD 7228d31): bash scripts/check-docs.sh --strict Exit 0 (449 Links/Anker OK); scripts/check-markdownlint.sh Exit 0 (0 Befunde, Baseline 0); python3 scripts/check-relative-links.py Exit 0 (496 Links, 0 gebrochen); scripts/doctor.sh Exit 0; bats tests/unit Exit 0 (245/245). Hinweis: direkter markdownlint auf .agents/.../SKILL.md meldet 2 Stilbefunde (MD041, MD013 Zeile 90); .agents/ ist vom Projekt-Lint ausgeschlossen. Untracked .tpl-reference/ ignoriert.
+
+---
+
+author: paladin
+created: 2026-12-28T21:55:04Z
+
+---
+
+(eingetragen durch fast-generic, da paladin kein Shell/backlog hat) Delta-Review-Votum TASK-106 zu HEAD 7228d31 (Commit 201fe4c): PASS. Merge-Freigabe erteilt (keine Must-Fix-Befunde; Integrationsauflagen A1-A5 des Judge sind Prozessschritte).
+
+Die vier Doku-Gate-Befunde sind korrekt und vollstaendig behoben:
+1. Menschliche Fragen als Task mit Assignee Mensch: Z. 54-59; reine Erkundungen ohne Schreibzugriff ausgenommen; deckungsgleich mit AGENTS.md Abschnitt 5.
+2. Lokale Integration git merge --no-ff vs. GitHub-PR: Z. 26-31 und 563-571 trennen beide Wege korrekt; deckungsgleich mit AGENTS.md Abschnitt 1.
+3. Deutsch-Regel durchgaengig: Dokument vollstaendig deutsch, englisch nur zulaessige Bezeichner/CLI-Flags/Statuswerte/Markdown-Sektionsnamen; deckungsgleich mit docs/principles.md.
+4. Wrapper-Kurzform klar gekennzeichnet: Z. 14-16 und Z. 39; Platzhalter-Charakter von backlog eindeutig.
+
+Weitere Pruefpunkte: Template-Inhalt (2.0.4) weiterhin strukturell und inhaltlich uebernommen (Finden/Lesen, Erstellung, Ausfuehrung, Finalisierung, Datensaetze/Lebenszyklus, Dokumente/Entscheidungen/Entwuerfe, Arbeitsbereich/--project, Archive/Restore/Delete, Git-Integration, Task-Aufbau), durchgaengig uebersetzt; keine erfundenen Befehle/Flags (alle aus Template; scripts/backlog.sh --help konsistent); Wrapper-Korrektheit erhalten (git rev-parse --show-toplevel, cd, exec backlog "$@"; keine Haupt-Checkout-Fehlbehauptung); keine Secrets; Rollen-Hoheit plausibel (201fe4c governance SKILL.md; 7228d31 backlog Task-Datei); skills-lock.json/CHANGELOG/scripts/backlog.sh unangetastet.
+
+Nice-to-have (kein Merge-Blocker, rein redaktionell): Z. 90 ueberzaehlige fuehrende Leerzeichen und Z. 317 verlorene Einrueckung; Z. 440 holprige Wortstellung (Bedeutung korrekt); Z. 270 "edge case" und Z. 336 "unchecked" englische Reste aus Template.
+
+Ergebnis: Merge freigegeben; frueheres Review-PASS zu 0414465 gilt fuer unveraenderte Teile fort.
+
+---
+
+author: chronicler
+created: 2026-12-28T21:55:11Z
+
+---
+
+(eingetragen durch fast-generic, da chronicler kein Shell/backlog hat) Doku-Gate TASK-106 (erneut) zu HEAD 7228d31 / Commit 201fe4c: PASS. Die vier frueheren Befunde sind behoben; kein neuer blockierender Doku-Befund.
+
+1. Menschliche Fragen: SKILL.md Z. 54-59 schreibt fuer Fragen oder Entscheidungen an Menschen ausdruecklich einen Task mit Assignee Mensch vor; stimmt mit AGENTS.md Abschnitt 5 ueberein.
+2. Integrationswege: Z. 26-31 und 557-571 unterscheiden klar zwischen lokaler Integration mit git merge --no-ff und GitHub-Veroeffentlichung per Pull Request; entspricht AGENTS.md und docs/workflow.md Abschnitt 2.
+3. Deutsch-Regel: erklaerende Prosa durchgaengig deutsch; englische CLI-Bezeichner, Flags und Backlog-Feldnamen bleiben erkennbar; passt zu docs/principles.md.
+4. Wrapper: Z. 14-16 kennzeichnen backlog in verkuerzten Beispielen als Kurzform fuer scripts/backlog.sh; Wrapper-Abschnitt und Git-Integration verweisen explizit auf den Wrapper; Git-Wurzel des aktuellen Checkouts stimmt mit scripts/backlog.sh ueberein.
+
+Stichprobe gegen .tpl-reference/project-manager-backlog/SKILL.md: CLI-Themen und Befehlsformen uebernommen; angepasste Task-/Git-Regeln projektbezogen gestuetzt. Verweise auf docs/workflow.md#1-branches-und-worktrees, #7-schreibhoheit-der-rollen, docs/principles.md und docs/task-management.md fuehren zu vorhandenen Zielen/Ankern. CHANGELOG-Eintrag [Unreleased] -> Changed weiterhin passend; README.md und docs/index.md ohne widerspruechliche Skill-Aussage.
+
+Resthinweis (nicht gate-blockierend): Beispielkommentar Z. 270 ("Schema edge case mit API-Team geklaert.") enthaelt noch eine englische Wortgruppe.
+
+Geprueft: SKILL.md vollstaendig, CHANGELOG-Eintrag, AGENTS.md, scripts/backlog.sh, docs/principles.md, docs/task-management.md, docs/workflow.md, docs/index.md, README-Setup. Keine Dateien geaendert.
+
+---
+
+author: judge
+created: 2026-12-28T21:57:20Z
+
+---
+
+Delta-Judge-Votum TASK-106 zu HEAD 7228d31 (Delta 0414465..7228d31) - fail-mit-Auflagen (Freigabe des Inhalts; verbleibende Auflagen sind reine Integrationsschritte).
+
+A1 (Doku-Gate gruen) ERFUELLT: chronicler PASS zu 7228d31 liegt im Task vor (Kommentar #146-162); die vier Doku-Gate-Befunde sind behoben - (1) menschliche Fragen als Task mit Assignee Mensch (SKILL.md Z. 54-59), (2) lokale Integration git merge --no-ff vs. GitHub-PR getrennt (Z. 26-31, 563-571), (3) Prosa durchgaengig deutsch, (4) Wrapper-Kurzform backlog=scripts/backlog.sh gekennzeichnet (Z. 14-16, 39). Resthinweis (engl. "edge case" Z. 270, "unchecked" Z. 336) nicht gate-blockierend.
+
+AC #1-#3 bleiben erfuellt: SKILL.md (625 Z.) weiterhin strukturell/inhaltlich 1:1 aus dem Template (CLI-2.0.4-Befehle, keine erfundenen Flags), jetzt vollstaendig deutsch uebersetzt; Wrapper-Abschnitt korrekt erhalten (scripts/backlog.sh: git rev-parse --show-toplevel + cd + exec backlog "$@", keine Haupt-Checkout-Fehlbehauptung); skills-lock.json, CHANGELOG.md, scripts/backlog.sh im Delta unveraendert (git diff 0414465..7228d31 -- diese Dateien leer); CHANGELOG-Eintrag [Unreleased] unangetastet.
+
+Delta-Diff 0414465..7228d31 zulaessig: nur 2 Dateien (.agents/.../SKILL.md, backlog/task-106-Datei). Rollen-Hoheit: 201fe4c Role: governance -> SKILL.md (OK, .agents/ = governance); 7228d31 Role: backlog -> Task-Datei (OK); je Task: TASK-106. git diff --check Exit 0; keine Secrets/Konfliktmarker/neuen TODO; einziger grep-Treffer ist Kommentar-Text, kein Marker. Anker docs/workflow.md#1-branches-und-worktrees vorhanden. Gate-Status: Test PASS, Review PASS (paladin, deckt Devil nach Umsetzung ab), Doku PASS, Judge = dieses Votum.
+
+Handhabung AC #4 / Done (prozesskonforme Entscheidung):
+- AC #1-#3 jetzt abhaken (--check-ac 1 --check-ac 2 --check-ac 3) durch Lane/Orchestrator; Judge aendert keine Dateien ausser Votum.
+- AC #4 NICHT vor dem Merge abhaken: es buendelt "Gates gruen" (jetzt wahr) mit Integrationsschritten (PR gemergt, Sync 0 0, Cleanup, Done), die erst NACH dem Merge abschliessbar sind. Vor-Merge-Abhaken waere eine falsche Ist-Zustands-Behauptung (verstoesst gegen "Doku beschreibt bestaetigten Ist-Zustand" und "keine stillen Fallbacks").
+- Status Done ebenfalls NICHT vor dem PR-Merge setzen (DoD-Reihenfolge: Merge -> Cleanup -> Done; Backlog verweigert Done bei offenen AC).
+- Reihenfolge: (1) AC #1-#3 abhaken + Task-Datei committen (Role: backlog), (2) Push/PR/CI gruen, Merge --no-ff mit Trailern, (3) Sync 0 0 pruefen, (4) Worktree/Branch aufraeumen, (5) danach auf main AC #4 abhaken (--check-ac 4) und Status Done setzen, mit Integrationsbeleg im Kommentar (PR-Nummer/Merge-SHA, Sync-0-0-Ausgabe, Cleanup-Bestaetigung).
+
+Auflagen (einzeln pruefbar): B1) AC #1-#3 abhaken + Task-Datei committen (Role: backlog, Task: TASK-106); B2) Push/PR/CI gruen, Merge --no-ff mit Trailern; B3) Sync 0 0 (git rev-list --left-right --count origin/main...main = 0 0); B4) Worktree/Branch aufraeumen; B5) AC #4 abhaken + Status Done mit Integrationsbeleg nach Merge.
+
+Keine blockierenden inhaltlichen Befunde; Merge des Inhalts freigegeben unter B1-B5.
 
 ---
 <!-- COMMENTS:END -->
