@@ -50,6 +50,10 @@ Eintrag `ausstehend` ist.
 Stand 2026-12-29: 97 Einträge, davon 74 `bestanden` und 23 `ausstehend`.
 `Geprüft am` nennt das Datum der dokumentierten Prüfung. Projekt-eigene Skills
 stehen zunächst auf `ausstehend`, wenn kein Review-Nachweis im Projekt vorliegt.
+Die 74 `bestanden`-Einträge umfassen Skills aus dem Template-Review. Bei
+gepinnten Upstream-Ständen belegt der gekürzte Hash die Zuordnung zum
+vollständigen Wert in `skills-lock.json`; lokale Skills ohne Hash sind in der
+Tabelle entsprechend ausgewiesen.
 
 | Skill | Quelle | Lizenz | Hash (skills-lock.json) | Status | Geprüft am | Anmerkungen |
 | --- | --- | --- | --- | --- | --- | --- |

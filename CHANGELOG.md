@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Ergänzt den Bestand um 28 Template-Skills auf insgesamt 97 und erweitert
+  `skills-lock.json` auf 93 Einträge (`TASK-103`).
+- Ergänzt das Skill-Review-Register samt Abgleichskript und Advisory in
+  `scripts/doctor.sh` sowie Dokumentation zu Agenten, Presets und Skill-Herkunft
+  (`TASK-103`).
 - Added the staged-Markdown link hook `pre-commit/050-markdown-links` and
   `scripts/check-docs.sh --strict` for documentation index, relative-link,
   and anchor checks.

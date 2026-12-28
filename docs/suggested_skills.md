@@ -3,19 +3,21 @@
 [README.md](../README.md) → [docs/index.md](index.md) →
 **suggested_skills.md**
 
-Installierte Agent-Skills in diesem Projekt und ihre Herkunft. Der installierte
-Stand ist in `skills-lock.json` gepinnt.
+Installierte Agent-Skills in diesem Projekt und ihre Herkunft. Externe Skills
+und erfasste lokale Skills stehen in `skills-lock.json`; vier installierte
+Skills haben derzeit keinen Lock-Eintrag.
 
 > Skills werden gemäß `AGENTS.md` (Abschnitt 3, „Ablage von Agents und Agent
 > Skills") unter `.agents/skills/<skill-name>/` abgelegt. Nicht portable
-> LLM-Verzeichnisse (`.claude/`, `.opencode/`) werden nicht versioniert.
+> lokale LLM-Konfiguration wird nicht versioniert; die in `AGENTS.md`
+> genannten portablen Ausnahmen unter `.opencode/` sind versioniert.
 
 ## Herkunft
 
 Externe Skills stammen aus den unten genannten Quellen und sind in
-`skills-lock.json` mit Quelle und Commit gepinnt. `project-manager-backlog`,
-`judge` und `podman-fedora-rootless` sind lokal gepflegt; dafür ist keine
-externe Quelle dokumentiert.
+`skills-lock.json` mit Quelle und Commit beziehungsweise Well-Known-Digest
+gepinnt. `project-manager-backlog`, `judge` und `podman-fedora-rootless` sind
+lokal gepflegt; dafür ist keine externe Quelle dokumentiert.
 
 ## Installation (externe Quellen)
 
@@ -164,7 +166,8 @@ Den Zweck eines Skills beschreibt seine `SKILL.md` unter
 ## Hinweise
 
 - Nach der Installation prüfen, dass die Skills unter `.agents/skills/` liegen.
-- Der installierte Stand ist in `skills-lock.json` gepinnt.
+- Der gepinnte Bestand ist in `skills-lock.json` dokumentiert; vier installierte
+  Skills haben derzeit keinen Lock-Eintrag.
 - `.agents/` ist von den Projekt-Lintern ausgeschlossen (vendorte Fremd-Skills).
 - Neue Skills vor Verwendung einem Security-Review unterziehen
   (siehe `AGENTS.md`, Abschnitt 2 und 3).
@@ -178,7 +181,10 @@ Den Zweck eines Skills beschreibt seine `SKILL.md` unter
 
 - Quelle prüfen: Security-Audit, Reputation, keine Netzwerk- oder
   Credential-Zugriffe im Skill.
-- Jeder installierte Skill steht mit Quelle und Version in `skills-lock.json`.
+- `skills-lock.json` führt die gepinnten externen Skills mit Quelle und Commit
+  beziehungsweise Well-Known-Digest sowie die dort erfassten lokalen Skills.
+  Vier installierte Skills haben derzeit keinen Lock-Eintrag; sie stehen im
+  Review-Register.
 - Kein Ersatz durch einen ähnlich klingenden Skill. Fehlt der passende Skill,
   wird er angefordert und der Task geht auf `Blocked`.
 - Ungenutzte Skills entfernen — dieselbe Logik wie bei toter Dokumentation.
