@@ -249,6 +249,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Aktualisierte den Skill `project-manager-backlog` auf die Backlog-CLI 2.0.4
+  und richtete Wrapper-, Worktree- und Git-Ablauf an den Projektregeln aus
+  (`TASK-106`).
 - Split the pre-commit quality checks into `010-lint-and-format` and
   `030-secret-scan`, and renamed the main-commit guard to
   `090-main-commit-guard`.
