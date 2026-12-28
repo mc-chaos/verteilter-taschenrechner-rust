@@ -180,6 +180,18 @@ jobs:
           echo "${GITHUB_WORKSPACE}/tmp/podman-compose-venv/bin" >> "${GITHUB_PATH}"
       - name: Robot-Akzeptanztests (Auth)
         run: bash scripts/run-robot.sh
+      # Bei einem Fehlschlag der Robot-Suite werden die Reports und die von
+      # run-robot.sh vor dem stack-down gesicherten Stack-Logs (beides unter
+      # reports/robot, gitignored) als Artefakt hochgeladen. Kurze Retention;
+      # fehlt der Pfad (z. B. Abbruch vor dem Robot-Lauf), ist das kein Fehler.
+      - name: Robot-Reports und Stack-Logs hochladen
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: robot-auth-artifacts
+          path: reports/robot/
+          if-no-files-found: ignore
+          retention-days: 7
   secret-scan:
     name: Secret Scan (gitleaks)
     runs-on: ubuntu-24.04

@@ -159,7 +159,7 @@ Login Through Idp
     ${history}=    Promise To    Wait For Response    **/api/history    timeout=30 s
     Click    ${LOGIN_BUTTON}
     ${response}=    Wait For    ${history}
-    Should Be Equal As Integers    ${response}[status]    200
+    Response Status Should Be 200    ${response}    Login: /api/history
     Wait For Elements State    ${CALCULATOR_FORM}    visible    timeout=30 s
     Get Url    not contains    /auth/
     Get Attribute    ${RECORDS_BODY}    aria-busy    ==    false
@@ -207,10 +207,39 @@ Submit Calculation
     ${calculated}=    Promise To    Wait For Response    **/api/calculate    timeout=30 s
     Click    ${CALCULATE_BTN}
     ${response}=    Wait For    ${calculated}
-    Should Be Equal As Integers    ${response}[status]    200
+    Response Status Should Be 200    ${response}    Submit Calculation: /api/calculate
     Get Element States    ${CALCULATE_BTN}    contains    enabled
     Get Attribute    ${RECORDS_BODY}    aria-busy    ==    false
     Get Text    id=current-result    ==    ${expected_result}
+
+Response Status Should Be 200
+    [Documentation]    Hartes 200-Statement fuer eine Browser-Antwort (TASK-98).
+    ...                Bei Abweichung werden Status, URL und Antwort-Body
+    ...                geloggt und der Assertion mitgegeben, damit ein 502 nicht
+    ...                als nackte Zahl im Log steht. Keine Wiederholung und
+    ...                keine Lockerung der Pruefung.
+    [Arguments]    ${response}    ${label}
+    ${status}=    Set Variable    ${response}[status]
+    ${message}=    Set Variable    ${label}: HTTP-Status ${status} statt 200
+    IF    ${status} != 200
+        ${url}=    Set Variable    ${response}[url]
+        ${body}=    Response Body For Diagnostics    ${response}
+        ${message}=    Set Variable    ${label}: HTTP-Status ${status} statt 200. URL: ${url} Body: ${body}
+        Log    ${message}    level=ERROR
+    END
+    Should Be Equal As Integers    ${status}    200    ${message}
+
+Response Body For Diagnostics
+    [Documentation]    Liest den Antwort-Body fuer die Fehlerdiagnose. Ist er
+    ...                nicht lesbar, wird das im Text benannt, damit die Diagnose
+    ...                die eigentliche Assertion nicht ueberdeckt (kein stiller
+    ...                Fallback).
+    [Arguments]    ${response}
+    ${readable}=    Run Keyword And Return Status    Should Not Be Equal    ${response}[body]    ${None}
+    IF    not ${readable}
+        RETURN    <Antwort-Body nicht lesbar>
+    END
+    RETURN    ${response}[body]
 
 History Should Contain Entry
     [Documentation]    Erwartet eine Zeile mit exakt diesem Ausdruck und

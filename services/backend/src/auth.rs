@@ -7,12 +7,14 @@
 //! autoritativen `sub`; das Backend übernimmt keinen vom Client
 //! übermittelten Eigentümer.
 //!
-//! Das JWKS wird mit einem Cache gehalten und bei einem unbekannten `kid`
-//! höchstens einmal je Mindestintervall neu geladen. Fehlt eine gültige
-//! Identität, antwortet die Middleware mit `401` und einer
-//! `WWW-Authenticate`-Challenge (docs/design-auth.md §11).
+//! Das JWKS wird mit einem Cache gehalten, beim Start im Hintergrund
+//! vorgeladen (Prefetch) und bei TTL-Ablauf stale-while-revalidate bedient;
+//! bei einem unbekannten `kid` wird höchstens einmal je Mindestintervall neu
+//! geladen. Fehlt eine gültige Identität, antwortet die Middleware mit `401`
+//! und einer `WWW-Authenticate`-Challenge (docs/design-auth.md §11).
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -184,6 +186,8 @@ struct JwksCache {
     ttl: Duration,
     cached: RwLock<Option<CachedJwks>>,
     refresh: Mutex<()>,
+    /// `true`, solange ein entkoppelter JWKS-Abruf läuft (Single-Flight).
+    refreshing: AtomicBool,
 }
 
 struct CachedJwks {
@@ -222,39 +226,111 @@ impl JwksCache {
             ttl,
             cached: RwLock::new(None),
             refresh: Mutex::new(()),
+            refreshing: AtomicBool::new(false),
         })
     }
 
     /// Liefert den Verifikationsschlüssel zu einem `kid`.
-    async fn key_for(&self, kid: &str) -> Result<DecodingKey, AuthError> {
+    ///
+    /// Ein vorhandener Schlüssel wird auch nach Ablauf der TTL sofort bedient
+    /// (Stale-while-revalidate); der Refresh läuft entkoppelt im Hintergrund.
+    /// Der eigentliche JWKS-Abruf ist vom Aufrufer-Future entkoppelt: Bricht
+    /// die Deadline den Aufruf ab, läuft der Abruf weiter und füllt den Cache.
+    async fn key_for(self: &Arc<Self>, kid: &str) -> Result<DecodingKey, AuthError> {
         if let Some(cached) = self.cached.read().await.as_ref() {
-            if cached.fetched_at.elapsed() < self.ttl {
-                if let Some(key) = decoding_key(&cached.set, kid)? {
-                    return Ok(key);
+            let age = cached.fetched_at.elapsed();
+            if let Some(key) = decoding_key(&cached.set, kid)? {
+                if age >= self.ttl {
+                    self.spawn_refresh();
                 }
-                if cached.fetched_at.elapsed() < MIN_REFRESH_INTERVAL {
-                    return Err(unknown_kid(kid));
-                }
+                return Ok(key);
             }
-        }
-
-        let _guard = self.refresh.lock().await;
-        if let Some(cached) = self.cached.read().await.as_ref() {
-            if cached.fetched_at.elapsed() < MIN_REFRESH_INTERVAL {
-                if let Some(key) = decoding_key(&cached.set, kid)? {
-                    return Ok(key);
-                }
+            if age < MIN_REFRESH_INTERVAL {
                 return Err(unknown_kid(kid));
             }
         }
 
-        let set = self.fetch().await?;
-        let key = decoding_key(&set, kid)?.ok_or_else(|| unknown_kid(kid))?;
-        *self.cached.write().await = Some(CachedJwks {
-            set,
-            fetched_at: Instant::now(),
+        self.populate().await?;
+        let cached = self.cached.read().await;
+        let cached = cached
+            .as_ref()
+            .ok_or_else(|| AuthError::new("Das JWKS konnte nicht geladen werden."))?;
+        decoding_key(&cached.set, kid)?.ok_or_else(|| unknown_kid(kid))
+    }
+
+    /// Lädt das JWKS serialisiert und vom Aufrufer entkoppelt: Der HTTP-Abruf
+    /// läuft in einem eigenen Task, damit ein Abbruch des Aufrufer-Futures ihn
+    /// nicht abbricht und den Cache nicht kalt zurücklässt. Die
+    /// Double-Check-Prüfung verhindert einen redundanten Abruf direkt nach
+    /// einem parallelen erfolgreichen Abruf.
+    async fn populate(self: &Arc<Self>) -> Result<(), AuthError> {
+        let _guard = self.refresh.lock().await;
+        if let Some(cached) = self.cached.read().await.as_ref() {
+            if cached.fetched_at.elapsed() < MIN_REFRESH_INTERVAL {
+                return Ok(());
+            }
+        }
+        // Single-Flight: Läuft bereits ein entkoppelter Abruf (der vorherige
+        // Aufrufer hat den Mutex bei Deadline-Abbruch freigegeben, sein Abruf
+        // läuft aber weiter), warten wir auf dessen Abschluss statt einen
+        // zweiten Abruf zu starten.
+        if self.refreshing.load(Ordering::Acquire) {
+            drop(_guard);
+            self.wait_until_idle().await;
+            return Ok(());
+        }
+
+        self.refreshing.store(true, Ordering::Release);
+        let cache = Arc::clone(self);
+        let task = tokio::spawn(async move {
+            match cache.fetch().await {
+                Ok(set) => {
+                    *cache.cached.write().await = Some(CachedJwks {
+                        set,
+                        fetched_at: Instant::now(),
+                    });
+                    cache.refreshing.store(false, Ordering::Release);
+                    Ok(())
+                }
+                Err(err) => {
+                    // Klare Reset-Logik auch im Fehlerfall.
+                    cache.refreshing.store(false, Ordering::Release);
+                    Err(err)
+                }
+            }
         });
-        Ok(key)
+        match task.await {
+            Ok(result) => result,
+            Err(join_err) => {
+                self.refreshing.store(false, Ordering::Release);
+                Err(AuthError::new(format!(
+                    "JWKS-Abruf ist abgebrochen: {join_err}"
+                )))
+            }
+        }
+    }
+
+    /// Wartet, bis der laufende entkoppelte Abruf beendet ist (Erfolg oder
+    /// Fehler). Hält keine Locks; die kurze Poll-Periode betrifft nur das
+    /// seltene Zeitfenster eines in-flight-Abrufs.
+    async fn wait_until_idle(&self) {
+        loop {
+            if !self.refreshing.load(Ordering::Acquire) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Stößt einen entkoppelten JWKS-Abruf im Hintergrund an (Prefetch beim
+    /// Start und Stale-while-revalidate). Fehler sind sichtbar, nicht stumm.
+    fn spawn_refresh(self: &Arc<Self>) {
+        let cache = Arc::clone(self);
+        tokio::spawn(async move {
+            if let Err(err) = cache.populate().await {
+                eprintln!("JWKS-Abruf im Hintergrund fehlgeschlagen: {err}");
+            }
+        });
     }
 
     async fn fetch(&self) -> Result<JwkSet, AuthError> {
@@ -311,7 +387,7 @@ fn decoding_key(set: &JwkSet, kid: &str) -> Result<Option<DecodingKey>, AuthErro
 
 /// Quelle der Verifikationsschlüssel.
 enum KeySource {
-    Remote(JwksCache),
+    Remote(Arc<JwksCache>),
     Static(JwkSet),
 }
 
@@ -334,14 +410,21 @@ impl TokenValidator {
     /// Erzeugt einen Prüfer mit JWKS-Cache.
     ///
     /// `ca_cert_path` ergänzt optional die Vertrauenswurzel für das interne
-    /// HTTPS des IdP; ohne Pfad gelten die System-Wurzeln.
+    /// HTTPS des IdP; ohne Pfad gelten die System-Wurzeln. Der JWKS-Prefetch
+    /// läuft als Hintergrund-Task und setzt eine aktive Tokio-Runtime voraus.
     pub fn new(config: AuthConfig, ca_cert_path: Option<&str>) -> Result<Self, AuthError> {
-        let keys = KeySource::Remote(JwksCache::new(
+        let cache = Arc::new(JwksCache::new(
             config.jwks_url.clone(),
             config.jwks_ttl,
             ca_cert_path,
         )?);
-        Ok(Self { config, keys })
+        // Prefetch: das JWKS wird bereits beim Start im Hintergrund geladen,
+        // damit der erste Request nicht auf den langsamen IdP wartet (TASK-98).
+        cache.spawn_refresh();
+        Ok(Self {
+            config,
+            keys: KeySource::Remote(cache),
+        })
     }
 
     /// Erzeugt einen Prüfer mit festem JWK-Set (Tests, statische Schlüssel).

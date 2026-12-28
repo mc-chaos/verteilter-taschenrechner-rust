@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added failure diagnostics to the Robot auth run: `scripts/run-robot.sh`
+  saves container logs under `reports/robot/` before teardown, and CI uploads
+  the reports and logs as the `robot-auth-artifacts` artifact on failure.
 - Added the Robot Framework auth acceptance suite in `tests/robot/`, its
   `scripts/run-robot.sh` runner, and the independent `robot-auth` CI job.
   The suite checks IdP login and logout, user separation, unauthenticated
@@ -341,6 +344,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed intermittent Robot auth `502` responses by prefetching JWKS when the
+  backend starts and running cache fetches independently of request
+  cancellation. Cached keys remain available while an expired cache refreshes.
 - Added `protobuf-compiler` to the backend builder image for `protoc` during
   tonic/prost code generation. Made `stack-down.sh` read shared secrets from
   the main checkout and provide neutral Compose placeholders, so teardown
