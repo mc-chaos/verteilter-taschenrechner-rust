@@ -151,7 +151,7 @@ Reihenfolge.
 | `pre-commit/010-lint-and-format` | Prüft versionierte Shell-Dateien und Hooks mit ShellCheck (ohne `.agents/`), versionierte YAML-Dateien mit yamllint (ohne `backlog/` und `.agents/`) sowie versionierte JSON-Dateien mit `python3 -m json.tool` (ohne `.agents/`). Sind Rust-Dateien gestagt, laufen `scripts/cargo.sh fmt --all -- --check` und Clippy im gepinnten Container. Fehlende optionale Werkzeuge werden als Warnung gemeldet. |
 | `pre-commit/020-hygiene` | Bash 4.4 oder neuer. Prüft gestagte Dateien auf Konfliktmarker, Case-Kollisionen gegen den Index und eine Größe über 1 MiB. `.agents/` ist ausgenommen; ein Befund blockiert den Commit. |
 | `pre-commit/030-secret-scan` | Scannt den gestagten Diff zuerst mit lokalem gitleaks, sonst mit dem gepinnten Podman-Image `ghcr.io/gitleaks/gitleaks:v8.30.1`, wenn es verfügbar und der Checkout kein Worktree ist. Andernfalls läuft ein erweiterter Minimal-Fallback; im Worktree wird der nicht nutzbare Podman-Pfad ausdrücklich gemeldet. Treffer blockieren den Commit. |
-| `pre-commit/050-markdown-links` | Bash 4.4 oder neuer. Prüft gestagte Markdown-Dateien außer `.agents/` mit `python3 scripts/check-relative-links.py` auf relative Links und Datei-Anker; externe URLs werden übersprungen. Ohne `python3` wird der Check mit einem Hinweis übersprungen. |
+| `pre-commit/050-markdown-links` | Bash 4.4 oder neuer. Bei gestagten Markdown-Dateien außer `.agents/` ruft der Hook – sofern `python3` verfügbar ist – `python3 scripts/check-relative-links.py` auf. Dieses Skript prüft alle versionierten Markdown-Dateien außer `.agents/` auf relative Links und Datei-Anker; externe URLs werden übersprungen. Fehlt `python3`, weist der Hook darauf hin und überspringt den Check. |
 | `pre-commit/090-main-commit-guard` | Lehnt direkte Commits nur auf `main` ab. Detached HEAD und andere Branches sind nicht betroffen. Merge-Commits bleiben erlaubt, wenn der worktree-sicher ermittelte `MERGE_HEAD` existiert. |
 | `pre-push/010-prevent-main-push` | Blockiert Pushes auf `main`, den über `origin/HEAD` ermittelten Default-Branch und zusätzliche `PROTECTED_BRANCHES`. Wenn `backlog/` existiert, prüft es außerdem das Task-Branch-Muster; `BRANCH_PATTERN` ersetzt es, `BRANCH_CHECK=off` schaltet diese Musterprüfung ab. |
 | `pre-push/020-tag-version-consistency` | Gepushte `v*`-Tags müssen exakt `v` plus Version sein. Versionsquelle: `Cargo.toml`, `pyproject.toml`, `package.json`, `VERSION`. Fehlende Quelle oder Werkzeug wird als Hinweis übersprungen. |
@@ -177,7 +177,9 @@ Einige Template-Hooks und Hilfsskripte sind bewusst nicht übernommen:
 - `pre-push/040-conventional-commits-range`: redundant; das Projekt verwendet
   kein `cz`.
 - `post-checkout`, `post-merge` mit uv-Synchronisierung und
-  `pre-push/030-uv-lock-check`: das Projekt verwendet weder Python noch uv.
+  `pre-push/030-uv-lock-check`: Das Projekt nutzt kein Python-/uv-
+  Paketmanagement (`pyproject.toml` und `uv.lock` fehlen); Python 3 wird für
+  einzelne Skripte verwendet.
 - Das Template-Skript `scripts/backlog-hygiene.sh` erwartet
   `milestone`/`Parent`, die das Projekt-Backlog-Schema nicht hat; der
   Testlauf meldete 229 Warnungen und `--strict` schlug fehl.
