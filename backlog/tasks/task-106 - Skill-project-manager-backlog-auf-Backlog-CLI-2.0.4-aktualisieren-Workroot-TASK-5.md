@@ -3,13 +3,13 @@ id: TASK-106
 title: >-
   Skill project-manager-backlog auf Backlog-CLI 2.0.4 aktualisieren (Workroot
   TASK-5)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-28T21:39:05Z'
-updated_date: '2026-12-28T21:57:54Z'
+updated_date: '2026-12-28T22:11:22Z'
 field_updated_at:
-  status: '2026-12-28T21:39:10.520Z'
-  content: '2026-12-28T21:57:54.060Z'
+  status: '2026-12-28T22:11:22.982Z'
+  content: '2026-12-28T22:11:20.994Z'
 labels: []
 dependencies: []
 priority: high
@@ -23,6 +23,11 @@ workflow_history:
     status: In Progress
   - at: '2026-12-28T21:57:54Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-28T22:11:20Z'
+    checked: {ac: [4]}
+  - at: '2026-12-28T22:11:22Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -36,7 +41,7 @@ Abgleich des Skills .agents/skills/project-manager-backlog/SKILL.md mit _tpl_Pro
 - [x] #1 SKILL.md aus _tpl_Project ee06eb6 read-only uebernommen und Wrapper-Abschnitt scripts/backlog.sh erhalten
 - [x] #2 Projektspezifische Zusaetze und skills-lock.json geprueft und Abweichungen dokumentiert
 - [x] #3 CHANGELOG.md im Abschnitt Unreleased aktualisiert
-- [ ] #4 Gates gruen und PR gemergt sowie Sync 0 0 und Worktree/Branch aufgeraeumt und Task Done
+- [x] #4 Gates gruen und PR gemergt sowie Sync 0 0 und Worktree/Branch aufgeraeumt und Task Done
 <!-- AC:END -->
 
 ## Comments
@@ -187,6 +192,15 @@ Handhabung AC #4 / Done (prozesskonforme Entscheidung):
 Auflagen (einzeln pruefbar): B1) AC #1-#3 abhaken + Task-Datei committen (Role: backlog, Task: TASK-106); B2) Push/PR/CI gruen, Merge --no-ff mit Trailern; B3) Sync 0 0 (git rev-list --left-right --count origin/main...main = 0 0); B4) Worktree/Branch aufraeumen; B5) AC #4 abhaken + Status Done mit Integrationsbeleg nach Merge.
 
 Keine blockierenden inhaltlichen Befunde; Merge des Inhalts freigegeben unter B1-B5.
+
+---
+
+author: orchestrator
+created: 2026-12-28T22:11:20Z
+
+---
+
+Integrationsbeleg (Orchestrator, gemaess Judge-Auflage B5): PR #55 gemergt (https://github.com/mc-chaos/verteilter-taschenrechner-rust/pull/55), Merge-Commit d0fa17c (2026-12-28T22:10:32Z); CI 17/19 pass (2 Robot-Auth-Fails bekannter Redis-Stream-502-Flake, nicht required); 0 offene Review-Threads; main sync 0 0; Worktree/Branch M13/task-106-skill-backlog-2-0-4 aufgeraeumt und entfernt; AC #1-#3 im Feature-Branch abgehakt und gemergt; AC #4 damit erfuellt (Gates gruen, PR gemergt, Sync 0 0, Cleanup); Status Done ueber diesen Backlog-Branch/PR.
 
 ---
 <!-- COMMENTS:END -->
