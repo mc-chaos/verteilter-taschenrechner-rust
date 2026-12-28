@@ -148,7 +148,7 @@ die Datei schreibt.
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `proto/`, `services/backend/`, `services/frontend/`, `services/webui/`, Manifeste | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
-| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.tools/`, `opencode.jsonc`, `.opencode/`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, `.markdownlint.yaml`, Beispiel-Umgebungsdatei | `warden` |
+| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/`, `.cursorrules`, `.tools/`, `opencode.jsonc`, `.opencode/`, `.megalinter.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, `.markdownlint.yaml`, Beispiel-Umgebungsdatei | `warden` |
 | `backlog` | `backlog/` | `fast-generic` |
 
 Zu den Manifesten zählen `Cargo.toml`, `Cargo.lock`, `package.json`,
@@ -351,7 +351,7 @@ pflegt Tasks, transkribiert aber keine Voten.
   grünen Gates mergen, danach lokal `git pull --ff-only origin main`.
 - **Schutz gegen direkte `main`-Commits:** GitHub-Branch-Protection, der
   pre-push-Hook `.githooks/hooks/pre-push/010-prevent-main-push` und der
-  pre-commit-Hook `.githooks/hooks/pre-commit/010-prevent-main-commit` (lehnt
+  pre-commit-Hook `.githooks/hooks/pre-commit/090-main-commit-guard` (lehnt
   direkte Commits auf `main` ab, Merge-Commits erlaubt) verhindern direkte
   Commits und Pushes auf `main`.
 - Entwicklung findet in einem **Git-Worktree** statt; der Haupt-Checkout bleibt
@@ -408,6 +408,10 @@ Details: [docs/security.md](docs/security.md).
   ablegen (z. B. `.agents/skills/judge/`).
 - **Keine LLM-spezifischen Verzeichnisse** wie `.claude/`, `.cursor/`,
   `.github/copilot/` o. Ä. versionieren.
+- **Ausnahme Pointer-Dateien:** `.cursorrules` und
+  `.github/copilot-instructions.md` werden versioniert; sie verweisen nur auf
+  `AGENTS.md` und enthalten keine eigenen Regeln. Für die
+  LLM-Konfigurationsverzeichnisse bleibt es beim Verbot.
 - Lokale LLM-Konfiguration (`.claude/`, `.opencode/`) ist **nicht portabel**:
   Sie steht in `.gitignore` und bleibt auf dem jeweiligen Rechner.
 - **Ausnahmen in `.opencode/`:** Versioniert werden die portablen Teile
@@ -422,7 +426,8 @@ Details: [docs/security.md](docs/security.md).
   keine `permission`-Blöcke mehr (oh-my-opencode-slim lehnt sie seit 3.0.10
   ab). Dort stehen weiterhin Prompt, Skills, Modelle und Presets.
 - Versioniert werden nur portable Dateien: `AGENTS.md`, der schlanke
-  Claude-Einstieg `CLAUDE.md`, `.agents/` sowie die genannten Ausnahmen
+  Claude-Einstieg `CLAUDE.md`, `.agents/`, die Pointer-Dateien `.cursorrules`
+  und `.github/copilot-instructions.md` sowie die genannten Ausnahmen
   unter `.opencode/`.
 - Die OpenCode-Konfiguration des Projekts liegt in `opencode.jsonc` im
   Wurzelverzeichnis und wird versioniert. Sie enthält keine Zugangsdaten.
