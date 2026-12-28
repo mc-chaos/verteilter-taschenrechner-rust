@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the staged-Markdown link hook `pre-commit/050-markdown-links` and
+  `scripts/check-docs.sh --strict` for documentation index, relative-link,
+  and anchor checks.
+- Added `.github/PULL_REQUEST_TEMPLATE.md` and the pointers
+  `.github/copilot-instructions.md` and `.cursorrules`, which direct readers to
+  `AGENTS.md`.
 - Added an `external_directory` allow for
   `~/opencode/opencode-slim-test/_tpl_Project/*` for all agents; `edit`,
   `write`, and `apply_patch` are denied for that path. Shell permissions are
@@ -243,6 +249,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Split the pre-commit quality checks into `010-lint-and-format` and
+  `030-secret-scan`, and renamed the main-commit guard to
+  `090-main-commit-guard`.
+- Required a `Task:` commit trailer after project startup, except for
+  `Role: backlog`; expanded the `warden` write scope to `.github/` and
+  `.cursorrules`.
+- Added Bash 4.4 guards to `commit-msg/060-role-write-scope`,
+  `pre-commit/020-hygiene`, and `pre-commit/050-markdown-links`.
 - Updated the Git workflow to synchronize local `main` with `origin/main`,
   including a required `git fetch origin` and
   `git rev-list --left-right --count origin/main...main` check returning
@@ -300,12 +314,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raw keys. `scripts/stack-up.sh` no longer generates a plaintext-password
   Collector overlay at runtime, and `.gitignore` now ignores other files under
   `services/otel/runtime/` while keeping the versioned overlay.
-- Narrowed the `pre-commit` secret-scan fallback in
-  `.githooks/hooks/pre-commit/010-quality-checks`: for the assignment heuristic,
-  `${…}` expansions are stripped from the scanned line and only values starting
-  with `$` count as references — YAML anchors and aliases (`&`, `*`) are no
-  longer exempt, because they can carry literals. The known-secret patterns
-  still scan the unchanged line.
+- Historical: narrowed the secret-scan fallback in the former
+  `.githooks/hooks/pre-commit/010-quality-checks`, since split into
+  `pre-commit/010-lint-and-format` and `pre-commit/030-secret-scan`: for the
+  assignment heuristic, `${…}` expansions are stripped from the scanned line
+  and only values starting with `$` count as references — YAML anchors and
+  aliases (`&`, `*`) are not exempt because they can carry literals. The
+  known-secret patterns still scan the unchanged line.
 - `scripts/run-e2e.sh` now reads the shared secrets from
   `config/local-secrets.conf` in the main checkout (not
   the worktree), requires the login and backend-API

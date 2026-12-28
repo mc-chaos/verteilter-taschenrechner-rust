@@ -32,8 +32,10 @@
 
 set -euo pipefail
 
-if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
-  echo "[role-write-scope] FEHLER: Bash 4 oder neuer wird benoetigt." >&2
+bash_major="${BASH_VERSINFO[0]:-0}"
+bash_minor="${BASH_VERSINFO[1]:-0}"
+if [ "$bash_major" -lt 4 ] || { [ "$bash_major" -eq 4 ] && [ "$bash_minor" -lt 4 ]; }; then
+  echo "[role-write-scope] FEHLER: Bash 4.4 oder neuer wird benoetigt (gefunden: $BASH_VERSION)." >&2
   exit 1
 fi
 
@@ -96,7 +98,7 @@ prover)
   role_paths=(tests/)
   ;;
 warden)
-  role_paths=(podman-compose.yml config/ services/db/ services/otel/ scripts/ .github/workflows/ .githooks/ .opencode/ .tools/ opencode.jsonc .megalinter.yaml .yamllint .gitignore .editorconfig .dockerignore .containerignore skills-lock.json .markdownlint.yaml ".env.example")
+  role_paths=(podman-compose.yml config/ services/db/ services/otel/ scripts/ .github/ .githooks/ .opencode/ .tools/ opencode.jsonc .megalinter.yaml .yamllint .gitignore .editorconfig .dockerignore .containerignore .cursorrules skills-lock.json .markdownlint.yaml ".env.example")
   ;;
 backlog)
   role_paths=(backlog/)

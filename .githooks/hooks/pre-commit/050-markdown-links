@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Linting: shellcheck .githooks/hooks/pre-commit/050-markdown-links
+# Testing: bash -n; bats tests/unit/pre_commit_markdown_links.bats
+# Frameworks: git, bash, python3
+#
+# Prueft gestagte Markdown-Dateien (ausser .agents/) auf tote relative
+# Links und Anker ueber scripts/check-relative-links.py. Externe URLs
+# bleiben unberuehrt. Ist python3 nicht verfuegbar, wird der Check mit
+# klarem Hinweis uebersprungen (Exit 0).
+
+set -euo pipefail
+
+bash_major="${BASH_VERSINFO[0]:-0}"
+bash_minor="${BASH_VERSINFO[1]:-0}"
+if [ "$bash_major" -lt 4 ] || { [ "$bash_major" -eq 4 ] && [ "$bash_minor" -lt 4 ]; }; then
+  echo "[pre-commit] FEHLER: Bash 4.4 oder neuer wird benoetigt (gefunden: $BASH_VERSION)." >&2
+  exit 1
+fi
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# .agents/ ausschliessen: dort liegen vendorte Fremd-Skills, deren Links
+# nicht unsere sind.
+mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR -- '*.md' | grep -Ev '^\.agents/')
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "[pre-commit] Keine gestagten Markdown-Dateien, Link-Check uebersprungen."
+  exit 0
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "[pre-commit] Hinweis: python3 nicht verfuegbar, Link-Check uebersprungen."
+  exit 0
+fi
+
+echo "[pre-commit] Pruefe relative Links und Anker in Markdown-Dateien..."
+python3 scripts/check-relative-links.py

@@ -6,7 +6,8 @@
 # Dreistufig: (1) lokales conventional-pre-commit, (2) uvx mit gepinnter
 # Version, (3) eingebaute Bash-Regex-Pruefung ohne externe Abhaengigkeit.
 # Stufe 3 blockiert weiterhin bei einem Formatverstoss. Merge-Commits und
-# Reverts sind erlaubt.
+# Reverts sind erlaubt. Ab Projektstart (backlog/ vorhanden) erzaehlt der
+# Hook zusaetzlich den `Task:`-Trailer (Ausnahme: Role: backlog).
 
 set -euo pipefail
 
@@ -17,6 +18,28 @@ types="feat fix refactor perf docs test chore build ci style revert bump"
 if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
   echo "[commit-msg] FEHLER: Commit-Nachrichtendatei fehlt." >&2
   exit 1
+fi
+
+# Ab Projektstart (backlog/ vorhanden) traegt jeder Commit seinen Task als
+# `Task: <id>`-Trailer. Ausnahme ist der taegliche Backlog-Branch
+# (`Role: backlog`). Geprueft wird ausschliesslich die uebergebene Nachricht,
+# nie die Historie; bestehende Commits bleiben unberuehrt.
+if [ -d backlog ]; then
+  role_trailer="$(sed -n '/^[[:space:]]*#/d; s/^[[:space:]]*Role:[[:space:]]*//p' "$msg_file" | tail -n 1 | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  if [ "$role_trailer" != "backlog" ]; then
+    task_trailer="$(sed -n '/^[[:space:]]*#/d; s/^[[:space:]]*Task:[[:space:]]*//p' "$msg_file" | tail -n 1 | tr -d '[:space:]')"
+    if [ -z "$task_trailer" ]; then
+      echo "[commit-msg] FEHLER: 'Task:'-Trailer fehlt." >&2
+      echo "[commit-msg]   Ab Projektstart (backlog/ vorhanden) traegt jeder Commit seinen Task." >&2
+      echo "[commit-msg]   Beispiel:" >&2
+      echo "[commit-msg]     feat(hooks): Task-Trailer erzwingen" >&2
+      echo "[commit-msg]     " >&2
+      echo "[commit-msg]     Role: warden" >&2
+      echo "[commit-msg]     Task: TASK-102" >&2
+      echo "[commit-msg]   Ausnahme: der taegliche Backlog-Branch (Role: backlog)." >&2
+      exit 1
+    fi
+  fi
 fi
 
 if command -v conventional-pre-commit > /dev/null 2>&1; then

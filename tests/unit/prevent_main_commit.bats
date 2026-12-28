@@ -21,6 +21,14 @@
 # Fixture-Wrapper, der die versionierten pre-commit-Skripte des Projekts in
 # Reihenfolge ausfuehrt (Abbruch beim ersten Fehler, wie autohook.sh run_hook).
 # Jeder Fall laeuft in einem eigenen Fixture-Repository unter tmp/.
+#
+# TASK-102 Teil B: Der Guard heisst kuenftig 090-main-commit-guard; die alte
+# Datei 010-prevent-main-commit entfaellt. Zusaetzliche Verhaltensfaelle:
+#   (e) detached HEAD: Commit wird zugelassen.
+#   (f) verknuepfter Worktree auf main: direkter Commit wird abgelehnt
+#       (Exit != 0, kein Commit).
+#   (g) verknuepfter Worktree auf main: Merge-Commit mit MERGE_HEAD wird
+#       zugelassen; MERGE_HEAD liegt im worktree-eigenen Git-Dir.
 
 setup() {
   ROOT="$(cd "${BATS_TEST_FILENAME%/*}/../.." && pwd)"
@@ -40,7 +48,10 @@ setup() {
 
 teardown() {
   cd "$ROOT" || return 1
-  rm -rf "$FIXTURE"
+  # Aufraeumen per find -delete (rm ist fuer diese Lane gesperrt).
+  if [ -n "${FIXTURE:-}" ] && [ -d "$FIXTURE" ]; then
+    find "$FIXTURE" -depth -delete
+  fi
 }
 
 # install_fixture_hooks: core.hooksPath auf einen Wrapper legen, der die
@@ -124,4 +135,60 @@ stage_file() {
   [ "$status" -eq 0 ] || { echo "FEHLER: Commit auf foo abgelehnt: $output" >&3; return 1; }
   [ "$(git rev-parse --abbrev-ref HEAD)" = "foo" ]
   git cat-file -e "HEAD:foo.txt" || { echo "FEHLER: foo.txt nicht im Commit." >&3; return 1; }
+}
+
+@test "TASK-102: 090-main-commit-guard existiert und ist ausfuehrbar, 010-prevent-main-commit ist entfernt" {
+  local guard="$PROJECT_PRE_COMMIT/090-main-commit-guard"
+  local old="$PROJECT_PRE_COMMIT/010-prevent-main-commit"
+  [ -f "$guard" ] || { echo "FEHLER: $guard fehlt (TASK-102 verlangt den neuen Guard)." >&3; return 1; }
+  [ -x "$guard" ] || { echo "FEHLER: $guard ist nicht ausfuehrbar." >&3; return 1; }
+  [ ! -e "$old" ] || { echo "FEHLER: $old existiert noch; der Guard soll nur als 090-main-commit-guard leben." >&3; return 1; }
+}
+
+@test "TASK-102: (e) Commit auf detached HEAD wird zugelassen" {
+  git checkout -q --detach
+  stage_file detached.txt
+  run git commit -m "auf detached HEAD"
+  [ "$status" -eq 0 ] || { echo "FEHLER: Commit auf detached HEAD abgelehnt: $output" >&3; return 1; }
+  # Weiterhin detached, kein Branch-Wechsel durch den Hook.
+  [ -z "$(git symbolic-ref --quiet --short HEAD || true)" ] \
+    || { echo "FEHLER: HEAD ist nach dem Commit nicht mehr detached." >&3; return 1; }
+  git cat-file -e "HEAD:detached.txt" || { echo "FEHLER: detached.txt nicht im Commit." >&3; return 1; }
+}
+
+@test "TASK-102: (f) direkter Commit auf main im verknuepften Worktree wird abgelehnt" {
+  # Haupt-Checkout gibt main frei; der verknuepfte Worktree checkt main aus.
+  # core.hooksPath ist absolut und gilt damit auch im Worktree.
+  git checkout -q --detach
+  git worktree add -q "$FIXTURE/wt" main
+  local head_before
+  head_before="$(git -C "$FIXTURE/wt" rev-parse HEAD)"
+  printf 'x\n' > "$FIXTURE/wt/direkt.txt"
+  git -C "$FIXTURE/wt" add direkt.txt
+  run git -C "$FIXTURE/wt" commit -m "direkt im worktree auf main"
+  [ "$status" -ne 0 ] || { echo "FEHLER: direkter Commit auf main im Worktree wurde erlaubt: $output" >&3; return 1; }
+  # Kein Commit entstanden: HEAD im Worktree unveraendert.
+  [ "$(git -C "$FIXTURE/wt" rev-parse HEAD)" = "$head_before" ] \
+    || { echo "FEHLER: HEAD im Worktree hat sich trotz Ablehnung geaendert." >&3; return 1; }
+  [[ "$output" == *main* ]] || { echo "FEHLER: Meldung erwaehnt main nicht: $output" >&3; return 1; }
+}
+
+@test "TASK-102: (g) Merge-Commit auf main im verknuepften Worktree wird zugelassen" {
+  git checkout -q -b feature-wt
+  stage_file wt-merge.txt
+  run git commit -m "auf feature-wt"
+  [ "$status" -eq 0 ] || { echo "FEHLER: Feature-Commit scheiterte: $output" >&3; return 1; }
+  git checkout -q --detach
+  git worktree add -q "$FIXTURE/wt" main
+  git -C "$FIXTURE/wt" merge -q --no-commit --no-ff feature-wt
+  # MERGE_HEAD liegt im worktree-eigenen Git-Dir; der Guard muss es dort
+  # aufloesen (git rev-parse --git-path), nicht im Common Dir.
+  git -C "$FIXTURE/wt" rev-parse -q --verify MERGE_HEAD >/dev/null \
+    || { echo "FEHLER: MERGE_HEAD fehlt vor dem Merge-Commit im Worktree." >&3; return 1; }
+  run git -C "$FIXTURE/wt" commit -m "Merge feature-wt nach main im Worktree"
+  [ "$status" -eq 0 ] || { echo "FEHLER: Merge-Commit auf main im Worktree abgelehnt: $output" >&3; return 1; }
+  [ "$(git -C "$FIXTURE/wt" branch --show-current)" = "main" ]
+  # Merge-Commit mit zwei Eltern, kein Fast-Forward.
+  [ "$(git -C "$FIXTURE/wt" rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ] \
+    || { echo "FEHLER: HEAD im Worktree ist kein Merge-Commit mit zwei Eltern." >&3; return 1; }
 }

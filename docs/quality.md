@@ -127,22 +127,67 @@ sind diese Fälle durch 10 Bats-Fälle in
 die Gegenprobe, dass ein Anker auf `b.md#fehlt`
 scheitert, obwohl die Zieldatei existiert.
 
+## Projekt-Dokumentationscheck
+
+`bash scripts/check-docs.sh --strict` prüft, ob alle Markdown-Dateien direkt
+unter `docs/` (außer `index.md`) in `docs/index.md` verlinkt sind und ob die
+relativen Links und Datei-Anker in `README.md` sowie `docs/**/*.md` auf
+vorhandene Ziele zeigen. Externe URLs werden nicht geprüft. Ohne `python3`
+entfällt die Ankerprüfung; ohne `--strict` meldet das Skript Befunde, endet
+aber mit Exit `0`. Mit `--strict` führt ein Befund zu Exit `1`.
+
 ## Git-Hooks
 
 Autohook wird mit `bash .githooks/autohook.sh install` eingerichtet. Der
 Dispatcher läuft in Haupt-Checkout und Worktrees über gemeinsame Hook-
 Einstiege. Er führt alle Skripte eines Hook-Typs aus und liefert den ersten
-Fehlerstatus zurück.
+Fehlerstatus zurück. Die Skripte eines Hook-Typs laufen in lexikografischer
+Reihenfolge.
 
 | Hook | Prüfung |
 |---|---|
-| `commit-msg/010-conventional-commits` | Conventional-Commit-Betreff; `conventional-pre-commit`, danach `uvx` mit `conventional-pre-commit==4.5.0`, danach integrierte Bash-Prüfung. Merge-Commits und Reverts sind erlaubt. |
-| `commit-msg/060-role-write-scope` | Liest `Role:` ausschließlich aus dem Nachrichtenpfad, den Git als `$1` übergibt; kein Rückfall auf `COMMIT_EDITMSG`, Umgebungsvariable oder `HEAD`. Ab Projektstart ist der Trailer Pflicht. Außerhalb von Merge-Commits werden nur gestagte hinzugefügte, geänderte, umbenannte und kopierte Dateien gegen die Rolle geprüft; Löschungen werden nicht erfasst. Bei Merge-Commits bleibt der Trailer Pflicht, die Pfadprüfung entfällt. |
-| `.githooks/hooks/pre-commit/010-prevent-main-commit` | Lehnt direkte Commits auf `main` ab; Merge-Commits mit vorhandenem `MERGE_HEAD` bleiben erlaubt. Läuft in Sortierreihenfolge vor `010-quality-checks` und `020-hygiene`. |
-| `pre-commit/010-quality-checks` | Prüft versionierte Shell-Skripte und Hooks (Shellcheck; `.agents/` ausgenommen); versionierte YAML-Dateien (yamllint; `backlog/` und `.agents/` ausgenommen); versionierte JSON-Dateien (`python3 -m json.tool`; `.agents/` ausgenommen); den gestagten Diff im mehrstufigen Secret-Scan. Wenn Rust-Dateien gestagt sind, prüft der Hook `scripts/cargo.sh fmt --all -- --check` und `scripts/cargo.sh clippy --workspace --all-targets -- -D warnings`. Gefundene Secrets blockieren; fehlende optionale Werkzeuge werden als Warnung gemeldet. |
-| `pre-commit/020-hygiene` | Konfliktmarker, Case-Kollisionen gegen den Index und Dateien über 1 MiB; `.agents/` ist ausgenommen; Befund blockiert. |
-| `pre-push/010-prevent-main-push` | Blockiert Push auf `main` und den ermittelten Default-Branch; mit Backlog-Start prüft er das Task-Branch-Muster; `PROTECTED_BRANCHES`, `BRANCH_PATTERN` und `BRANCH_CHECK` konfigurieren die Branch-Prüfung. |
+| `commit-msg/010-conventional-commits` | Prüft zuerst den `Task:`-Trailer, sobald `backlog/` vorhanden ist; `Role: backlog` ist davon ausgenommen. Danach prüft es den Conventional-Commit-Betreff mit `conventional-pre-commit`, ersatzweise `uvx` mit `conventional-pre-commit==4.5.0`, zuletzt mit der integrierten Bash-Prüfung. Geprüft wird die übergebene Nachrichtendatei. Merge-Commit- und Revert-Betreffzeilen sind von der Conventional-Commit-Prüfung ausgenommen. |
+| `commit-msg/060-role-write-scope` | Bash 4.4 oder neuer. Liest `Role:` ausschließlich aus dem Nachrichtenpfad, den Git als `$1` übergibt; kein Rückfall auf `COMMIT_EDITMSG`, Umgebungsvariable oder `HEAD`. Ab Projektstart ist der Trailer Pflicht. Außerhalb von Merge-Commits werden gestagte hinzugefügte, geänderte, umbenannte und kopierte Dateien gegen die Rolle geprüft; Löschungen werden nicht erfasst. Bei Merge-Commits bleibt der Trailer Pflicht, die Pfadprüfung entfällt. |
+| `pre-commit/010-lint-and-format` | Prüft versionierte Shell-Dateien und Hooks mit ShellCheck (ohne `.agents/`), versionierte YAML-Dateien mit yamllint (ohne `backlog/` und `.agents/`) sowie versionierte JSON-Dateien mit `python3 -m json.tool` (ohne `.agents/`). Sind Rust-Dateien gestagt, laufen `scripts/cargo.sh fmt --all -- --check` und Clippy im gepinnten Container. Fehlende optionale Werkzeuge werden als Warnung gemeldet. |
+| `pre-commit/020-hygiene` | Bash 4.4 oder neuer. Prüft gestagte Dateien auf Konfliktmarker, Case-Kollisionen gegen den Index und eine Größe über 1 MiB. `.agents/` ist ausgenommen; ein Befund blockiert den Commit. |
+| `pre-commit/030-secret-scan` | Scannt den gestagten Diff zuerst mit lokalem gitleaks. Sonst nutzt der Hook das gepinnte Podman-Image `ghcr.io/gitleaks/gitleaks:v8.30.1`, wenn Podman und Image verfügbar sind und der Checkout kein Worktree ist. Sind beide verfügbar, aber der Checkout ein Worktree, meldet der Hook, dass der Podman-Pfad dort nicht nutzbar ist, und startet den erweiterten Minimal-Fallback. Sind weder lokales gitleaks noch Podman mit Image verfügbar, gibt es einen allgemeinen Hinweis und den Fallback, aber keine Worktree-spezifische Meldung. Treffer blockieren den Commit. |
+| `pre-commit/050-markdown-links` | Bash 4.4 oder neuer. Bei gestagten Markdown-Dateien außer `.agents/` ruft der Hook – sofern `python3` verfügbar ist – `python3 scripts/check-relative-links.py` auf. Dieses Skript prüft alle versionierten Markdown-Dateien außer `.agents/` auf relative Links und Datei-Anker; externe URLs werden übersprungen. Fehlt `python3`, weist der Hook darauf hin und überspringt den Check. |
+| `pre-commit/090-main-commit-guard` | Lehnt direkte Commits nur auf `main` ab. Detached HEAD und andere Branches sind nicht betroffen. Merge-Commits bleiben erlaubt, wenn der worktree-sicher ermittelte `MERGE_HEAD` existiert. |
+| `pre-push/010-prevent-main-push` | Blockiert Pushes auf `main`, den über `origin/HEAD` ermittelten Default-Branch und zusätzliche `PROTECTED_BRANCHES`. Wenn `backlog/` existiert, prüft es außerdem das Task-Branch-Muster; `BRANCH_PATTERN` ersetzt es, `BRANCH_CHECK=off` schaltet diese Musterprüfung ab. |
 | `pre-push/020-tag-version-consistency` | Gepushte `v*`-Tags müssen exakt `v` plus Version sein. Versionsquelle: `Cargo.toml`, `pyproject.toml`, `package.json`, `VERSION`. Fehlende Quelle oder Werkzeug wird als Hinweis übersprungen. |
+
+Der Secret-Scan-Fallback prüft bekannte Muster und einfache Secret-Zuweisungen;
+er ist kein Ersatz für gitleaks. In diesem Fallback ist `.agents/**`
+ausgeschlossen. Die beiden gitleaks-Aufrufe oben haben im Hook-Skript keinen
+entsprechenden Pfadausschluss.
+
+### Abgleich mit `_tpl_Project`
+
+Einige Template-Hooks und Hilfsskripte sind bewusst nicht übernommen:
+
+- `pre-commit/040-typos`: typos ist nicht projektlokal installiert.
+- `pre-commit/060-role-write-scope`: ersetzt durch den strengeren
+  `commit-msg/060-role-write-scope`, der die Rolle ausschließlich aus `$1`
+  liest und keinen `HEAD`- oder `COMMIT_EDITMSG`-Fallback nutzt.
+- `pre-commit/070-project-start` und
+  `scripts/lib/project-start-checks.sh`: das Marker-Modell
+  `docs/projekt-start/` fehlt; der Hook würde Commits blockieren.
+- `pre-commit/080-backlog-worktree`: passt nicht zum etablierten Workflow, in
+  dem Backlog-Task-Dateien im Feature-Branch versioniert werden.
+- `pre-push/040-conventional-commits-range`: redundant; das Projekt verwendet
+  kein `cz`.
+- `post-checkout`, `post-merge` mit uv-Synchronisierung und
+  `pre-push/030-uv-lock-check`: Das Projekt nutzt kein Python-/uv-
+  Paketmanagement (`pyproject.toml` und `uv.lock` fehlen); Python 3 wird für
+  einzelne Skripte verwendet.
+- Das Template-Skript `scripts/backlog-hygiene.sh` erwartet
+  `milestone`/`Parent`, die das Projekt-Backlog-Schema nicht hat; der
+  Testlauf meldete 229 Warnungen und `--strict` schlug fehl.
+- Das Template-Skript `scripts/skills-review-check.sh` bleibt aus, weil das
+  Register bewusst leer ist; der Abgleich ist für TASK-103 geplant.
+
+Projektbezogen beibehalten werden `scripts/doctor.sh`, `scripts/clean-tmp.sh`,
+`scripts/normalize-markdown.sh` und `scripts/backlog.sh`.
 
 ## Markdown- und Shell-Regeln
 
@@ -160,18 +205,17 @@ Fehlerstatus zurück.
 - Shell-Skripte setzen `set -euo pipefail`.
 - Codeblöcke werden nicht durch Markdown-Normalisierung umformatiert.
 
-## Doctor und Nachweise
+## Projektprüfung und Prüfergebnisse
 
 `scripts/doctor.sh` prüft Git-Repository und Konfiguration
 (`.gitignore`, `.editorconfig`, `.yamllint`, `opencode.jsonc`,
-`config/env-template`), `pre-push`, `commit-msg` und `pre-commit`, ihre
-Symlink-/Autohook-Wrapper und Ausführbarkeit, Backlog, `skills-lock.json`,
-`scripts/cargo.sh --version`, optional verfügbare Werkzeuge und die
-Ausführbarkeit von `.githooks/autohook.sh`. `core.hooksPath` wird angezeigt,
-wenn gesetzt. Fehlende optionale Werkzeuge sind Warnungen; echte Fehler
-führen zu Exit `1`, ansonsten Exit `0`.
+`config/env-template`), die drei Hook-Wrapper (`pre-push`, `commit-msg`,
+`pre-commit`), die Ausführbarkeit der Hook-Skripte und von
+`.githooks/autohook.sh`, das Backlog, `skills-lock.json` sowie
+`scripts/cargo.sh --version`. `core.hooksPath` wird angezeigt, wenn gesetzt.
+Fehlende optionale Werkzeuge (`shellcheck`, `yamllint`, `bats`, `podman`,
+`podman-compose`) sind Warnungen; echte Fehler führen zu Exit `1`, ansonsten
+Exit `0`.
 
-Tests, relevante Befehle, Exit-Codes und Ausgabe werden im
-Backlog-Task als Kommentar dokumentiert; die Gate-Voten
-stehen im Task. Ein Verzeichnis `docs/nachweise/` existiert
-im Repository nicht.
+Prüfbefehle, Exit-Codes, Ergebnisse und Gate-Voten werden als Kommentare im
+Backlog-Task dokumentiert.

@@ -92,7 +92,13 @@ Commit-Betreff folgt Conventional Commits:
 Zulässige Commit-Typen: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`,
 `ci`, `build`, `perf`, `style`, `revert`, `bump`.
 
-Jeder Commit enthält zusätzlich diese Trailer:
+Jeder Commit enthält den `Role:`-Trailer. Sobald `backlog/` vorhanden ist,
+verlangt `commit-msg/010-conventional-commits` zusätzlich `Task: <task-id>`;
+ausgenommen ist `Role: backlog`. Der Hook prüft den Task-Trailer in der
+übergebenen Nachrichtendatei, bevor er den Conventional-Commit-Betreff prüft.
+Der Schreibhoheits-Hook liest `Role:` ebenfalls ausschließlich aus dem von
+Git als `$1` übergebenen Nachrichtenpfad. Details zu den Prüfungen stehen in
+[quality.md](quality.md#git-hooks).
 
 ```text
 Role: governance
@@ -123,9 +129,11 @@ zugehörigen Skripte in Sortierreihenfolge aus und gibt den ersten
 Fehler-Exit-Code zurück. `post-index-change` und
 `reference-transaction` sind standardmäßig ausgenommen.
 
-Der `pre-commit`-Hook lehnt direkte Commits auf `main` ab. Merge-Commits
-aus `git merge` bleiben erlaubt, wenn `MERGE_HEAD` vorhanden ist. Der
-`pre-push`-Schutz gegen Pushes auf `main` bleibt zusätzlich bestehen.
+`pre-commit/090-main-commit-guard` lehnt direkte Commits nur auf `main` ab;
+Detached HEAD und andere Branches sind nicht betroffen. Merge-Commits aus
+`git merge` bleiben erlaubt, wenn `MERGE_HEAD` über
+`git rev-parse --path-format=absolute --git-path MERGE_HEAD` gefunden wird.
+Der `pre-push`-Schutz gegen Pushes auf `main` bleibt zusätzlich bestehen.
 Details zu den Hooks stehen in [quality.md](quality.md#git-hooks).
 
 ## 6. Projektlokale Toolchain
@@ -152,8 +160,13 @@ Pflicht, die Pfadprüfung entfällt.
 | `governance` | `docs/`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `.agents/`, `CLAUDE.md` | `chronicler`, `documenter` |
 | `smith` | `src/`, `crates/`, `proto/`, `services/backend/`, `services/frontend/`, `services/webui/`; Manifeste: `Cargo.toml`, `Cargo.lock`, `package.json`, `pyproject.toml`, `uv.lock`, `tsconfig.json`, `tests/Cargo.toml` | `smith` |
 | `prover` | `tests/` ohne Manifeste | `prover` |
-| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/workflows/`, `.opencode/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.markdownlint.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, Beispiel-Umgebungsdatei | `warden` |
+| `warden` | `podman-compose.yml`, `config/`, `services/db/`, `services/otel/`, `scripts/`, `.githooks/`, `.github/`, `.cursorrules`, `.opencode/`, `.tools/`, `opencode.jsonc`, `.megalinter.yaml`, `.markdownlint.yaml`, `.yamllint`, `.gitignore`, `.editorconfig`, `.dockerignore`, `.containerignore`, `skills-lock.json`, Beispiel-Umgebungsdatei | `warden` |
 | `backlog` | `backlog/` | `fast-generic` |
+
+Die Pull-Request-Vorlage liegt in `.github/PULL_REQUEST_TEMPLATE.md`; sie
+verweist für Prüfnachweise auf den Kommentar im Backlog-Task. Die versionierten
+Pointer `.github/copilot-instructions.md` und `.cursorrules` verweisen auf
+`AGENTS.md` und definieren keine zusätzlichen Projektregeln.
 
 Der Orchestrator darf `AGENTS.md` und die Codemap-Dateien
 (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`) pflegen. Außerdem darf er

@@ -18,7 +18,7 @@ auf das Referenzprojekt.
 ## Voraussetzungen
 
 - Git mit Worktree-Unterstützung
-- Bash 4 oder neuer für Hooks und Shell-Werkzeuge
+- Bash 4.4 oder neuer für Hooks und Shell-Werkzeuge
 - Rootless Podman und `podman-compose` für den Container-Stack
 - `backlog`-CLI für Aufgabenverwaltung
 - Die Rust-Toolchain wird ausschließlich im Container über
