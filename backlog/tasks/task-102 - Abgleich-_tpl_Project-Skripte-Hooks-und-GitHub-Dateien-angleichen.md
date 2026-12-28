@@ -1,12 +1,13 @@
 ---
 id: TASK-102
 title: 'Abgleich _tpl_Project: Skripte, Hooks und GitHub-Dateien angleichen'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-28T12:22:47Z'
-updated_date: '2026-12-28T20:58:19Z'
+updated_date: '2026-12-28T21:03:50Z'
 field_updated_at:
-  content: '2026-12-28T20:58:19.480Z'
+  content: '2026-12-28T21:03:50.404Z'
+  status: '2026-12-28T21:03:50.404Z'
 labels: []
 dependencies: []
 priority: high
@@ -15,6 +16,10 @@ ordinal: 220000
 workflow_history:
   - at: '2026-12-28T12:22:47Z'
     status: To Do
+  - at: '2026-12-28T21:03:50Z'
+    from: To Do
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -25,10 +30,10 @@ Abgleich mit _tpl_Project (Stand 2026-12-28). Fehlende Skripte: scripts/backlog-
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Fehlende Skripte uebernommen oder projektspezifisch begruendet ausgelassen
-- [ ] #2 Hooks und bats-Tests auf Template-Stand gebracht (Nummerierung, fehlende Hooks, 090 mit E2-Task)
-- [ ] #3 .github/PULL_REQUEST_TEMPLATE.md, .github/copilot-instructions.md, .cursorrules ergaenzt
-- [ ] #4 Doku (Hook-Tabelle, quality.md) und CHANGELOG aktualisiert, Gates gruen
+- [x] #1 Fehlende Skripte uebernommen oder projektspezifisch begruendet ausgelassen
+- [x] #2 Hooks und bats-Tests auf Template-Stand gebracht (Nummerierung, fehlende Hooks, 090 mit E2-Task)
+- [x] #3 .github/PULL_REQUEST_TEMPLATE.md, .github/copilot-instructions.md, .cursorrules ergaenzt
+- [x] #4 Doku (Hook-Tabelle, quality.md) und CHANGELOG aktualisiert, Gates gruen
 <!-- AC:END -->
 
 ## Comments
@@ -149,6 +154,57 @@ created: 2026-12-28T20:58:19Z
 (eingetragen durch fast-generic, da chronicler kein Shell/backlog hat) Doku-Gate TASK-102: PASS fuer Worktree M13/task-102-skripte-hooks-github, Branch M13/task-102-skripte-hooks-github, HEAD 91b87ed. Das fruehere FAIL zu 6cbe2f0 ist behoben: Die Worktree-Meldung des Secret-Scans ist nun korrekt an die Verfuegbarkeit von Podman und Image gebunden.
 
 Geprueft wurden CHANGELOG.md unter [Unreleased] (TASK-102-Eintraege und historische Hook-Nennung), docs/quality.md (Hook-Tabelle und Reihenfolge, Template-Auslassungen, doctor.sh, check-docs.sh und Secret-Scan), docs/workflow.md (Trailer, Hooks, Abschnitt 7 Warden-Schreibbereich, PR-Vorlage und Pointer), docs/security.md (Secret-Scan und Worktree-Fallback), README.md (Bash 4.4), der Abgleich mit AGENTS.md und scripts/codemap.md sowie .github/PULL_REQUEST_TEMPLATE.md (kein Verweis auf docs/nachweise/). Die Angaben stimmen mit den geprueften Hook- und Skriptdateien ueberein. Keine offenen Doku-Befunde.
+
+---
+
+author: orchestrator
+created: 2026-12-28T20:58:58Z
+
+---
+
+Freigabe- und Entscheidungsstand (Orchestrator): Menschliche Freigabe liegt vor fuer die Erweiterung der warden-Schreibhoheit auf .github/ und .cursorrules (Hook 060-role-write-scope, AGENTS.md-Rollentabelle, docs/workflow.md Abschnitt 7), fuer die opencode.jsonc-Allow-Regeln edit/write/apply_patch auf .cursorrules und worktrees/**/.cursorrules sowie fuer die AGENTS.md-Ausnahme fuer die Pointer-Dateien .cursorrules und .github/copilot-instructions.md. Die einmalige Anlage von .cursorrules per Shell war ausdruecklich freigegeben (Option A). Abgleichsentscheidungen: scripts/check-docs.sh uebernommen (Index-Pruefung als Mehrwert); scripts/backlog-hygiene.sh ausgelassen (229 Warnungen, Projekt-Backlog-Schema ohne milestone/Parent, --strict rot); scripts/skills-review-check.sh ausgelassen und TASK-103 zugeordnet (Register bewusst leer); scripts/lib/project-start-checks.sh und pre-commit/070-project-start ausgelassen (kein docs/projekt-start-Marker-Modell, wuerde alle Commits blockieren); pre-commit/010-prevent-main-commit zu 090-main-commit-guard umbenannt; pre-commit/010-quality-checks zu 010-lint-and-format plus 030-secret-scan aufgeteilt; pre-commit/050-markdown-links projektadaptiert ueber python3 scripts/check-relative-links.py; Task-Trailer-Pflicht aus Template in commit-msg/010 portiert (Beispiel Task: TASK-102, Role-backlog-Ausnahme); Bash-4.4-Guards in 020-hygiene und 060-role-write-scope; bewusst ausgelassen: 040-typos (nicht projektlokal), pre-commit/060-role-write-scope (Projekt behaelt strengeren commit-msg/060 mit $1, kein HEAD-Fallback), 070-project-start, 080-backlog-worktree, pre-push/040-conventional-commits-range, uv-sync/post-Hooks, pre-push/030-uv-lock-check; Projekt behaelt doctors/clean-tmp/normalize-markdown/backlog/autohook/pre-push 010 und 020. Keine weiteren Berechtigungsaenderungen. Reload-Gate: opencode.jsonc-Aenderungen wirken erst nach bestaetigtem Host-Reload; vorher keine Laufzeitaussage.
+
+---
+
+author: judge
+created: 2026-12-28T21:03:10Z
+
+---
+
+Judge TASK-102: PASS (mit Auflage fuer die Integrationsschritte nach dem Judge).
+
+Geprueft: Worktree M13/task-102-skripte-hooks-github, HEAD 17f4091, Basis 11a61d1 (9 Commits 11a61d1..17f4091). Spot-Checks im Worktree durchgefuehrt; Nachweise aus Task-Kommentaren (validator/paladin/chronicler) und Orchestrator-Freigabekommentar herangezogen.
+
+AC #1 (fehlende Skripte uebernommen/begruendet ausgelassen): ERFUELLT.
+- scripts/check-docs.sh uebernommen: vorhanden, Modus 100755 (git ls-files -s), Pflicht-Header + set -euo pipefail (scripts/check-docs.sh:1-5).
+- Ausgelassen und begruendet (Orchestrator-Kommentar Z.160): backlog-hygiene.sh (229 Warnungen, Projekt-Backlog ohne milestone/Parent, --strict rot), skills-review-check.sh (-> TASK-103), scripts/lib/project-start-checks.sh + pre-commit/070-project-start (kein Marker-Modell). Beibehalten: doctor.sh/clean-tmp.sh/normalize-markdown.sh/backlog.sh. Begruendungen auch in docs/quality.md:168-180.
+
+AC #2 (Hooks und bats-Tests auf Template-Stand): ERFUELLT.
+- Renames: 010-quality-checks -> 010-lint-and-format + 030-secret-scan; 010-prevent-main-commit -> 090-main-commit-guard. Keine Alt-Reste: git ls-files findet keine 010-quality-checks/010-prevent-main-commit/pre-commit/060.
+- Hooks vorhanden und 100755: pre-commit/{010-lint-and-format,020-hygiene,030-secret-scan,050-markdown-links,090-main-commit-guard}, commit-msg/{010-conventional-commits mit Task:-Trailer,060-role-write-scope}, pre-push/{010,020}.
+- 090 mit E2-Task (TASK-100): der von TASK-100 eingefuehrte pre-commit-Hook (010-prevent-main-commit) wurde zu 090-main-commit-guard umbenannt; TASK-100 ist Done; Hook-Inhalt (nur main betroffen, Merge-Ausnahme ueber git rev-parse --git-path MERGE_HEAD) erhalten (090-main-commit-guard:19-38).
+- Tests vorhanden und nicht vakuum: prevent_main_commit.bats, commit_msg_task_trailer.bats, check_docs.bats, pre_commit_markdown_links.bats, pre_commit_secret_scan.bats, warden_scope.bats; Validator: 43 fokussierte ok, 0 fail.
+
+AC #3 (.github/PULL_REQUEST_TEMPLATE.md, .github/copilot-instructions.md, .cursorrules): ERFUELLT.
+- Alle drei vorhanden; Pointer je 3 Zeilen Verweis auf AGENTS.md (.cursorrules, .github/copilot-instructions.md); PR-Template ohne docs/nachweise-Referenz (.github/PULL_REQUEST_TEMPLATE.md).
+- warden-Scope .github/ + .cursorrules in opencode.jsonc (Z.557-635) und AGENTS.md-Rollentabelle konsistent.
+
+AC #4 (Doku Hook-Tabelle/quality.md + CHANGELOG, Gates gruen): ERFUELLT.
+- docs/quality.md Hook-Tabelle (Z.149-180) inkl. Auslassungsbegruendungen; docs/workflow.md/docs/security.md/README.md aktualisiert; CHANGELOG.md [Unreleased] Added/Changed mit Hook-Renames, Task:-Trailer und warden-Scope (CHANGELOG.md:12-18, 252-266).
+- Gates gruen: Test validator PASS 419c55d + Delta-PASS 6cbe2f0/91b87ed; Review paladin PASS (keine Must-Fix); Doku chronicler PASS 91b87ed (frueheres FAIL zu 6cbe2f0 behoben). Alle Pflichtchecks Exit 0 (245 bats, 43 fokussierte, cargo fmt/clippy/test, shellcheck, yamllint, doctor, markdownlint, check-relative-links, check-docs.sh --strict, JSONC gueltig).
+
+Auflagen aus frueheren Gates: geschlossen. Doku-FAIL behoben (91b87ed); beide Paladin-Doku-Nice-to-haves umgesetzt (6cbe2f0/91b87ed) und delta-reviewed; gitleaks-.agents-Nice-to-have bewusst dokumentiert und akzeptiert (kein Blocker).
+
+Keine Secrets im Diff (nur Test-Fixtures mit Fake-Secrets sowie Doku/CHANGELOG-Erwaehnungen). Keine TODO/FIXME ohne Task (mktemp-XXXXXX-Platzhalter irrelevant).
+
+Auflage (Integrationsschritte nach Judge, einzeln pruefbar):
+1. Task-Datei mit diesem Votum als Role: backlog committen (fast-generic).
+2. Branch pushen, PR gegen main, CI gruen abwarten (lokale Gates bleiben autoritativ, Remote-CI derzeit inaktiv).
+3. Merge --no-ff mit Trailern Role/Task, danach Sync git fetch origin + git rev-list --left-right --count origin/main...main = 0 0.
+4. Reload-Gate: nach Merge von opencode.jsonc Host-Reload/Neustart bestaetigen, damit die erweiterten warden-Permissions wirksam werden (Laufzeitvoraussetzung, kein Code-/Test-Mangel).
+5. Worktree/Branch aufraeumen, Task Done setzen.
+
+Ergebnis: PASS. Keine blockierenden Befunde; ACs #1-#4 erfuellt, Nachweise vollstaendig.
 
 ---
 <!-- COMMENTS:END -->
