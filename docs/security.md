@@ -111,8 +111,16 @@ Rauthy v0.38.3):
   `scripts/stack-up.sh` werden die Werte in die Prozessumgebung geladen;
   Compose interpoliert sie per `${VAR:?…}` nur für die jeweils benötigten
   Schlüssel in die Dienste. Ein `env_file` wird nicht verwendet.
-- Commit-Hooks prüfen den gestagten Inhalt auf bekannte Schlüsselpräfixe,
-  private Schlüssel und Secret-Zuweisungen. Ein Treffer blockiert den Commit.
+- Der Hook `.githooks/hooks/pre-commit/030-secret-scan` prüft den gestagten
+  Diff. Er verwendet zuerst lokales gitleaks, andernfalls das gepinnte
+  Podman-Image `ghcr.io/gitleaks/gitleaks:v8.30.1`, wenn es verfügbar und der
+  Checkout kein Worktree ist. Im Worktree wird der Podman-Pfad ausdrücklich
+  als nicht nutzbar gemeldet und der erweiterte Minimal-Fallback verwendet.
+  Dieser Fallback erkennt bekannte Schlüssel-/Token-Muster und einfache
+  Secret-Zuweisungen; er ist keine vollständige Secret-Erkennung. Ein Fund
+  blockiert den Commit. `.agents/**` ist im Minimal-Fallback ausgeschlossen;
+  für die beiden gitleaks-Aufrufe enthält das Hook-Skript keinen eigenen
+  Pfadausschluss.
 - Logs enthalten keine Secrets oder unnötigen personenbezogenen Daten.
 
 ## Interner gRPC-Aufruf
