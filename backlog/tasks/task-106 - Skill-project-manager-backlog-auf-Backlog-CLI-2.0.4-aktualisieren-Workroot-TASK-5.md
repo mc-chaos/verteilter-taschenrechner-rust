@@ -6,9 +6,10 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-28T21:39:05Z'
-updated_date: '2026-12-28T21:39:10Z'
+updated_date: '2026-12-28T21:42:12Z'
 field_updated_at:
   status: '2026-12-28T21:39:10.520Z'
+  content: '2026-12-28T21:42:12.106Z'
 labels: []
 dependencies: []
 priority: high
@@ -35,3 +36,16 @@ Abgleich des Skills .agents/skills/project-manager-backlog/SKILL.md mit _tpl_Pro
 - [ ] #3 CHANGELOG.md im Abschnitt Unreleased aktualisiert
 - [ ] #4 Gates gruen und PR gemergt sowie Sync 0 0 und Worktree/Branch aufgeraeumt und Task Done
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: orchestrator
+created: 2026-12-28T21:42:12Z
+
+---
+
+Abgleichsentscheidungen (Orchestrator): Template-SKILL.md aus _tpl_Project ee06eb6 (Commit 1613084, Backlog-CLI 2.0.4) 1:1 uebernommen; Wrapper-Abschnitt projektbezogen korrigiert, da scripts/backlog.sh in der Git-Wurzel des aktuellen Checkouts arbeitet (nicht Haupt-Checkout) und Backlog-Aenderungen gemaess AGENTS.md ueber Worktree/Branch mit Role: backlog committet werden. Git-/DoD-/Regel-Verweise aus altem Skill uebernommen (docs/principles.md, docs/task-management.md, docs/workflow.md, Komma-Regel --ac, TDD, Deutsch/Englisch). skills-lock.json nicht geaendert (warden-Scope): Abweichung license unbekannt vs Template MIT und computedHash null dokumentiert; Lizenzangabe ohne Beleg nicht geaendert. CHANGELOG-Eintrag in [Unreleased]. Reload-Gate: keine opencode.jsonc-Aenderung in diesem Task.
+
+---
+<!-- COMMENTS:END -->
