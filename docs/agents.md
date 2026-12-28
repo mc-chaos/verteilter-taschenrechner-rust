@@ -38,11 +38,38 @@ Die Reihenfolge und Abgrenzung der Gates stehen in
 Prüfrolle im Backlog-Task abgelegt; der Orchestrator formuliert oder
 transkribiert sie nicht.
 
+## Ausführungsagent
+
+`fast-generic` führt als Agent der Rolle `backlog` die Befehle und Prüfläufe
+aus, die der Orchestrator nicht selbst ausführen darf. Er hat `bash`, aber
+keine Schreibrechte außerhalb des Backlogs; `edit` und `write` dienen dort
+ausschließlich der Backlog-Pflege. `fast-generic` ist eine projektspezifische
+Ergänzung und nicht in der Template-Agentenkonfiguration enthalten. Die
+verbindliche Zuständigkeit und Schreibhoheit stehen in
+[AGENTS.md](../AGENTS.md) und
+[workflow.md](workflow.md#7-schreibhoheit-der-rollen).
+Der Root-Agentenblock in `.opencode/oh-my-opencode-slim.json` enthält acht
+Agenten; die Template-Konfiguration enthält sieben und kennt `fast-generic`
+nicht.
+
 ## Konfiguration und Pflege
 
 Die projektbezogenen Berechtigungen stehen in `opencode.jsonc`. Diese Datei ist
 die Quelle für technische Berechtigungen; `AGENTS.md` bleibt die verbindliche
-Projektregel. Skill- und Preset-Zuordnungen werden hier nicht dupliziert.
+Projektregel. Die folgende Preset-Übersicht beschreibt die belegte
+Projektkonfiguration, ohne Rollen oder Berechtigungen neu festzulegen.
+
+### Presets
+
+Die Presets sind in
+`.opencode/oh-my-opencode-slim.json` konfiguriert. Es gibt sieben:
+`OpenRouter-Free`, `OpenRouter-Nvidia`, `SubQSavantFree`, `free`, `openai`,
+`opencode-go` und `opencode-test`. Aktiv ist `opencode-go`.
+
+`SubQSavantFree` ist eine projektspezifische Erweiterung von `free`. Sie
+überschreibt die Modelle für 16 Agenten, darunter `fast-generic`, mit
+`opencode/subq-savant-1.4-free`: `oracle` nutzt die Variante `max`, die
+übrigen Agenten `high`.
 
 Neue Dokumente werden in [docs/index.md](index.md) eingetragen. Änderungen an
 Rollen und Schreibbereichen richten sich nach [AGENTS.md](../AGENTS.md) und

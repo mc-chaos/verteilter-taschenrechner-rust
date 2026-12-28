@@ -77,8 +77,9 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
   Folgeschritte für Meilensteine.
 - [best-practices-code-dokumentation.md](best-practices-code-dokumentation.md)
   — Empfehlungen für Rust-Dokumentationskommentare.
-- [skills-review.md](skills-review.md) — Registerstruktur und Prüfpunkte für
-  Agent-Skills; noch kein vollständiger Bestandsabgleich.
+- [skills-review.md](skills-review.md) — vollständiges Register der
+  Agent-Skills und Prüfpunkte; Abgleich mit `skills-lock.json` durch
+  `scripts/skills-review-check.sh`.
 - [workflow.md](workflow.md) — Branches, Worktrees, Commits, Merge und
   Schreibhoheit.
 - [task-management.md](task-management.md) — Backlog, Hierarchie und
