@@ -41,7 +41,7 @@ sind.
 ## CLI-Beispiel
 
 ```bash
-backlog task create "Milestone {{kennung}}: {{meilensteinziel}}" \
+backlog task create "[Milestone] {{kennung}}: {{meilensteinziel}}" \
   --type task \
   -d "{{meilensteinziel-und-exit-kriterien}}" \
   --ac "{{exit-kriterium-1}}" \
