@@ -184,6 +184,12 @@ Die acht Agenten `judge`, `orchestrator`, `smith`, `prover`, `warden`,
 `chronicler`, `documenter` und `fast-generic` erhalten ihre nativen
 Berechtigungen in `opencode.jsonc` unter `agents.<id>.permissions`.
 Jeder Eintrag ist ein Objekt aus `action`, `resource` und `effect`.
+Am Ende jeder Permission-Liste erlauben vier Regeln den externen Pfad
+`~/opencode/opencode-slim-test/_tpl_Project/*` für `external_directory` und
+verweigern dort `edit`, `write` und `apply_patch`. Damit können alle Agenten
+das Template-Repository lesen; Änderungen über diese Schreibwerkzeuge bleiben
+auch für Agenten mit anderweitigen Schreibfreigaben gesperrt. Die übrigen
+`read`-, `env`- und Shell-Regeln bleiben unverändert.
 Die bestehende Reihenfolge und der Inhalt der Permission-Listen wurden
 1:1 migriert. `.opencode/oh-my-opencode-slim.json` enthält weiterhin
 Prompts, Skills, Modelle und Presets, aber keine Agent-`permission`-Blöcke
