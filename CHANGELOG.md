@@ -249,6 +249,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Ergänzte die Host-Berechtigungen für `warden` um `edit`- und
+  `write`-Zugriff auf `skills-lock.json` und
+  `worktrees/**/skills-lock.json`. Die Änderung wird erst nach einem
+  Host-Reload wirksam (`TASK-107`).
 - Aktualisierte den Skill `project-manager-backlog` auf die Backlog-CLI 2.0.4
   und richtete Wrapper-, Worktree- und Git-Ablauf an den Projektregeln aus
   (`TASK-106`).
