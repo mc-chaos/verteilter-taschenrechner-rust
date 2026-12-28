@@ -203,6 +203,10 @@ verweigern dort `edit`, `write` und `apply_patch`. Damit können alle Agenten
 das Template-Repository lesen; Änderungen über diese Schreibwerkzeuge bleiben
 auch für Agenten mit anderweitigen Schreibfreigaben gesperrt. Die übrigen
 `read`-, `env`- und Shell-Regeln bleiben unverändert.
+Für `warden` ergänzen vier `edit`-/`write`-Freigaben den Zugriff auf
+`skills-lock.json` und `worktrees/**/skills-lock.json`; sie stehen vor den
+abschließenden `_tpl_Project`-Schreibverweigerungen. Diese Änderung an den
+Host-Berechtigungen wird erst nach einem Host-Reload wirksam.
 Die bestehende Reihenfolge und der Inhalt der Permission-Listen wurden
 1:1 migriert. `.opencode/oh-my-opencode-slim.json` enthält weiterhin
 Prompts, Skills, Modelle und Presets, aber keine Agent-`permission`-Blöcke

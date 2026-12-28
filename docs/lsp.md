@@ -104,8 +104,9 @@ Pfade von der Versionierung ausgenommen (siehe
 Die mitgelieferte `opencode.jsonc` wird deshalb versioniert und gehört
 zum Template.
 
-Konfigurationsänderungen gelten ohne Neustart; `opencode reload` auf der
-Kommandozeile erzwingt ein Neuladen.
+Änderungen an LSP-Einstellungen gelten ohne Neustart. Die für `warden`
+ergänzten Host-Berechtigungen werden erst nach einem Host-Reload wirksam;
+`opencode reload` auf der Kommandozeile erzwingt ein Neuladen.
 
 ## 5. Voraussetzungen und Installation
 

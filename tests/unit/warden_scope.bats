@@ -28,6 +28,16 @@
 # Die Permission-Helper werden per Kommando-Substitution statt per bats `run`
 # aufgerufen, damit shellcheck SC2030/SC2031 nicht ausloest und die Datei ohne
 # Disable-Direktive sauber ist.
+#
+# TASK-107 (skills-lock.json-Allow fuer warden): skills-lock.json gehoert zum
+# warden-Scope (AGENTS.md-Rollentabelle, Hook 060-role-write-scope), aber die
+# vier edit/write-Allows (Root + worktrees/**) fehlen in opencode.jsonc.
+# Geprueft wird: (1) warden edit/write effektiv allow auf skills-lock.json und
+# worktrees/M13/example/skills-lock.json; (2) die vier exakten Allow-Eintraege
+# (action+resource) sind vorhanden; (3) Regression: orchestrator/smith bleiben
+# effektiv deny fuer edit/write auf diese Pfade; (4) die vier Allows stehen im
+# warden-Block vor den abschliessenden _tpl_Project-Regeln, und diese vier
+# Schlussregeln bleiben exakt erhalten.
 
 setup() {
   ROOT="$(cd "${BATS_TEST_FILENAME%/*}/../.." && pwd)"
@@ -366,6 +376,70 @@ PY
     || { echo "FEHLER: _tpl_Project-Regeln fehlen oder stehen nicht exakt am Ende: $out" >&3; return 1; }
 }
 
+# skills_lock_order_check: im warden-Block muessen die vier exakten
+# skills-lock.json-Allows (edit/write x Root/Worktree) vorhanden sein, effect
+# allow tragen und vor den letzten vier _tpl_Project-Regeln stehen; diese
+# Schlussregeln muessen exakt erhalten bleiben. Exit 1 mit konkreter
+# Abweichung; fehlende/leere permissions-Liste ist ebenfalls rot.
+skills_lock_order_check() {
+  python3 - "$JSONC" <<'PY'
+import json, sys
+
+def load_jsonc(path):
+    src = open(path, encoding="utf-8").read()
+    out = []; i = 0; instr = False
+    while i < len(src):
+        c = src[i]
+        if instr:
+            out.append(c)
+            if c == "\\":
+                out.append(src[i + 1]); i += 2; continue
+            if c == '"':
+                instr = False
+            i += 1; continue
+        if c == '"':
+            instr = True; out.append(c); i += 1; continue
+        if src.startswith("//", i):
+            j = src.find("\n", i); i = len(src) if j < 0 else j; continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); i = len(src) if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads("".join(out))
+
+cfg = load_jsonc(sys.argv[1])
+perms = cfg.get("agents", {}).get("warden", {}).get("permissions")
+if not isinstance(perms, list) or not perms:
+    print("warden: permissions fehlt/leer"); sys.exit(1)
+tpl = "~/opencode/opencode-slim-test/_tpl_Project/*"
+tail = [
+    {"action": "external_directory", "resource": tpl, "effect": "allow"},
+    {"action": "edit", "resource": tpl, "effect": "deny"},
+    {"action": "write", "resource": tpl, "effect": "deny"},
+    {"action": "apply_patch", "resource": tpl, "effect": "deny"},
+]
+if len(perms) < 4 or perms[-4:] != tail:
+    print("warden: _tpl_Project-Regeln fehlen oder stehen nicht exakt am Ende")
+    sys.exit(1)
+problems = []
+for action in ("edit", "write"):
+    for resource in ("skills-lock.json", "worktrees/**/skills-lock.json"):
+        idxs = [i for i, e in enumerate(perms)
+                if isinstance(e, dict) and e.get("action") == action
+                and e.get("resource") == resource]
+        if not idxs:
+            problems.append(f"Eintrag {action} {resource} fehlt"); continue
+        for i in idxs:
+            if perms[i].get("effect") != "allow":
+                problems.append(f"Eintrag {action} {resource} ist nicht allow")
+            if i >= len(perms) - 4:
+                problems.append(f"Eintrag {action} {resource} steht nicht "
+                                "vor den _tpl_Project-Regeln")
+if problems:
+    print("\n".join(problems)); sys.exit(1)
+sys.exit(0)
+PY
+}
+
 # --- Ebene 3: Datei-Pruefungen ---------------------------------------------
 
 @test "TASK-102: .cursorrules existiert und verweist auf AGENTS.md" {
@@ -395,4 +469,46 @@ PY
     grep -qi "$term" "$f" \
       || { echo "FEHLER: Begriff '$term' fehlt in der Checkliste von $f." >&3; return 1; }
   done
+}
+
+# --- TASK-107: skills-lock.json-Allows fuer warden -------------------------
+
+@test "TASK-107: warden edit effektiv allow auf skills-lock.json (Root und Worktree)" {
+  local path
+  for path in "skills-lock.json" "worktrees/M13/example/skills-lock.json"; do
+    assert_effective warden edit "$path" allow
+  done
+}
+
+@test "TASK-107: warden write effektiv allow auf skills-lock.json (Root und Worktree)" {
+  local path
+  for path in "skills-lock.json" "worktrees/M13/example/skills-lock.json"; do
+    assert_effective warden write "$path" allow
+  done
+}
+
+@test "TASK-107: warden hat die vier exakten skills-lock.json-Allow-Eintraege (edit/write, Root und Worktree)" {
+  local action resource
+  for action in edit write; do
+    for resource in "skills-lock.json" "worktrees/**/skills-lock.json"; do
+      assert_entry warden "$action" "$resource" allow
+    done
+  done
+}
+
+@test "TASK-107: orchestrator und smith bleiben effektiv deny fuer edit/write auf skills-lock.json" {
+  local agent action path
+  for agent in orchestrator smith; do
+    for action in edit write; do
+      for path in "skills-lock.json" "worktrees/M13/example/skills-lock.json"; do
+        assert_effective "$agent" "$action" "$path" deny
+      done
+    done
+  done
+}
+
+@test "TASK-107: die vier skills-lock.json-Allows stehen im warden-Block vor den _tpl_Project-Regeln" {
+  local out
+  out="$(skills_lock_order_check)" \
+    || { echo "FEHLER: skills-lock.json-Allows fehlen, sind falsch oder stehen nicht vor den _tpl_Project-Regeln: $out" >&3; return 1; }
 }
