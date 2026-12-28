@@ -14,6 +14,7 @@
 //! und einer `WWW-Authenticate`-Challenge (docs/design-auth.md §11).
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -185,6 +186,8 @@ struct JwksCache {
     ttl: Duration,
     cached: RwLock<Option<CachedJwks>>,
     refresh: Mutex<()>,
+    /// `true`, solange ein entkoppelter JWKS-Abruf läuft (Single-Flight).
+    refreshing: AtomicBool,
 }
 
 struct CachedJwks {
@@ -223,6 +226,7 @@ impl JwksCache {
             ttl,
             cached: RwLock::new(None),
             refresh: Mutex::new(()),
+            refreshing: AtomicBool::new(false),
         })
     }
 
@@ -266,6 +270,17 @@ impl JwksCache {
                 return Ok(());
             }
         }
+        // Single-Flight: Läuft bereits ein entkoppelter Abruf (der vorherige
+        // Aufrufer hat den Mutex bei Deadline-Abbruch freigegeben, sein Abruf
+        // läuft aber weiter), warten wir auf dessen Abschluss statt einen
+        // zweiten Abruf zu starten.
+        if self.refreshing.load(Ordering::Acquire) {
+            drop(_guard);
+            self.wait_until_idle().await;
+            return Ok(());
+        }
+
+        self.refreshing.store(true, Ordering::Release);
         let cache = Arc::clone(self);
         let task = tokio::spawn(async move {
             match cache.fetch().await {
@@ -274,16 +289,36 @@ impl JwksCache {
                         set,
                         fetched_at: Instant::now(),
                     });
+                    cache.refreshing.store(false, Ordering::Release);
                     Ok(())
                 }
-                Err(err) => Err(err),
+                Err(err) => {
+                    // Klare Reset-Logik auch im Fehlerfall.
+                    cache.refreshing.store(false, Ordering::Release);
+                    Err(err)
+                }
             }
         });
         match task.await {
             Ok(result) => result,
-            Err(join_err) => Err(AuthError::new(format!(
-                "JWKS-Abruf ist abgebrochen: {join_err}"
-            ))),
+            Err(join_err) => {
+                self.refreshing.store(false, Ordering::Release);
+                Err(AuthError::new(format!(
+                    "JWKS-Abruf ist abgebrochen: {join_err}"
+                )))
+            }
+        }
+    }
+
+    /// Wartet, bis der laufende entkoppelte Abruf beendet ist (Erfolg oder
+    /// Fehler). Hält keine Locks; die kurze Poll-Periode betrifft nur das
+    /// seltene Zeitfenster eines in-flight-Abrufs.
+    async fn wait_until_idle(&self) {
+        loop {
+            if !self.refreshing.load(Ordering::Acquire) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
 
@@ -375,7 +410,8 @@ impl TokenValidator {
     /// Erzeugt einen Prüfer mit JWKS-Cache.
     ///
     /// `ca_cert_path` ergänzt optional die Vertrauenswurzel für das interne
-    /// HTTPS des IdP; ohne Pfad gelten die System-Wurzeln.
+    /// HTTPS des IdP; ohne Pfad gelten die System-Wurzeln. Der JWKS-Prefetch
+    /// läuft als Hintergrund-Task und setzt eine aktive Tokio-Runtime voraus.
     pub fn new(config: AuthConfig, ca_cert_path: Option<&str>) -> Result<Self, AuthError> {
         let cache = Arc::new(JwksCache::new(
             config.jwks_url.clone(),
