@@ -24,14 +24,36 @@ stattfinden, da Task-IDs davor nicht existieren und ein Branch ohne Task-ID
 dem Muster widerspräche. Danach gilt die Task-Pflicht ausnahmslos. Weitere
 Backlog-Änderungen laufen in eigenem Worktree und Branch.
 
+### Synchronisierung mit `origin/main`
+
+Der lokale `main` wird regelmäßig mit `origin/main` synchronisiert,
+spätestens zum Abschluss jedes Epics oder Meilensteins. Vor dem Start jedes
+neuen Meilensteins ist dieser Prüfpunkt verpflichtend:
+
+```bash
+git fetch origin
+git rev-list --left-right --count origin/main...main
+```
+
+Die Ausgabe muss `0 0` sein. Bei jedem anderen Ergebnis wird der neue
+Meilenstein nicht gestartet. Noch nicht in `origin/main` enthaltene lokale
+Commits werden über einen Feature-Branch und Pull Request nach `origin/main`
+gebracht und nach grünen Gates gemergt. Danach wird lokal
+`git pull --ff-only origin main` ausgeführt und der Prüfpunkt wiederholt,
+bis beide Branches übereinstimmen.
+
 ## 2. Merge-Regel
 
 Direkte Commits auf `main` sind verboten. Nach grünen Gates erfolgt die
 Integration lokal mit `git merge --no-ff`. Die Veröffentlichung nach
 GitHub läuft über denselben Feature-Branch per Pull Request gegen
-`main` – nie per Direkt-Push auf `main`. Der Remote heißt `upstream`
+`main` – nie per Direkt-Push auf `main`. Pushes des Feature-Branches sind
+Teil des normalen Workflows und brauchen keine separate menschliche
+Freigabe. Der Remote heißt `upstream`
 (`mc-chaos/verteilter-taschenrechner-rust`). Auf diesem Weg sind
 beispielsweise Pull Request #1 und #2 gemergt worden.
+Direkte Pushes auf `main` bleiben durch GitHub-Branch-Protection und den
+`pre-push`-Hook gesperrt.
 
 ```bash
 git switch main
@@ -99,6 +121,11 @@ funktioniert dadurch in Worktrees. Für einen Hook-Typ führt es alle
 zugehörigen Skripte in Sortierreihenfolge aus und gibt den ersten
 Fehler-Exit-Code zurück. `post-index-change` und
 `reference-transaction` sind standardmäßig ausgenommen.
+
+Der `pre-commit`-Hook lehnt direkte Commits auf `main` ab. Merge-Commits
+aus `git merge` bleiben erlaubt, wenn `MERGE_HEAD` vorhanden ist. Der
+`pre-push`-Schutz gegen Pushes auf `main` bleibt zusätzlich bestehen.
+Details zu den Hooks stehen in [quality.md](quality.md#git-hooks).
 
 ## 6. Projektlokale Toolchain
 

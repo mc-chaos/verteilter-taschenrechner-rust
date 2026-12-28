@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Linting: shellcheck .githooks/hooks/pre-commit/010-prevent-main-commit
+# Testing: bash -n .githooks/hooks/pre-commit/010-prevent-main-commit; bats tests/unit/prevent_main_commit.bats
+# Frameworks: git, bash
+#
+# Verhindert direkte Commits auf `main`. Ein Merge-Commit (git merge bzw.
+# git pull, erkannt ueber das Vorhandensein von MERGE_HEAD) bleibt erlaubt;
+# ebenso Commits auf Feature-Branches und im detached HEAD. Worktree-faehig:
+# MERGE_HEAD liegt im worktree-spezifischen git-dir und wird ueber
+# `git rev-parse --git-path` korrekt aufgeloest. Der Weg nach main fuehrt
+# ausschliesslich ueber einen Merge nach gruenen Gates (AGENTS.md Abschnitt 1).
+
+set -euo pipefail
+
+branch="$(git symbolic-ref --quiet --short HEAD || true)"
+
+if [ "${branch}" != "main" ]; then
+  # Feature-Branch oder detached HEAD: kein Blocker.
+  exit 0
+fi
+
+merge_head="$(git rev-parse --git-path MERGE_HEAD)"
+if [ -e "${merge_head}" ]; then
+  # Merge-Commit auf main: erlaubt.
+  exit 0
+fi
+
+printf '[pre-commit] FEHLER: Direkter Commit auf main ist nicht erlaubt.\n' >&2
+printf '[pre-commit] Bitte einen Feature-Branch/Worktree verwenden und nach gruenen Gates lokal mit git merge --no-ff mergen.\n' >&2
+exit 1

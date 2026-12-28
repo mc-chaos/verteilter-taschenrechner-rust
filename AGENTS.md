@@ -336,10 +336,24 @@ pflegt Tasks, transkribiert aber keine Voten.
 - Jede Arbeit — auch die kleinste — in einem eigenen **Feature-Branch**.
 - Der Weg nach `main` führt **ausschließlich** über einen Merge nach grünen
   Gates: lokal `git merge --no-ff`, auf GitHub per **Pull Request**.
-- **GitHub-Veröffentlichung:** Der Remote heißt `upstream`
-  (`mc-chaos/verteilter-taschenrechner-rust`). Gepusht wird nie direkt auf
-  `main`, sondern ein Feature-Branch, der per `gh pr create` als Pull Request
+- **GitHub-Veröffentlichung:** Die Remotes `origin` und `upstream` zeigen auf
+  `mc-chaos/verteilter-taschenrechner-rust`. Push ist Teil des normalen
+  Workflows und braucht keine gesonderte Freigabe; direkt auf `main` wird nie
+  gepusht, sondern ein Feature-Branch, der per `gh pr create` als Pull Request
   gegen `main` gestellt und nach grünen CI-Checks gemergt wird.
+- **Sync-Regel:** Der lokale `main` wird regelmäßig mit `origin/main`
+  synchronisiert, spätestens zum Abschluss eines Epics oder Meilensteins.
+  **Pflicht-Prüfpunkt vor dem Start eines neuen Meilensteins:**
+  `git fetch origin` und
+  `git rev-list --left-right --count origin/main...main` muss `0` und `0`
+  (durch ein Tabulatorzeichen getrennt) liefern. Sonst zuerst synchronisieren:
+  ausstehende Commits über Branch und PR nach `origin/main` bringen, PR nach
+  grünen Gates mergen, danach lokal `git pull --ff-only origin main`.
+- **Schutz gegen direkte `main`-Commits:** GitHub-Branch-Protection, der
+  pre-push-Hook `.githooks/hooks/pre-push/010-prevent-main-push` und der
+  pre-commit-Hook `.githooks/hooks/pre-commit/010-prevent-main-commit` (lehnt
+  direkte Commits auf `main` ab, Merge-Commits erlaubt) verhindern direkte
+  Commits und Pushes auf `main`.
 - Entwicklung findet in einem **Git-Worktree** statt; der Haupt-Checkout bleibt
   auf `main`. Worktrees liegen unter `worktrees/` (gitignored).
 - **Merge-Commits tragen den `Role:`-Trailer.** Ein Merge in einen Worktree

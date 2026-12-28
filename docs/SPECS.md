@@ -733,7 +733,9 @@ Das Rust-Projekt prüft:
   Merge-Commits bleibt der Trailer Pflicht, die Pfadprüfung entfällt.
 - `pre-commit`: Qualität und Hygiene gemäß `docs/quality.md`; dazu gehören
   Shellcheck, yamllint, JSON-Validierung, Secret-Scan sowie bei Rust-Änderungen
-  `cargo fmt` und `cargo clippy`.
+  `cargo fmt` und `cargo clippy`. Ein zusätzlicher Schutz lehnt direkte
+  Commits auf `main` ab; Merge-Commits mit vorhandenem `MERGE_HEAD` sind
+  erlaubt.
 
 Die konkrete Rust-Hookliste und ihre Prüfungen sind in
 [docs/quality.md](quality.md) festgehalten. Der Rust-Hook `pre-commit` prüft

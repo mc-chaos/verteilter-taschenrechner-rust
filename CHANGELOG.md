@@ -233,6 +233,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Updated the Git workflow to synchronize local `main` with `origin/main`,
+  including a required `git fetch origin` and
+  `git rev-list --left-right --count origin/main...main` check returning
+  `0 0` before each new milestone. Feature-branch pushes are part of the
+  normal workflow without separate human approval; direct pushes to `main`
+  remain blocked. Added a pre-commit guard against direct commits on `main`,
+  while allowing merge commits with `MERGE_HEAD`.
 - Migrated the per-agent permissions for eight agents from
   `.opencode/oh-my-opencode-slim.json` to native
   `opencode.jsonc` entries under `agents.<id>.permissions`. The lists retain
