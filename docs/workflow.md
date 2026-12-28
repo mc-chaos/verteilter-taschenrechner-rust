@@ -35,10 +35,11 @@ git fetch origin
 git rev-list --left-right --count origin/main...main
 ```
 
-Die Ausgabe muss `0 0` sein. Bei jedem anderen Ergebnis wird der neue
-Meilenstein nicht gestartet. Noch nicht in `origin/main` enthaltene lokale
-Commits werden über einen Feature-Branch und Pull Request nach `origin/main`
-gebracht und nach grünen Gates gemergt. Danach wird lokal
+Die Ausgabe muss `0` und `0` (durch ein Tabulatorzeichen getrennt) sein. Bei
+jedem anderen Ergebnis wird der neue Meilenstein nicht gestartet. Noch nicht
+in `origin/main` enthaltene lokale Commits werden über einen Feature-Branch
+und Pull Request nach `origin/main` gebracht und nach grünen Gates gemergt.
+Danach wird lokal
 `git pull --ff-only origin main` ausgeführt und der Prüfpunkt wiederholt,
 bis beide Branches übereinstimmen.
 
