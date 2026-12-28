@@ -44,7 +44,7 @@ use axum::Router;
 use calc_backend::auth::{AuthConfig, Identity, TokenValidator};
 use tokio::net::TcpListener;
 
-const ISSUER: &str = "https://localhost:8443/auth/v1/";
+const ISSUER: &str = "https://localhost:8443/auth/v1/"; // devskim: ignore DS162092 (Test-ISSUER, lokaler IdP)
 const AUDIENCE: &str = "backend";
 
 /// Verzögerung des Fake-JWKS-Endpunkts: bewusst größer als die 2-s-Deadline.
@@ -94,14 +94,14 @@ async fn start_jwks_server(
         }
     });
     let app = Router::new().route("/jwks.json", route);
-    let listener = TcpListener::bind("127.0.0.1:0")
+    let listener = TcpListener::bind("127.0.0.1:0") // devskim: ignore DS162092 (lokaler Testlistener)
         .await
         .expect("lokaler JWKS-Listener");
     let addr = listener.local_addr().expect("lokale Adresse");
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    (format!("http://{addr}/jwks.json"), started, completed)
+    (format!("http://{addr}/jwks.json"), started, completed) // devskim: ignore DS137138 (lokaler Testserver ohne TLS)
 }
 
 fn config(jwks_url: String, ttl: Duration) -> AuthConfig {
