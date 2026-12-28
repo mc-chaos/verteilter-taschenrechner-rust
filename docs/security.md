@@ -181,6 +181,9 @@ Verifiziert für das GitHub-Repository (TASK-52.2.2):
   bewegliche Tags sind unzulässig.
 - `main` ist gegen Force-Push und Löschen geschützt; Merges laufen nur
   über Pull Requests mit Required Checks.
+- Der lokale `pre-commit`-Hook blockiert direkte Commits auf `main`;
+  Merge-Commits mit vorhandenem `MERGE_HEAD` bleiben erlaubt. Der
+  `pre-push`-Hook blockiert zusätzlich direkte Pushes auf `main`.
 
 ## Vertiefung (M10, AC4)
 

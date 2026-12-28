@@ -31,6 +31,10 @@ Ein Milestone ist abgeschlossen, wenn alle zugeordneten Tasks abgeschlossen,
 die Gate-Nachweise verlinkt, die Milestone-Metriken erfasst und eine
 Retrospektive durchgeführt sind.
 
+Vor dem Start jedes neuen Meilensteins muss der lokale `main` mit
+`origin/main` synchronisiert sein. Der verpflichtende Prüfpunkt und die
+Synchronisierungsschritte stehen im [Git-Workflow](workflow.md).
+
 ## Entscheidungen und Spezifikationsänderungen
 
 Architektur- oder Produktentscheidungen mit Alternativen werden als ADR
