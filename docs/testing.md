@@ -104,12 +104,18 @@ werden nicht still übersprungen. Der Runner setzt die HTTPS-Basis-URL aus
 `WEBUI_PORT` (Standard `8140`) und holt die Root-CA von `step-ca`.
 RequestsLibrary prüft damit die API-TLS-Verbindung; der Browserkontext
 ignoriert TLS-Fehler wie die Playwright-E2E-Konfiguration.
+Schlägt die Robot-Suite fehl, sichert der Runner vor dem Stack-Abbau die Logs
+der kritischen Container unter `reports/robot/stack-logs-<Zeitstempel>.txt`
+und gibt sie zusätzlich auf `stderr` aus. Die Robot-Reports liegen ebenfalls
+unter `reports/robot/`.
 
 Lokal benötigt der Lauf Rootless Podman, `podman-compose`, Python mit
 `venv` und Node.js ab Version 18. In GitHub Actions läuft er im separaten
 Job `robot-auth` mit 60 Minuten Timeout; dieser installiert
 `podman-compose==1.6.0` in einem virtuellen Environment und startet
-`scripts/run-robot.sh`. Die Suite ergänzt die Rust-Tests und die
+`scripts/run-robot.sh`. Bei einem fehlgeschlagenen Workflow-Lauf lädt CI
+vorhandene Dateien aus `reports/robot/` als `robot-auth-artifacts` hoch; das
+Artefakt bleibt sieben Tage erhalten. Die Suite ergänzt die Rust-Tests und die
 Playwright-E2E-Tests, ersetzt sie aber nicht. Playwright-E2E läuft
 bewusst nicht in CI.
 
