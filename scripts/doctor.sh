@@ -24,6 +24,36 @@ ok() { printf '  [OK]    %s\n' "$*"; }
 warn() { printf '  [WARN]  %s\n' "$*"; warnings=$((warnings + 1)); }
 bad() { printf '  [FAIL]  %s\n' "$*" >&2; failures=$((failures + 1)); }
 
+# Fuehrt ein beratendes Pruefskript aus und uebersetzt seine Zeilen
+# "[prefix] WARN|OK|SKIP|INFO text" in die doctor-Zaehler. Der Exitcode des
+# Skripts zaehlt nicht - diese Pruefungen sind Hinweise, keine Gates.
+advisory() {
+  local label="$1" script="$2" output line kind rest
+  if [ ! -f "${GIT_ROOT}/${script}" ]; then
+    warn "${label}: ${script} fehlt"
+    return 0
+  fi
+  output="$(bash "${GIT_ROOT}/${script}" 2>&1 || true)"
+  if [ -z "$output" ]; then
+    warn "${label}: keine Ausgabe"
+    return 0
+  fi
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    if [[ "$line" =~ ^\[[^]]+\]\ (WARN|OK|SKIP|INFO)\ (.*)$ ]]; then
+      kind="${BASH_REMATCH[1]}"
+      rest="${BASH_REMATCH[2]}"
+      case "$kind" in
+        WARN) warn "${label}: ${rest}" ;;
+        OK) ok "${label}: ${rest}" ;;
+        SKIP | INFO) ok "${label}: ${rest}" ;;
+      esac
+    else
+      warn "${label}: ${line}"
+    fi
+  done <<< "$output"
+}
+
 section "Git & Projektwurzel"
 if git -C "${GIT_ROOT}" rev-parse --git-dir >/dev/null 2>&1; then
   ok "Git-Projektwurzel: ${GIT_ROOT}"
@@ -108,6 +138,9 @@ if [ -f "${GIT_ROOT}/skills-lock.json" ]; then
 else
   bad "skills-lock.json fehlt."
 fi
+
+section "Skill-Review"
+advisory "Skill-Review" scripts/skills-review-check.sh
 
 section "Rust-Toolchain (gepinnter Container)"
 if [ -x "${GIT_ROOT}/scripts/cargo.sh" ]; then
