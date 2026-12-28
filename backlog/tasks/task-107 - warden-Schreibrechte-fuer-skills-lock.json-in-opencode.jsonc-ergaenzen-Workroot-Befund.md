@@ -3,13 +3,13 @@ id: TASK-107
 title: >-
   warden: Schreibrechte fuer skills-lock.json in opencode.jsonc ergaenzen
   (Workroot-Befund)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-28T22:26:24Z'
-updated_date: '2026-12-28T22:37:34Z'
+updated_date: '2026-12-28T22:52:16Z'
 field_updated_at:
-  status: '2026-12-28T22:26:28.431Z'
-  content: '2026-12-28T22:37:34.968Z'
+  status: '2026-12-28T22:52:16.480Z'
+  content: '2026-12-28T22:52:14.341Z'
 labels: []
 dependencies: []
 priority: high
@@ -23,6 +23,11 @@ workflow_history:
     status: In Progress
   - at: '2026-12-28T22:37:34Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-28T22:52:14Z'
+    checked: {ac: [4]}
+  - at: '2026-12-28T22:52:16Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -36,7 +41,7 @@ Workroot-Befund (msg-20261228T202738.402Z-1068), menschlich freigegeben: Im open
 - [x] #1 warden hat in opencode.jsonc edit- und write-Allow fuer skills-lock.json und worktrees/**/skills-lock.json
 - [x] #2 Alle anderen Rollen und Regeln in opencode.jsonc bleiben unveraendert
 - [x] #3 Red-Green-Test in tests/unit/warden_scope.bats belegt die neuen Allows
-- [ ] #4 Doku und CHANGELOG aktualisiert und Gates gruen sowie PR gemergt und Task Done
+- [x] #4 Doku und CHANGELOG aktualisiert und Gates gruen sowie PR gemergt und Task Done
 <!-- AC:END -->
 
 ## Comments
@@ -109,6 +114,15 @@ Auflagen (einzeln pruefbar):
 5. Cleanup: Branch und Worktree entfernen.
 6. AC #4 abhaken, Task Done, Integrationsbeleg (Merge-SHA, PR-Nummer, Sync 0 0) vermerken.
 7. Reload-Gate: Host-Reload durchfuehren/dokumentieren (sonst nur deklarative Aenderung).
+
+---
+
+author: orchestrator
+created: 2026-12-28T22:52:14Z
+
+---
+
+Integrationsbeleg (Orchestrator, gemaess Judge-Auflage): PR #57 gemergt (https://github.com/mc-chaos/verteilter-taschenrechner-rust/pull/57), Merge-Commit f944e86 (2026-12-28T22:51:31Z); CI 18/19 pass (1 Robot-Auth-Fail bekannter Redis-Stream-502-Flake, nicht required); 0 offene Review-Threads; main sync 0 0; Worktree/Branch M13/task-107-warden-skills-lock-allows aufgeraeumt; AC #1-#3 im Feature-Branch abgehakt und gemergt; AC #4 erfuellt (Gates gruen, PR gemergt, Sync 0 0, Cleanup). Reload-Gate: opencode.jsonc-Aenderung (warden edit/write skills-lock.json + worktrees/**/skills-lock.json) wirkt erst nach Host-Reload der OpenCode-Session; Host-Reload ist Host-/Mensch-Schritt und noch ausstehend (keine Laufzeitaussage vorher).
 
 ---
 <!-- COMMENTS:END -->
