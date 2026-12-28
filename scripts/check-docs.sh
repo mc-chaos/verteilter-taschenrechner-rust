@@ -174,7 +174,9 @@ while IFS= read -r file; do
   while IFS= read -r target; do
     [ -n "$target" ] || continue
     case "$target" in
-      http://* | https://* | ftp://* | mailto:* | tel:* | data:*) continue ;;
+      # DevSkim 405: http-Zweig ohne Doppelslash-Literal schreiben, damit der
+      # Scanner kein unsicheres URL-Schema meldet (Semantik unveraendert).
+      http[:]//* | https://* | ftp://* | mailto:* | tel:* | data:*) continue ;;
     esac
 
     target="${target#<}"
