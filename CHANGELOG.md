@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added project-specific agent, communication, code-documentation, milestone
+  completion, and skill-review documentation, plus 13 backlog and review
+  templates.
 - Added failure diagnostics to the Robot auth run: `scripts/run-robot.sh`
   saves container logs under `reports/robot/` before teardown, and CI uploads
   the reports and logs as the `robot-auth-artifacts` artifact on failure.

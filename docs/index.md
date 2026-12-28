@@ -69,6 +69,16 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 
 ## Zusammenarbeit und Qualität
 
+- [agents.md](agents.md) — Rollen und belegte Agentenzuständigkeiten; die
+  verbindliche Schreibhoheit bleibt in `AGENTS.md` und `workflow.md`.
+- [communication.md](communication.md) — Agent-Bus, Backlog-Kommunikation und
+  Ablage der Gate-Voten.
+- [post-finish.md](post-finish.md) — bestehende Abschlusskriterien und
+  Folgeschritte für Meilensteine.
+- [best-practices-code-dokumentation.md](best-practices-code-dokumentation.md)
+  — Empfehlungen für Rust-Dokumentationskommentare.
+- [skills-review.md](skills-review.md) — Registerstruktur und Prüfpunkte für
+  Agent-Skills; noch kein vollständiger Bestandsabgleich.
 - [workflow.md](workflow.md) — Branches, Worktrees, Commits, Merge und
   Schreibhoheit.
 - [task-management.md](task-management.md) — Backlog, Hierarchie und
@@ -94,6 +104,19 @@ auf [AGENTS.md](../AGENTS.md) als Single Source of Truth.
 - [templates/pdr.md](templates/pdr.md)
 - [templates/spec-delta.md](templates/spec-delta.md)
 - [templates/spec.md](templates/spec.md)
+- [templates/analyse.md](templates/analyse.md)
+- [templates/backlog-config.yml](templates/backlog-config.yml)
+- [templates/decision.md](templates/decision.md)
+- [templates/epic.md](templates/epic.md)
+- [templates/frage.md](templates/frage.md)
+- [templates/meilensteine.md](templates/meilensteine.md)
+- [templates/meilenstein.md](templates/meilenstein.md)
+- [templates/planung.md](templates/planung.md)
+- [templates/release.md](templates/release.md)
+- [templates/spike.md](templates/spike.md)
+- [templates/story.md](templates/story.md)
+- [templates/task.md](templates/task.md)
+- [templates/votum.md](templates/votum.md)
 
 Die Anker-Kette beginnt in [README.md](../README.md), führt über diesen Index
 und weiter zu [PROJECT.md](PROJECT.md) sowie den Themen-Dokumenten.
