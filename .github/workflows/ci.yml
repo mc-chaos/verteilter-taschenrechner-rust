@@ -198,7 +198,7 @@ jobs:
     needs: rust
     env:
       # Gepinnt auf die Version des lokalen pre-commit-Hooks
-      # (.githooks/hooks/pre-commit/010-quality-checks). Die apt-Version auf
+      # (.githooks/hooks/pre-commit/030-secret-scan). Die apt-Version auf
       # ubuntu-24.04 kennt den Subcommand `git` nicht; deshalb wird das
       # offizielle Release-Binary geladen und gegen die fest eingetragene
       # SHA-256-Summe geprueft (kein unpinned "apt-get install gitleaks").
