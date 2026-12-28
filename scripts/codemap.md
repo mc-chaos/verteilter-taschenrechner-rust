@@ -83,7 +83,7 @@ Aufrufer:
 - **AGENTS.md-Prüfkette (vor jedem Merge):** `cargo.sh` (fmt, clippy,
   test, test der Testumgebung), `doctor.sh`; dazu shellcheck,
   yamllint und `bats tests/unit`.
-- **Hooks:** `.githooks/hooks/pre-commit/010-quality-checks` ruft
+- **Hooks:** `.githooks/hooks/pre-commit/010-lint-and-format` ruft
   `scripts/cargo.sh fmt` und `clippy` auf, wenn `cargo.sh` vorhanden
   ist. Der Rollen-Hook `060-role-write-scope` ordnet `scripts/` der
   Rolle `warden` zu.
