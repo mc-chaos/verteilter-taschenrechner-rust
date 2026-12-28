@@ -56,6 +56,10 @@ readonly LOCK_FILE="${TMPDIR}/run-e2e.lock"
 # Root der Dev-CA. Sie wird bis nach der Robot-Suite gebraucht (ROBOT_CA_CERT)
 # und erst im EXIT-Trap geloescht.
 ca_file="${TMPDIR}/robot-step-ca-root.crt"
+# Exit-Code der Robot-Suite; 0 solange die Suite nicht gelaufen ist. Der
+# EXIT-Trap (teardown) nutzt ihn, um bei einem Fehlschlag vor dem Abbau die
+# Container-Logs zu sichern und den Suite-Exitcode nicht zu verdecken.
+robot_rc=0
 
 usage() {
   cat <<'USAGE'
@@ -150,6 +154,45 @@ if ! flock --nonblock 9; then
   exit 1
 fi
 
+# Sichert bei einem fehlgeschlagenen Robot-Lauf die Logs der kritischen
+# Container in eine Datei unter reports/robot und gibt sie zusaetzlich auf
+# stderr aus. Der Aufruf laeuft VOR dem stack-down (siehe teardown), damit die
+# Container noch vorhanden sind. Fehlertolerant: Fehlende Container oder
+# Compose-Fehler aendern weder den Exit-Code der Suite noch den Abbau ab. Es
+# werden keine Secrets ausgegeben (keine env-/Config-Ausgabe).
+dump_stack_logs() {
+  local log_file
+  local -a services=(frontend backend rauthy webui db mq otel-collector)
+  local svc
+  log_file="${ROBOT_REPORTS}/stack-logs-$(date +%Y%m%d-%H%M%S).txt"
+  mkdir -p "${ROBOT_REPORTS}" || true
+  printf 'Robot-Lauf fehlgeschlagen; sichere Container-Logs nach %s ...\n' \
+    "${log_file}" >&2
+  {
+    printf '=== Stack-Logs (Projekt %s) ===\n' "${PROJECT_NAME}"
+    for svc in "${services[@]}"; do
+      printf '\n--- %s ---\n' "${svc}"
+      # podman-compose interpoliert die Compose-Datei strikt; die Pflichtwerte
+      # muessen in der Umgebung stehen. Der Aufruf laeuft deshalb in einer
+      # Subshell mit `set -a` (wie der step-ca-Fetch), damit die Secrets nicht
+      # dauerhaft exportiert werden. BOOTSTRAP_API_KEY/_SECRET stehen nicht in
+      # der Secrets-Datei und werden als neutrale Platzhalter mitgegeben. Fehlt
+      # der Container oder schlaegt die Interpolation fehl, wird nur ein
+      # Hinweis ausgegeben.
+      (
+        set -a
+        # shellcheck source=/dev/null
+        source "${SECRETS_FILE}"
+        env BOOTSTRAP_API_KEY=exec-placeholder \
+          BOOTSTRAP_API_KEY_SECRET=exec-placeholder \
+          podman-compose "${compose_args[@]}" logs --no-color --tail=100 "${svc}"
+      ) || printf '(Logs fuer %s nicht verfuegbar)\n' "${svc}"
+    done
+  } >"${log_file}" 2>&1 || true
+  cat "${log_file}" >&2 || true
+  printf 'Container-Logs gespeichert unter %s\n' "${log_file}" >&2
+}
+
 TEARDOWN_DONE=false
 teardown() {
   local rc=$?
@@ -161,6 +204,14 @@ teardown() {
   if [[ -n "${ca_file}" && -e "${ca_file}" ]]; then
     rm -f "${ca_file}" \
       || printf 'WARNUNG: %s konnte nicht geloescht werden.\n' "${ca_file}" >&2
+  fi
+  # Bei einem fehlgeschlagenen Robot-Lauf vor dem Abbau die Container-Logs
+  # sichern. robot_rc ueberschreibt den 0-Exit der letzten Skriptzeile
+  # (`... || robot_rc=$?`), damit der Suite-Exitcode erhalten bleibt; der
+  # Log-Dump selbst ist fehlertolerant und aendert den Code nicht.
+  if ((robot_rc != 0)); then
+    rc=${robot_rc}
+    dump_stack_logs || true
   fi
   if [[ "${keep_up}" == true ]]; then
     printf 'Stack bleibt stehen (--keep-up, Projekt %s).\n' "${PROJECT_NAME}"
@@ -306,7 +357,9 @@ fi
 
 # Robot-Suite auf dem Host. Die step-ca-Root wird als ROBOT_CA_CERT mitgegeben,
 # damit die Suite die TLS-Kette strikt pruefen kann; der EXIT-Trap loescht sie
-# danach. Der Exit-Code der Suite wird weitergegeben.
+# danach. Der Exit-Code der Suite wird in robot_rc gehalten; der EXIT-Trap
+# (teardown) sichert bei einem Fehlschlag vor dem stack-down die Container-Logs
+# (dump_stack_logs) und gibt robot_rc als Exit-Code zurueck.
 mkdir -p "${ROBOT_REPORTS}"
 printf 'Starte Robot-Akzeptanztests gegen %s ...\n' "${ROBOT_BASE_URL}"
-"${ROBOT_VENV}/bin/robot" --outputdir "${ROBOT_REPORTS}" "${ROBOT_TESTS}"
+"${ROBOT_VENV}/bin/robot" --outputdir "${ROBOT_REPORTS}" "${ROBOT_TESTS}" || robot_rc=$?
