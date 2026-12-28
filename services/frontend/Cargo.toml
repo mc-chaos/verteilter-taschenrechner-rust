@@ -27,4 +27,4 @@ tonic-prost = "=0.14.10"
 uuid = { version = "=1.29.3", features = ["v4"] }
 
 [build-dependencies]
-tonic-prost-build = "=0.14.10"
+tonic-prost-build = "=0.14.11"
