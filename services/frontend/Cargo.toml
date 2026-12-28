@@ -20,11 +20,11 @@ redis = { version = "=1.8.5", default-features = false, features = ["tokio-comp"
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time"] }
+tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time"] }
 tokio-postgres = "=0.7.19"
-tonic = { version = "=0.14.10", features = ["transport", "codegen"] }
-tonic-prost = "=0.14.10"
-uuid = { version = "=1.29.3", features = ["v4"] }
+tonic = { version = "=0.14.11", features = ["transport", "codegen"] }
+tonic-prost = "=0.14.11"
+uuid = { version = "=1.30.0", features = ["v4"] }
 
 [build-dependencies]
-tonic-prost-build = "=0.14.10"
+tonic-prost-build = "=0.14.11"
