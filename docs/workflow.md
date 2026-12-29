@@ -154,6 +154,11 @@ hinzugefügte, geänderte, umbenannte und kopierte Dateien gegen die Rolle
 geprüft; Löschungen werden nicht erfasst. Bei Merge-Commits bleibt der Trailer
 Pflicht, die Pfadprüfung entfällt.
 
+Erweiterungen von Rollen oder Berechtigungen brauchen die ausdrückliche
+Freigabe des Menschen vor der Umsetzung. Danach werden zuerst die
+Rollentabelle, dann der Hook und zuletzt die Host-Berechtigungen gepflegt.
+Die verbindliche Regel steht in [AGENTS.md](../AGENTS.md) Abschnitt 0.
+
 | Rolle | Schreibrecht | Agent |
 |---|---|---|
 | `orchestrator` | `AGENTS.md`, Codemap-Dateien (`.slim/codemap.json`, `codemap.md`, `*/codemap.md`), `backlog/**` über die freigegebenen Backlog-Werkzeuge | `orchestrator` |

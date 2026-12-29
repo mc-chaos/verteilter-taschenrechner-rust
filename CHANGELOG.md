@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Dokumentiert die Vorab-Freigabe für Rollen- und
+  Berechtigungserweiterungen, den Skill-Review und den Agent-Bus-Verweis in
+  den Agentenregeln; ergänzt den GitHub-Repository-Stand in
+  `docs/project-start.md` sowie Hinweise in Workflow, Qualität und
+  Kommunikation (`TASK-104`).
 - Ergänzt den Bestand um 28 Template-Skills auf insgesamt 97 und erweitert
   `skills-lock.json` auf 93 Einträge (`TASK-103`).
 - Ergänzt das Skill-Review-Register samt Abgleichskript und Advisory in
