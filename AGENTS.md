@@ -465,11 +465,11 @@ Details: [docs/security.md](docs/security.md).
   Details: [docs/lsp.md](docs/lsp.md).
 - Unvermeidbare Ausnahmen im Task-Kommentar begründen.
 - **Skill-Review:** Jeder Skill hat einen Eintrag in
-  [docs/skills-review.md](docs/skills-review.md) mit dem Hash aus
-  `skills-lock.json`. Ein Skill ohne Eintrag wird nicht verwendet; ändert
-  sich der Hash, ist ein neuer Review nötig. Der Status `ausstehend`
-  erlaubt die Nutzung und markiert die noch offene Prüfung. Geprüft wird
-  mit `scripts/skills-review-check.sh`.
+  [docs/skills-review.md](docs/skills-review.md); für gepinnte Skills nennt
+  er den Hash aus `skills-lock.json`. Ein Skill ohne Eintrag wird nicht
+  verwendet; ändert sich der Hash, ist ein neuer Review nötig. Der Status
+  `ausstehend` erlaubt die Nutzung und markiert die noch offene Prüfung.
+  Geprüft wird mit `scripts/skills-review-check.sh`.
 
 ## 4. Sprache und Dokumentation
 
