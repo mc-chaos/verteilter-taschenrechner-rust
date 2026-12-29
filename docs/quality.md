@@ -183,8 +183,12 @@ Einige Template-Hooks und Hilfsskripte sind bewusst nicht übernommen:
 - Das Template-Skript `scripts/backlog-hygiene.sh` erwartet
   `milestone`/`Parent`, die das Projekt-Backlog-Schema nicht hat; der
   Testlauf meldete 229 Warnungen und `--strict` schlug fehl.
-- Das Template-Skript `scripts/skills-review-check.sh` bleibt aus, weil das
-  Register bewusst leer ist; der Abgleich ist für TASK-103 geplant.
+- `scripts/skills-review-check.sh` gleicht das Skill-Review-Register mit
+  `skills-lock.json` ab. Im Standardlauf meldet es fehlende Einträge,
+  abweichende Hashes und abgelehnte Skills als Warnungen; mit `--strict`
+  führen Warnungen zu Exit `1`. `scripts/doctor.sh` führt den Abgleich als
+  Advisory aus. Das Verhalten ist in
+  `tests/unit/skills_review_check.bats` abgedeckt.
 
 Projektbezogen beibehalten werden `scripts/doctor.sh`, `scripts/clean-tmp.sh`,
 `scripts/normalize-markdown.sh` und `scripts/backlog.sh`.

@@ -186,6 +186,8 @@ Wichtige Themen:
 [Sicherheit](docs/security.md) ·
 [Tests](docs/testing.md) ·
 [Qualität](docs/quality.md) ·
+[Agenten](docs/agents.md) ·
+[Skill-Review](docs/skills-review.md) ·
 [Workflow](docs/workflow.md) ·
 [Abnahme M10](docs/abnahme.md).
 

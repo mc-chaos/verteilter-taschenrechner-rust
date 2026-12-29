@@ -3,19 +3,21 @@
 [README.md](../README.md) → [docs/index.md](index.md) →
 **suggested_skills.md**
 
-Installierte Agent-Skills in diesem Projekt und ihre Herkunft. Der installierte
-Stand ist in `skills-lock.json` gepinnt.
+Installierte Agent-Skills in diesem Projekt und ihre Herkunft. Externe Skills
+und erfasste lokale Skills stehen in `skills-lock.json`; vier installierte
+Skills haben derzeit keinen Lock-Eintrag.
 
 > Skills werden gemäß `AGENTS.md` (Abschnitt 3, „Ablage von Agents und Agent
 > Skills") unter `.agents/skills/<skill-name>/` abgelegt. Nicht portable
-> LLM-Verzeichnisse (`.claude/`, `.opencode/`) werden nicht versioniert.
+> lokale LLM-Konfiguration wird nicht versioniert; die in `AGENTS.md`
+> genannten portablen Ausnahmen unter `.opencode/` sind versioniert.
 
 ## Herkunft
 
 Externe Skills stammen aus den unten genannten Quellen und sind in
-`skills-lock.json` mit Quelle und Commit gepinnt. `project-manager-backlog`,
-`judge` und `podman-fedora-rootless` sind lokal gepflegt; dafür ist keine
-externe Quelle dokumentiert.
+`skills-lock.json` mit Quelle und Commit beziehungsweise Well-Known-Digest
+gepinnt. `project-manager-backlog`, `judge` und `podman-fedora-rootless` sind
+lokal gepflegt; dafür ist keine externe Quelle dokumentiert.
 
 ## Installation (externe Quellen)
 
@@ -56,44 +58,69 @@ rm -rf .agents/skills/omoslim-free-model-config/.git
 
 ## Installierte Skills
 
-Vollständige Liste aus `skills-lock.json` (Stand: 59 Skills).
+Vollständige Liste des installierten Bestands (Stand: 97 Skills; 93 Einträge
+in `skills-lock.json` und vier Skills ohne Lock-Eintrag).
 Den Zweck eines Skills beschreibt seine `SKILL.md` unter
 `.agents/skills/<name>/`.
 
 | Skill | Quelle | Lizenz | Scope |
 |---|---|---|---|
-| `ai-agent-security` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `agent-bus` | lokal (Kopie aus dem Projekt-Template) | GPL-3.0 | local |
+| `ai-agent-security` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
 | `api-design-principles` | wshobson/agents | MIT | upstream |
+| `architecture-blueprint-generator` | github/awesome-copilot | MIT | upstream |
+| `audit-integrity` | github/awesome-copilot | MIT | upstream |
 | `bash-defensive-patterns` | wshobson/agents | MIT | upstream |
+| `bash-linux` | lokal (Kopie eines globalen User-Skills) | MIT | local |
+| `bash-scripting` | lokal (Kopie eines globalen User-Skills) | MIT | local |
 | `bats-testing-patterns` | wshobson/agents | MIT | upstream |
 | `brainstorming` | obra/superpowers | MIT | upstream |
+| `breakdown-epic-pm` | github/awesome-copilot | MIT | upstream |
+| `breakdown-feature-prd` | github/awesome-copilot | MIT | upstream |
+| `breakdown-test` | github/awesome-copilot | MIT | upstream |
 | `caveman` | JuliusBrussee/caveman | Apache-2.0 | upstream |
 | `caveman-commit` | JuliusBrussee/caveman | Apache-2.0 | upstream |
+| `ci-cd-security` | superagent-ai/skills | MIT | upstream |
 | `code-review-excellence` | wshobson/agents | MIT | upstream |
-| `container-hardening` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
-| `container-scanning` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
-| `docker-compose` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `codeql` | github/awesome-copilot | MIT | upstream |
+| `container-hardening` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
+| `container-scanning` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
+| `create-architectural-decision-record` | github/awesome-copilot | MIT | upstream |
+| `create-implementation-plan` | github/awesome-copilot | MIT | upstream |
+| `dependabot` | github/awesome-copilot | MIT | upstream |
+| `docker-compose` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
 | `documentation-writer` | github/awesome-copilot | MIT | upstream |
 | `e2e-testing-patterns` | wshobson/agents | MIT | upstream |
+| `editorconfig` | github/awesome-copilot | MIT | upstream |
+| `fedora-linux-triage` | github/awesome-copilot | MIT | upstream |
 | `frontend-craft` | sentimony/skills | MIT | upstream |
 | `frontend-design` | anthropics/skills | Apache-2.0 | upstream |
 | `gh-cli` | logicrw/gh-cli-skill | MIT | upstream |
 | `git-guardrails-claude-code` | mattpocock/skills | MIT | upstream |
+| `github-actions-hardening` | github/awesome-copilot | MIT | upstream |
+| `grilling` | mattpocock/skills | MIT | upstream |
 | `javascript-testing-patterns` | wshobson/agents | MIT | upstream |
 | `judge` | lokal, keine externe Quelle dokumentiert | projekteigen | project |
 | `k8s-security-policies` | wshobson/agents | MIT | upstream |
-| `linux-administration` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
-| `linux-hardening` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
-| `mcp-server-security` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
+| `linux-administration` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
+| `linux-hardening` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
+| `m01-ownership` | actionbook/rust-skills | unbekannt | upstream |
+| `m06-error-handling` | actionbook/rust-skills | unbekannt | upstream |
+| `m07-concurrency` | actionbook/rust-skills | unbekannt | upstream |
+| `m10-performance` | actionbook/rust-skills | unbekannt | upstream |
+| `mcp-server-security` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
 | `modern-javascript-patterns` | wshobson/agents | MIT | upstream |
+| `multi-stage-dockerfile` | github/awesome-copilot | MIT | upstream |
 | `omoslim-free-model-config` | yekai1024/omoslim-free-model-config | MIT | upstream |
 | `opentelemetry` | grafana/skills | Apache-2.0 | upstream |
 | `playwright-best-practices` | currents-dev/playwright-best-practices-skill | MIT | upstream |
-| `podman` | BagelHole/DevOps-Security-Agent-Skills | unbekannt | upstream |
-| `podman-fedora-rootless` | lokal, keine externe Quelle dokumentiert | unbekannt | project |
+| `podman` | BagelHole/DevOps-Security-Agent-Skills | MIT | upstream |
+| `podman-fedora-rootless` | lokal, keine externe Quelle dokumentiert | MIT | project |
 | `ponytail` | DietrichGebert/ponytail | MIT | upstream |
 | `postgresql-code-review` | github/awesome-copilot | MIT | upstream |
-| `project-manager-backlog` | lokal, keine externe Quelle dokumentiert | unbekannt | project |
+| `prd` | github/awesome-copilot | MIT | upstream |
+| `project-manager-backlog` | lokal, keine externe Quelle dokumentiert | MIT | project |
+| `repo-standardizer` | github/awesome-copilot | MIT | upstream |
 | `pytest-coverage` | github/awesome-copilot | MIT | upstream |
 | `python-code-style` | wshobson/agents | MIT | upstream |
 | `python-configuration` | wshobson/agents | MIT | upstream |
@@ -109,14 +136,28 @@ Den Zweck eines Skills beschreibt seine `SKILL.md` unter
 | `rf-restinstance` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
 | `rf-selenium` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
 | `rf-setup` | manykarim/robotframework-agentskills | Apache-2.0 | upstream |
+| `rust-async-patterns` | wshobson/agents | unbekannt | upstream |
 | `rust-best-practices` | apollographql/skills | MIT | upstream |
+| `rust-refactor-helper` | actionbook/rust-skills | unbekannt | upstream |
+| `rust-review` | trailofbits/skills | unbekannt | upstream |
+| `rust-sanitizers-miri` | mohitmishra786/low-level-dev-skills | unbekannt | upstream |
+| `rust-testing` | affaan-m/ECC | unbekannt | upstream |
 | `secret-hygiene` | sentimony/skills | MIT | upstream |
+| `secret-scanning` | github/awesome-copilot | MIT | upstream |
 | `secrets-management` | wshobson/agents | MIT | upstream |
+| `security-review` | github/awesome-copilot | MIT | upstream |
 | `shellcheck-configuration` | wshobson/agents | MIT | upstream |
 | `sql-code-review` | github/awesome-copilot | MIT | upstream |
+| `structured-autonomy-generate` | github/awesome-copilot | MIT | upstream |
+| `structured-autonomy-implement` | github/awesome-copilot | MIT | upstream |
+| `structured-autonomy-plan` | github/awesome-copilot | MIT | upstream |
+| `supabase-postgres-best-practices` | supabase-rls-kit.surge.sh | unbekannt | upstream |
 | `systematic-debugging` | obra/superpowers | MIT | upstream |
 | `tdd` | mattpocock/skills | MIT | upstream |
+| `test-gap-audit` | github/awesome-copilot | MIT | upstream |
+| `threat-model-analyst` | github/awesome-copilot | MIT | upstream |
 | `typescript-advanced-types` | wshobson/agents | MIT | upstream |
+| `verification-planning` | lokal (Kopie aus oh-my-opencode-slim) | MIT | local |
 | `vitest` | antfu/skills | MIT | upstream |
 | `web-design-reviewer` | github/awesome-copilot | MIT | upstream |
 | `webapp-testing` | anthropics/skills | Apache-2.0 | upstream |
@@ -125,7 +166,8 @@ Den Zweck eines Skills beschreibt seine `SKILL.md` unter
 ## Hinweise
 
 - Nach der Installation prüfen, dass die Skills unter `.agents/skills/` liegen.
-- Der installierte Stand ist in `skills-lock.json` gepinnt.
+- Der gepinnte Bestand ist in `skills-lock.json` dokumentiert; vier installierte
+  Skills haben derzeit keinen Lock-Eintrag.
 - `.agents/` ist von den Projekt-Lintern ausgeschlossen (vendorte Fremd-Skills).
 - Neue Skills vor Verwendung einem Security-Review unterziehen
   (siehe `AGENTS.md`, Abschnitt 2 und 3).
@@ -139,7 +181,10 @@ Den Zweck eines Skills beschreibt seine `SKILL.md` unter
 
 - Quelle prüfen: Security-Audit, Reputation, keine Netzwerk- oder
   Credential-Zugriffe im Skill.
-- Jeder installierte Skill steht mit Quelle und Version in `skills-lock.json`.
+- `skills-lock.json` führt die gepinnten externen Skills mit Quelle und Commit
+  beziehungsweise Well-Known-Digest sowie die dort erfassten lokalen Skills.
+  Vier installierte Skills haben derzeit keinen Lock-Eintrag; sie stehen im
+  Review-Register.
 - Kein Ersatz durch einen ähnlich klingenden Skill. Fehlt der passende Skill,
   wird er angefordert und der Task geht auf `Blocked`.
 - Ungenutzte Skills entfernen — dieselbe Logik wie bei toter Dokumentation.
