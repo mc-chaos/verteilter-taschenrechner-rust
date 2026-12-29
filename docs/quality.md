@@ -156,6 +156,10 @@ Reihenfolge.
 | `pre-push/010-prevent-main-push` | Blockiert Pushes auf `main`, den über `origin/HEAD` ermittelten Default-Branch und zusätzliche `PROTECTED_BRANCHES`. Wenn `backlog/` existiert, prüft es außerdem das Task-Branch-Muster; `BRANCH_PATTERN` ersetzt es, `BRANCH_CHECK=off` schaltet diese Musterprüfung ab. |
 | `pre-push/020-tag-version-consistency` | Gepushte `v*`-Tags müssen exakt `v` plus Version sein. Versionsquelle: `Cargo.toml`, `pyproject.toml`, `package.json`, `VERSION`. Fehlende Quelle oder Werkzeug wird als Hinweis übersprungen. |
 
+Erweiterungen von Rollen oder Berechtigungen brauchen die ausdrückliche
+Freigabe des Menschen vor der Umsetzung. Die verbindliche Regel steht in
+[AGENTS.md](../AGENTS.md) Abschnitt 0.
+
 Der Secret-Scan-Fallback prüft bekannte Muster und einfache Secret-Zuweisungen;
 er ist kein Ersatz für gitleaks. In diesem Fallback ist `.agents/**`
 ausgeschlossen. Die beiden gitleaks-Aufrufe oben haben im Hook-Skript keinen

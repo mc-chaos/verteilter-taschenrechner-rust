@@ -15,6 +15,28 @@ M1 ist das Walking Skeleton: ein dünner, lokal startbarer End-to-End-Schnitt
 durch die vorgesehenen Komponenten, bevor weitere Breite und Tiefe ergänzt
 werden. Ein genauer M1-Termin ist nicht festgelegt.
 
+## GitHub-Repoeinstellungen
+
+Stand 2026-12-29: Das Repository `mc-chaos/verteilter-taschenrechner-rust`
+ist öffentlich; Standardbranch ist `main`. Die Beschreibung lautet
+„Verteilter Taschenrechner (Rust)“. Die Topics sind `calculator`,
+`distributed-systems`, `opentelemetry`, `podman`, `rust` und `tdd`.
+Das Wiki ist deaktiviert. Branches werden nach dem Merge gelöscht
+(`delete_branch_on_merge` ist aktiv).
+
+Für `main` ist Branch Protection aktiv. Änderungen erfordern einen Pull
+Request, aber keine Reviews. Force-Pushes und Löschen sind gesperrt; die
+Regeln gelten auch für Administratoren. Die Auflösung von Unterhaltungen vor
+dem Merge ist erforderlich. Required Status Checks sind konfiguriert; ihre
+Namen werden mit der CI gepflegt und hier nicht als feste Liste geführt.
+
+Geprüft am 2026-12-29 mit den GitHub-CLI-Abfragen:
+
+```bash
+gh repo view
+gh api repos/mc-chaos/verteilter-taschenrechner-rust/branches/main/protection
+```
+
 ## Milestones
 
 siehe auch [Task-Management](task-management.md)
