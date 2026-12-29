@@ -1,13 +1,13 @@
 ---
 id: TASK-104
 title: 'Abgleich _tpl_Project: AGENTS.md-Regeln und Regeltexte ergaenzen'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-28T12:22:48Z'
-updated_date: '2026-12-29T00:44:43Z'
+updated_date: '2026-12-29T00:57:20Z'
 field_updated_at:
-  status: '2026-12-29T00:20:03.880Z'
-  content: '2026-12-29T00:44:43.200Z'
+  status: '2026-12-29T00:57:20.765Z'
+  content: '2026-12-29T00:57:18.720Z'
 labels: []
 dependencies: []
 priority: high
@@ -21,6 +21,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-29T00:44:43Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-29T00:57:20Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -189,6 +192,15 @@ Auflagen skeptic A-I stichprobenartig geprueft und umgesetzt: Rollen-Split je Co
 Keine Secrets im Diff (nur AGENTS.md/docs/README/CHANGELOG); keine neuen TODO. Kein Integrations-AC vorhanden: Merge/Sync/Cleanup/Done folgen nach gruenen Gates gemaess DoD.
 
 Verdict: pass.
+
+---
+
+author: orchestrator
+created: 2026-12-29T00:57:18Z
+
+---
+
+Integrationsbeleg (Orchestrator): PR #62 gemergt (https://github.com/mc-chaos/verteilter-taschenrechner-rust/pull/62), Merge-Commit 7c137cc (2026-12-29T00:56:32Z); CI 19/19 pass, 0 offene Review-Threads; main sync 0 0; Worktree/Branch M13/task-104-agents-regeln aufgeraeumt; AC #1-#3 im Feature-Branch abgehakt und gemergt. Gates: Devil (skeptic) GO-mit-Auflagen (umgesetzt), Test PASS (validator inkl. Delta-Revalidierung nach 02968c7), Review PASS (paladin), Doku-Gate erst FAIL (Skill-Review-Hash-Formulierung), nach Korrektur 02968c7 PASS (chronicler), Judge PASS. Geaenderte Dateien: AGENTS.md, CHANGELOG.md, README.md, docs/communication.md, docs/project-start.md, docs/quality.md, docs/workflow.md. Nicht uebernommene Template-Regeln in der Umsetzungs- und Abweichungsnotiz begruendet; Beobachtung opencode.jsonc .bus/**-Permission als Folge-Task.
 
 ---
 <!-- COMMENTS:END -->
