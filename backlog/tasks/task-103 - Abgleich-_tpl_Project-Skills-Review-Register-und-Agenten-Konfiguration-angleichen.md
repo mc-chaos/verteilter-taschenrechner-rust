@@ -3,12 +3,13 @@ id: TASK-103
 title: >-
   Abgleich _tpl_Project: Skills, Review-Register und Agenten-Konfiguration
   angleichen
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-28T12:22:47Z'
-updated_date: '2026-12-28T23:52:15Z'
+updated_date: '2026-12-29T00:05:30Z'
 field_updated_at:
-  content: '2026-12-28T23:52:15.355Z'
+  content: '2026-12-29T00:05:28.135Z'
+  status: '2026-12-29T00:05:30.181Z'
 labels: []
 dependencies: []
 priority: high
@@ -19,6 +20,9 @@ workflow_history:
     status: To Do
   - at: '2026-12-28T23:52:15Z'
     checked: {ac: [1, 2, 3, 4]}
+  - at: '2026-12-29T00:05:30Z'
+    from: To Do
+    status: Done
 ---
 
 ## Description
@@ -129,6 +133,15 @@ Vorherige Gates gruen: validator (Test) PASS, paladin (Review) PASS, chronicler 
 Kein Integrations-AC in der Task-Datei; daher keine Merge-/Commit-Auflagen im Judge-Gate. Integration folgt nach gruenen Gates gemaess DoD (Task-Datei committen Role: backlog, Push/PR/CI, Merge via PR, Sync 0 0, Cleanup, Done).
 
 Keine Secrets.
+
+---
+
+author: orchestrator
+created: 2026-12-29T00:05:28Z
+
+---
+
+Integrationsbeleg (Orchestrator): PR #60 gemergt (https://github.com/mc-chaos/verteilter-taschenrechner-rust/pull/60), Merge-Commit 705c627 (2026-12-29T00:04:50Z); CI 18/19 pass (1 Robot-Auth-Fail bekannter Redis-Stream-502-Flake, nicht required; Secret-Scan required per Rerun pass); 0 offene Review-Threads; main sync 0 0; Worktree/Branch M13/task-103-abgleich-skills aufgeraeumt; AC #1-#4 im Feature-Branch abgehakt und gemergt; Gates: Test PASS, Review PASS, Doku-Gate PASS, Judge PASS. Offener Nice-to-have (Template-Originaltext .agents/skills/agent-bus/SKILL.md Z. 120 Abschnittsverweis) im Review vermerkt.
 
 ---
 <!-- COMMENTS:END -->
