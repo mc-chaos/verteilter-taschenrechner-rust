@@ -123,6 +123,36 @@ ausschließlich `backlog`, `scripts/backlog.sh`, `git log` und
 `*codemap.mjs*`; sie öffnet keine Schreibwege an Quellen, Tests,
 Dokumentation oder Konfiguration.
 
+### Änderungen an Berechtigungen brauchen Freigabe
+
+Erweiterungen der Rollen- und Schreibhoheit — die Rollentabelle in
+`docs/workflow.md` Abschnitt 7 (gespiegelt unter „Die Rollen“), der
+Rollen-Hook `.githooks/hooks/commit-msg/060-role-write-scope` — sowie
+Änderungen an Host-Berechtigungen und Freigabemustern — den nativen
+`permissions`-Blöcken unter `agents.<id>` in `opencode.jsonc` — brauchen
+die ausdrückliche Freigabe des Menschen **vor der Umsetzung**. Die
+pro-Agent-Permissions liegen ausschließlich in `opencode.jsonc`;
+`.opencode/oh-my-opencode-slim.json` trägt keine `permission`-Blöcke mehr
+(siehe Abschnitt 3).
+
+Das gilt auch, wenn ein Subagent die Änderung ausführt. Der Orchestrator
+entscheidet einen solchen Auftrag nicht selbst. Er schlägt ihn vor, nennt
+die betroffenen Muster und ihre Wirkung und wartet auf die Antwort.
+
+Ohne Vorab-Freigabe gilt die Erweiterung nicht als erledigt: Der
+Orchestrator stoppt die Arbeit daran und legt den Vorgang dem Menschen zur
+Entscheidung vor. Die fehlende Vorab-Freigabe wird als Prozessbefund im
+Task festgehalten; eine nachträgliche Freigabe heilt den Ablauf nicht.
+
+Der Grund: Ein Orchestrator, der eine solche Änderung delegiert, kann
+seine eigene Schranke erweitern. Erweitert eine Änderung die Schreibhoheit
+einer Rolle über das Projekt hinaus, weist der Orchestrator ausdrücklich
+darauf hin.
+
+Die Pflegereihenfolge nach der Freigabe ist Tabelle → Hook →
+Host-Berechtigungen; Details: [docs/workflow.md](docs/workflow.md)
+Abschnitt 7.
+
 ### Der Orchestrator verwaltet keine Worktrees
 
 Der Orchestrator darf `AGENTS.md`, die Codemap-Dateien
@@ -353,7 +383,8 @@ pflegt Tasks, transkribiert aber keine Voten.
   pre-push-Hook `.githooks/hooks/pre-push/010-prevent-main-push` und der
   pre-commit-Hook `.githooks/hooks/pre-commit/090-main-commit-guard` (lehnt
   direkte Commits auf `main` ab, Merge-Commits erlaubt) verhindern direkte
-  Commits und Pushes auf `main`.
+  Commits und Pushes auf `main`. Die GitHub-Repo-Einstellungen stehen in
+  [docs/project-start.md](docs/project-start.md).
 - Entwicklung findet in einem **Git-Worktree** statt; der Haupt-Checkout bleibt
   auf `main`. Worktrees liegen unter `worktrees/` (gitignored).
 - **Merge-Commits tragen den `Role:`-Trailer.** Ein Merge in einen Worktree
@@ -433,6 +464,12 @@ Details: [docs/security.md](docs/security.md).
   Wurzelverzeichnis und wird versioniert. Sie enthält keine Zugangsdaten.
   Details: [docs/lsp.md](docs/lsp.md).
 - Unvermeidbare Ausnahmen im Task-Kommentar begründen.
+- **Skill-Review:** Jeder Skill hat einen Eintrag in
+  [docs/skills-review.md](docs/skills-review.md) mit dem Hash aus
+  `skills-lock.json`. Ein Skill ohne Eintrag wird nicht verwendet; ändert
+  sich der Hash, ist ein neuer Review nötig. Der Status `ausstehend`
+  erlaubt die Nutzung und markiert die noch offene Prüfung. Geprüft wird
+  mit `scripts/skills-review-check.sh`.
 
 ## 4. Sprache und Dokumentation
 
@@ -451,7 +488,9 @@ Details: [docs/security.md](docs/security.md).
   Sitzung in einer anderen gestartet werden muss oder ein Mensch weiterreicht.
   Eine Nachricht mit dem Betreff „Ping“ wird immer mit dem Betreff „Pong“
   beantwortet, samt kurzer Bestätigung, dass der Bus erreichbar ist. Ein „Pong“
-  wird nicht beantwortet: Der Round-Trip endet mit dem Pong.
+  wird nicht beantwortet: Der Round-Trip endet mit dem Pong. Der Orchestrator
+  prüft den Bus zu Beginn jeder Runde und vor dem Rundenende mit `bus_recv`.
+  Details: [docs/communication.md](docs/communication.md).
 
 ## 5. Qualität und Task-Management
 
@@ -569,6 +608,10 @@ lesen.
 - [docs/architecture.md](docs/architecture.md) — Komponenten und Datenfluss
 - [docs/observability.md](docs/observability.md) — Observability
 - [docs/lsp.md](docs/lsp.md) — Language Server und OpenCode-Konfiguration
+- [docs/agents.md](docs/agents.md) — Agenten, Rollen und Presets
+- [docs/communication.md](docs/communication.md) — Agent-Bus und Übergabe
+- [docs/skills-review.md](docs/skills-review.md) — Skill-Review-Register
+- [docs/tools.md](docs/tools.md) — Bezugsquellen und projektlokale Werkzeuge
 
 ---
 
